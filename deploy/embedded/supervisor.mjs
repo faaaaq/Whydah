@@ -199,8 +199,8 @@ function launch(name) {
     return start(
       "qbittorrent",
       "qbittorrent-nox",
-      // The profile config already contains [LegalNotice] Accepted=true, so
-      // no --confirm-legal-notice flag is needed.
+      // 4.6 (Ubuntu 24.04) has no --confirm-legal-notice; the config already
+      // contains [LegalNotice] Accepted=true.
       ["--profile=" + QBT_PROFILE, "--webui-port=8080"],
       {},
       { uid: QBT_UID, gid: APP_GID },

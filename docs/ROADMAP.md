@@ -78,8 +78,8 @@ qBittorrent/SABnzbd containers. The current single-container image supersedes it
 ## Single-container deployment (2026-12-07)
 
 The five-container stack (app, worker, PostgreSQL, qBittorrent, SABnzbd) was replaced by one
-container: the API and job engine run in-process, the database is SQLite, and qBittorrent 5.1 and
-SABnzbd 5.1.3 are supervised inside the same Alpine 3.22 image (`deploy/embedded/supervisor.mjs`). Engines bind
+container: the API and job engine run in-process, the database is SQLite, and qBittorrent 4.6.3 and
+SABnzbd 4.2.2 are supervised inside the same image (`deploy/embedded/supervisor.mjs`). Engines bind
 to loopback; only 8787 and the torrent peer port are published. First boot seeds both download
 clients, the Nyaa indexer and feed, IPTorrents IRC, and `/storage` root folders.
 

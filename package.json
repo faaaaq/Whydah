@@ -1,7 +1,7 @@
 {
   "name": "whydah",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.1.0",
   "description": "Unified media management & acquisition platform",
   "type": "module",
   "packageManager": "pnpm@12.25.1",
