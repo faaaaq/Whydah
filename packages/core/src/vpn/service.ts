@@ -23,6 +23,7 @@ import type { VpnProviderAdapter, VpnScope, VpnStatus } from "./types.js";
  */
 export class VpnService {
   private lastStatus: VpnStatus = { state: "disconnected" };
+  private lastProvider: string | null = null;
   private lastCheck = 0;
   private timer?: NodeJS.Timeout;
 
@@ -66,11 +67,12 @@ export class VpnService {
 
   async status(force = false): Promise<VpnStatus & { provider: string | null; isolationVerified: boolean }> {
     if (!force && Date.now() - this.lastCheck < 10_000) {
-      return { ...this.lastStatus, provider: null, isolationVerified: this.opts.isolationVerified() };
+      return { ...this.lastStatus, provider: this.lastProvider, isolationVerified: this.opts.isolationVerified() };
     }
     const config = await this.activeConfig();
     if (!config) {
       this.lastStatus = { state: "disconnected" };
+      this.lastProvider = null;
       this.lastCheck = Date.now();
       // No configured provider means no tunnel and no armed killswitch.
       return { state: "disconnected", provider: null, isolationVerified: false };
@@ -83,6 +85,7 @@ export class VpnService {
     const status = await adapter.status();
     const ip = status.state === "connected" ? await adapter.publicIp() : null;
     this.lastStatus = { ...status, publicIp: ip ?? undefined, isolated: this.opts.isolationVerified() };
+    this.lastProvider = config.provider;
     this.lastCheck = Date.now();
     if (status.state === "connected" && ip) {
       await this.opts.db.raw.run(`UPDATE vpn_configs SET server = ? WHERE id = ?`, [ip, config.id]).catch(() => undefined);

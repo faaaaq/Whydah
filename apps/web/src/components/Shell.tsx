@@ -174,8 +174,18 @@ export function Shell({
   }, [NAV]);
 
   const jobs = activity.data?.stats;
-  const vpnTone = vpn.data?.state === "connected" ? (vpn.data.isolationVerified ? "ok" : "warn") : "danger";
-  const vpnLabel = vpn.data?.state === "connected" ? (vpn.data.isolationVerified ? "VPN protected" : "VPN unverified") : vpn.data?.provider ? "VPN down" : "No VPN";
+  const vpnTone = !vpn.data ? "idle" : vpn.data.state === "connected" ? (vpn.data.isolationVerified ? "ok" : "warn") : "danger";
+  const vpnLabel = !vpn.data
+    ? vpn.isError
+      ? "VPN status unavailable"
+      : "Checking VPN…"
+    : vpn.data.state === "connected"
+      ? vpn.data.isolationVerified
+        ? "VPN protected"
+        : "VPN unverified"
+      : vpn.data.provider
+        ? "VPN down"
+        : "No VPN";
 
   return (
     <div className={`shell ${collapsed ? "collapsed" : ""}`}>

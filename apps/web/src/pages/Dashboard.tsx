@@ -53,7 +53,7 @@ export function DashboardPage() {
           <Stat
             label="VPN"
             value={<span className="row" style={{ fontSize: 20, gap: 8 }}><span className={`dot ${vpnTone}`} />{d.vpn.state === "connected" ? "Connected" : d.vpn.provider ? d.vpn.state : "None"}</span>}
-            detail={d.vpn.isolationVerified ? `Isolated · ${d.vpn.publicIp ?? "IP unknown"}` : d.vpn.provider ? "Network isolation not verified" : "Configure in Settings → VPN"}
+            detail={d.vpn.isolationVerified ? `Verified · ${d.vpn.publicIp ?? "IP unknown"}` : d.vpn.provider ? "Isolation not verified" : "Configure in Settings → VPN"}
           />
         )}
         <Stat

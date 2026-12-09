@@ -70,10 +70,51 @@ Movies · Series · Anime · Discover · Activity · Announcements · Indexers �
   metadata, indexers, search, announcements, imports, and connections to your existing download
   clients. Embedded engines, VPN, anime, and playback tracking are opt-in feature/deployment modules.
 
-## Quick start
+## Install
 
-Published images: `faaaaq/whydah:1.0.1` (full, linux/amd64) and `faaaaq/whydah-base:1.0.1`
-(app only). Release and tag details: [deploy/DOCKERHUB.md](deploy/DOCKERHUB.md).
+### Docker Hub (recommended)
+
+Two public images are published under `faaaaq` for `linux/amd64`:
+
+- `faaaaq/whydah:1.0.2` — full image with qBittorrent, SABnzbd, WireGuard, ffmpeg and mkvtoolnix.
+- `faaaaq/whydah-base:1.0.2` — app only; connect your existing download clients. No TUN or `NET_ADMIN` needed.
+
+Full image:
+
+```bash
+docker pull faaaq/whydah:1.0.2
+mkdir -p ./whydah/config
+docker run -d --name whydah --restart unless-stopped \
+  -p 8787:8787 -p 58891:6881 -p 58891:6881/udp \
+  -e WHYDAH_SECRET_KEY="$(openssl rand -base64 32)" \
+  -e TZ=America/New_York \
+  -v ./whydah/config:/config \
+  -v /path/to/media:/storage \
+  faaaq/whydah:1.0.2
+```
+
+Base image:
+
+```bash
+docker pull faaaq/whydah-base:1.0.2
+docker run -d --name whydah --restart unless-stopped \
+  -p 8787:8787 \
+  -e WHYDAH_SECRET_KEY="$(openssl rand -base64 32)" \
+  -e WHYDAH_MODULES=all \
+  -v ./whydah/config:/config \
+  -v /path/to/media:/storage \
+  faaaq/whydah-base:1.0.2
+```
+
+Open `http://host:8787` and create the admin account. Mount one media path that also contains downloads
+so imports can hardlink; the defaults use `Movies/`, `TV/`, `Anime/` and `downloads/`.
+
+For a reverse proxy, attach the container to the proxy network instead of publishing `8787`, forward to
+`whydah:8787`, and set `WHYDAH_SECURE_COOKIES=1`. Only the torrent peer port should be public.
+
+### Docker Compose from source
+
+These build the images locally and are what the project is developed against.
 
 **Full image — embedded qBittorrent, SABnzbd and WireGuard:**
 
@@ -90,6 +131,7 @@ cd deploy
 cp .env.example .env
 docker compose -f docker-compose.base.yml up -d --build
 ```
+
 
 Both run the web app, job engine and SQLite in **one container**. The full image seeds qBittorrent/
 SABnzbd clients and `/storage/{Movies,TV,Anime}` roots; the base image seeds `/storage/{Movies,TV}`
