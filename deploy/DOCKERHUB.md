@@ -14,6 +14,7 @@ and playback tracking are opt-in. Both read the same configuration; see `DEPLOY.
 
 - Public repos: `faaaaq/whydah` (full) and `faaaaq/whydah-base` (base), tags `1.2.0`, `1.2`, `latest`.
 - `LICENSE` is MIT; OCI labels include source and licenses.
+- Packed sizes: roughly **265 MB (full)** and **224 MB (base)** compressed.
 - Media tooling uses a pinned static FFmpeg 8.1.4 shared build with VAAPI, QSV, NVENC and CUDA support.
   Intel/QSV VAAPI drivers ship in the image; AMD Mesa VAAPI is opt-in with
   `--build-arg WHYDAH_AMD_VAAPI=1`; NVIDIA uses the host container toolkit. See `HW_TRANSCODING.md` for device passthrough and the AMD build flag.

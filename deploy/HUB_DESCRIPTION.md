@@ -6,6 +6,7 @@ Sonarr, Radarr, Prowlarr, Autobrr and a download client into one web application
 ## Images
 
 - `faaaaq/whydah:1.2.0` — full: app, qBittorrent, SABnzbd, WireGuard, ffmpeg/ffprobe and mkvtoolnix.
+  FFmpeg includes VAAPI, QSV, NVENC and CUDA; Intel/QSV drivers are bundled.
 - `faaaaq/whydah-base:1.2.0` — app only; connect existing download clients. No TUN or `NET_ADMIN` required.
 
 Tags: `1.2.0`, `1.2`, `latest`. The current images are `linux/amd64`.
@@ -39,6 +40,7 @@ to `whydah:8787`, and set `WHYDAH_SECURE_COOKIES=1`. Only the torrent peer port 
 - Auto-unpacking, MKV title cleanup, artwork overrides, collections and recommendations
 - Requests, user accounts, invites, Discord notifications and watch statistics
 - Optional first-party modules for anime, playback tracking, embedded engines and VPN
+- Hardware transcoding ready: Intel/QSV drivers included; AMD Mesa via build flag; NVIDIA via container toolkit
 - Argon2id auth, CSRF protection, encrypted credentials and a verified VPN killswitch
 
 Source and documentation: https://github.com/faaaaq/Whydah
