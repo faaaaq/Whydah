@@ -8,7 +8,7 @@
 #
 # Build the full image by default; use `--target base` for the slim profile.
 # ─────────────────────────────────────────────────────────────────────────────
-ARG WHYDAH_VERSION=1.1.0
+ARG WHYDAH_VERSION=1.2.0
 
 FROM node:24-bookworm-slim AS build
 WORKDIR /src
@@ -44,6 +44,9 @@ RUN apt-get update \
 # ── Base runtime: app + media CLI. No engines, VPN packages or capabilities. ──
 FROM ubuntu:24.04 AS base
 ARG WHYDAH_VERSION
+# Intel/QSV VAAPI runtime is small and covers the common iGPU case. AMD's
+# Mesa VAAPI driver pulls LLVM/gallium (~180 MB), so it is opt-in at build time.
+ARG WHYDAH_AMD_VAAPI=0
 LABEL org.opencontainers.image.title="Whydah"
 LABEL org.opencontainers.image.description="Single-container media library, acquisition and request management"
 LABEL org.opencontainers.image.version="${WHYDAH_VERSION}"
@@ -51,8 +54,11 @@ LABEL org.opencontainers.image.source="https://github.com/faaaaq/Whydah"
 LABEL org.opencontainers.image.licenses="MIT"
 WORKDIR /app
 RUN apt-get update \
- && apt-get install -y --no-install-recommends \
+ && AMD_VAAPI=""; if [ "$WHYDAH_AMD_VAAPI" = "1" ]; then AMD_VAAPI="mesa-va-drivers"; fi; \
+    apt-get install -y --no-install-recommends \
      7zip mkvtoolnix ca-certificates tini \
+     libva2 libva-drm2 libvpl2 libmfx1 intel-media-va-driver vainfo \
+     $AMD_VAAPI \
  && rm -rf /var/lib/apt/lists/* \
  && (getent group 1000 >/dev/null || groupadd -g 1000 whydah) \
  && (getent passwd 1000 >/dev/null || useradd -u 1000 -g 1000 -m -s /usr/sbin/nologin whydah)

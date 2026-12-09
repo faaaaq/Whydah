@@ -135,6 +135,13 @@ chosen.
 - **SABnzbd 4.2.2**, loopback, API key generated at `/config/sab-api-key`. Add Usenet servers via
   the Whydah Usenet page or SABnzbd's own config file.
 
+### Hardware-accelerated transcoding
+
+The image ships FFmpeg with VAAPI, QSV, NVENC and CUDA support. Pass `/dev/dri` for Intel/AMD or use
+the NVIDIA Container Toolkit, and verify with `vainfo` / `ffmpeg -hwaccels`. AMD VAAPI requires
+building with `--build-arg WHYDAH_AMD_VAAPI=1`. Full details and compose examples:
+[HW_TRANSCODING.md](HW_TRANSCODING.md).
+
 ### External download clients
 
 The base image does not run engines. Add an existing qBittorrent, Transmission, SABnzbd or NZBGet under **Settings →

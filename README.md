@@ -76,13 +76,13 @@ Movies · Series · Anime · Discover · Activity · Announcements · Indexers �
 
 Two public images are published under `faaaaq` for `linux/amd64`:
 
-- `faaaaq/whydah:1.1.0` — full image with qBittorrent, SABnzbd, WireGuard, ffmpeg/ffprobe and mkvtoolnix.
-- `faaaaq/whydah-base:1.1.0` — app only; connect your existing download clients. No TUN or `NET_ADMIN` needed.
+- `faaaaq/whydah:1.2.0` — full image with qBittorrent, SABnzbd, WireGuard, ffmpeg/ffprobe and mkvtoolnix.
+- `faaaaq/whydah-base:1.2.0` — app only; connect your existing download clients. No TUN or `NET_ADMIN` needed.
 
 Full image:
 
 ```bash
-docker pull faaaaq/whydah:1.1.0
+docker pull faaaaq/whydah:1.2.0
 mkdir -p ./whydah/config
 docker run -d --name whydah --restart unless-stopped \
   -p 8787:8787 -p 58891:6881 -p 58891:6881/udp \
@@ -90,20 +90,20 @@ docker run -d --name whydah --restart unless-stopped \
   -e TZ=America/New_York \
   -v ./whydah/config:/config \
   -v /path/to/media:/storage \
-  faaaaq/whydah:1.1.0
+  faaaaq/whydah:1.2.0
 ```
 
 Base image:
 
 ```bash
-docker pull faaaaq/whydah-base:1.1.0
+docker pull faaaaq/whydah-base:1.2.0
 docker run -d --name whydah --restart unless-stopped \
   -p 8787:8787 \
   -e WHYDAH_SECRET_KEY="$(openssl rand -base64 32)" \
   -e WHYDAH_MODULES=all \
   -v ./whydah/config:/config \
   -v /path/to/media:/storage \
-  faaaaq/whydah-base:1.1.0
+  faaaaq/whydah-base:1.2.0
 ```
 
 Open `http://host:8787`, create the admin account, and choose the feature modules for this instance
@@ -181,6 +181,7 @@ compose file uses it.
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Phases and current status |
 | [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md) | Living parity matrix vs. Sonarr/Radarr/Prowlarr/Autobrr/qBittorrent/SABnzbd |
 | [deploy/DEPLOY.md](deploy/DEPLOY.md) | Deployment, VPN killswitch, operations |
+| [deploy/HW_TRANSCODING.md](deploy/HW_TRANSCODING.md) | VAAPI/QSV/NVENC device passthrough and verification |
 
 ## Reference deployment
 
