@@ -10,15 +10,23 @@ Images are built from `deploy/Dockerfile`. Two public images are published under
 `WHYDAH_MODULES=all` is baked into the full image; the base image defaults to `base`, where anime
 and playback tracking are opt-in. Both read the same configuration; see `DEPLOY.md`.
 
-## Before the first public push
+## Current published state
 
-- Pick the Docker Hub namespace and confirm the repository names (`whydah`, `whydah-base`).
-- Add a `LICENSE` file; the OCI `licenses` label should match it.
-- Optionally add `org.opencontainers.image.source` to the Dockerfile labels with the public repo URL.
-- Build and smoke-test `linux/amd64`. Build `linux/arm64` only after testing it; qBittorrent,
-  SABnzbd and the native modules (`argon2`, `sharp`) must be verified on that architecture.
+- Public repos: `faaaaq/whydah` (full) and `faaaaq/whydah-base` (base), tags `1.0.0`, `1.0`, `latest`.
+- `LICENSE` is MIT; OCI labels include source and licenses.
+- Only `linux/amd64` is verified. Do not publish `linux/arm64` until qBittorrent, SABnzbd and the
+  native modules (`argon2`, `sharp`) have been smoke-tested there.
 
-## Build and push
+## Release checklist
+
+1. Bump the version in the root and workspace `package.json` files.
+2. Commit, then tag `vX.Y.Z` and push the tag. `.github/workflows/release.yml` builds and pushes
+   both targets (requires the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` repository secrets).
+3. Pull the exact version tag into a clean config volume, create the admin account, and check
+   `/api/v1/system/version`.
+4. Only after that, leave the moving `X.Y` and `latest` tags in place.
+
+## Manual build and push
 
 ```bash
 # Full image, multi-arch (omit arm64 until it has been tested)
