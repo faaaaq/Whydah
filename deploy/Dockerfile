@@ -8,7 +8,7 @@
 #
 # Build the full image by default; use `--target base` for the slim profile.
 # ─────────────────────────────────────────────────────────────────────────────
-ARG WHYDAH_VERSION=1.0.2
+ARG WHYDAH_VERSION=1.1.0
 
 FROM node:24-bookworm-slim AS build
 WORKDIR /src

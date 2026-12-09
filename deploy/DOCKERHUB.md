@@ -1,18 +1,18 @@
 # Publishing Whydah images
 
-Images are built from `deploy/Dockerfile`. Two public images are published under `faaaaq` (1.0.2 is currently `linux/amd64`):
+Images are built from `deploy/Dockerfile`. Two public images are published under `faaaaq` (1.1.0 is currently `linux/amd64`):
 
 | Target | Tag pattern | Contents |
 | --- | --- | --- |
-| `full` (default) | `faaaaq/whydah:1.0.2`, `:1.0`, `:latest` | App + qBittorrent + SABnzbd + WireGuard + ffmpeg/mkvtoolnix |
-| `base` | `faaaaq/whydah-base:1.0.2`, `:1.0`, `:latest` | App + ffmpeg/mkvtoolnix only; bring your own download clients |
+| `full` (default) | `faaaaq/whydah:1.1.0`, `:1.1`, `:latest` | App + qBittorrent + SABnzbd + WireGuard + ffmpeg/mkvtoolnix |
+| `base` | `faaaaq/whydah-base:1.1.0`, `:1.1`, `:latest` | App + ffmpeg/mkvtoolnix only; bring your own download clients |
 
 `WHYDAH_MODULES=all` is baked into the full image; the base image defaults to `base`, where anime
 and playback tracking are opt-in. Both read the same configuration; see `DEPLOY.md`.
 
 ## Current published state
 
-- Public repos: `faaaaq/whydah` (full) and `faaaaq/whydah-base` (base), tags `1.0.2`, `1.0`, `latest`.
+- Public repos: `faaaaq/whydah` (full) and `faaaaq/whydah-base` (base), tags `1.1.0`, `1.1`, `latest`.
 - `LICENSE` is MIT; OCI labels include source and licenses.
 - Media tooling uses a pinned static FFmpeg shared build (n8.1.4) instead of Ubuntu's ffmpeg package,
   which avoids ~360 MB of Mesa/LLVM libraries that Whydah never uses.
@@ -35,9 +35,9 @@ and playback tracking are opt-in. Both read the same configuration; see `DEPLOY.
 docker buildx build \
   --platform linux/amd64 \
   --target full \
-  --build-arg WHYDAH_VERSION=1.0.2 \
+  --build-arg WHYDAH_VERSION=1.1.0 \
   -f deploy/Dockerfile \
-  -t faaaaq/whydah:1.0.2 \
+  -t faaaaq/whydah:1.1.0 \
   -t faaaaq/whydah:1.0 \
   -t faaaaq/whydah:latest \
   --push .
@@ -46,9 +46,9 @@ docker buildx build \
 docker buildx build \
   --platform linux/amd64 \
   --target base \
-  --build-arg WHYDAH_VERSION=1.0.2 \
+  --build-arg WHYDAH_VERSION=1.1.0 \
   -f deploy/Dockerfile \
-  -t faaaaq/whydah-base:1.0.2 \
+  -t faaaaq/whydah-base:1.1.0 \
   -t faaaaq/whydah-base:1.0 \
   -t faaaaq/whydah-base:latest \
   --push .
@@ -74,7 +74,7 @@ docker run -d --name whydah \
   -e WHYDAH_SECRET_KEY="$(openssl rand -base64 32)" \
   -v /path/to/config:/config \
   -v /path/to/storage:/storage \
-  faaaaq/whydah:1.0.2
+  faaaaq/whydah:1.1.0
 ```
 
 For a reverse proxy, attach the container to the proxy network and do not publish `8787`:
@@ -82,7 +82,7 @@ For a reverse proxy, attach the container to the proxy network and do not publis
 ```yaml
 services:
   whydah:
-    image: faaaaq/whydah:1.0.2
+    image: faaaaq/whydah:1.1.0
     container_name: whydah
     restart: unless-stopped
     cap_add: [NET_ADMIN]
