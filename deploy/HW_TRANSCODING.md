@@ -49,13 +49,14 @@ docker build --build-arg WHYDAH_AMD_VAAPI=1 --target full -t whydah:amd .
 Verify inside the container:
 
 ```bash
-docker exec whydah vainfo
+docker exec whydah vainfo --display drm --device /dev/dri/renderD128
 docker exec whydah ffmpeg -hide_banner -hwaccels
 docker exec whydah ffmpeg -hide_banner -encoders | grep -E 'vaapi|qsv'
 ```
 
 On a VM or host without GPU passthrough, `/dev/dri/renderD128` may not exist, and `vainfo` will
-report no display. That is a host/VM configuration issue, not a missing Whydah package.
+report that it cannot open the device. That is a host/VM configuration issue, not a missing Whydah
+package.
 
 ## NVIDIA
 
