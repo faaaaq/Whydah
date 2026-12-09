@@ -1,0 +1,59 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Whydah — base deployment (no embedded download engines or VPN).
+#
+# The app provides libraries, metadata, indexers, search, announcements and
+# imports. Connect it to existing qBittorrent/SABnzbd instances under
+# Settings → Download Clients. No NET_ADMIN, TUN device or peer port is needed.
+#
+# Use docker-compose.yml for the full single-container image with embedded
+# qBittorrent, SABnzbd and WireGuard.
+# ─────────────────────────────────────────────────────────────────────────────
+name: whydah
+
+services:
+  whydah:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: base
+    image: whydah:base
+    container_name: whydah
+    restart: unless-stopped
+    ports:
+      - "${WHYDAH_PORT:-8787}:8787"
+    environment:
+      WHYDAH_SECRET_KEY: ${WHYDAH_SECRET_KEY:?set WHYDAH_SECRET_KEY in .env}
+      WHYDAH_TMDB_KEY: ${WHYDAH_TMDB_KEY:-}
+      WHYDAH_TVDB_KEY: ${WHYDAH_TVDB_KEY:-}
+      # `base` enables core only by default. Set to `all` or a list such as
+      # `base,anime` (or enable modules in Settings → Modules) to opt in.
+      WHYDAH_MODULES: ${WHYDAH_MODULES:-base}
+      WHYDAH_SEED_DEFAULTS: "1"
+      WHYDAH_AUTO_IMPORT: ${WHYDAH_AUTO_IMPORT:-0}
+      WHYDAH_SECURE_COOKIES: ${WHYDAH_SECURE_COOKIES:-0}
+      WHYDAH_COOKIE_DOMAIN: ${WHYDAH_COOKIE_DOMAIN:-}
+      WHYDAH_OMDB_KEY: ${WHYDAH_OMDB_KEY:-}
+      WHYDAH_OIDC_ISSUER: ${WHYDAH_OIDC_ISSUER:-}
+      WHYDAH_OIDC_CLIENT_ID: ${WHYDAH_OIDC_CLIENT_ID:-}
+      WHYDAH_OIDC_CLIENT_SECRET: ${WHYDAH_OIDC_CLIENT_SECRET:-}
+      WHYDAH_OIDC_REDIRECT_URL: ${WHYDAH_OIDC_REDIRECT_URL:-}
+      WHYDAH_OIDC_SCOPES: ${WHYDAH_OIDC_SCOPES:-}
+      WHYDAH_OIDC_DEFAULT_ROLE: ${WHYDAH_OIDC_DEFAULT_ROLE:-}
+      WHYDAH_OIDC_ADMIN_GROUP: ${WHYDAH_OIDC_ADMIN_GROUP:-}
+      WHYDAH_OIDC_LABEL: ${WHYDAH_OIDC_LABEL:-}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ${WHYDAH_CONFIG_DIR:-./data/config}:/config
+      # Keep downloads and media on one filesystem so imports can hardlink.
+      - ${STORAGE_PATH:?set STORAGE_PATH in .env}:/storage
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: ${WHYDAH_MEMORY_LIMIT:-2g}

@@ -1,0 +1,88 @@
+# syntax=docker/dockerfile:1.7
+# ─────────────────────────────────────────────────────────────────────────────
+# Whydah — single-container images.
+#
+# `base` runs only the app: libraries, metadata, indexers, search,
+# announcements, imports, and connections to existing download clients.
+# `full` adds qBittorrent, SABnzbd, WireGuard and the root supervisor.
+#
+# Build the full image by default; use `--target base` for the slim profile.
+# ─────────────────────────────────────────────────────────────────────────────
+ARG WHYDAH_VERSION=1.0.0
+
+FROM node:24-bookworm-slim AS build
+WORKDIR /src
+RUN corepack enable && apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY packages/core/package.json packages/core/
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+RUN pnpm install --frozen-lockfile --ignore-scripts=false
+COPY . .
+RUN pnpm --filter @whydah/web build && pnpm --filter @whydah/server build && pnpm prune --prod
+
+# Collect runtime deps next to the bundle (esbuild keeps pg as an external import).
+RUN mkdir -p apps/server/dist/node_modules && cd apps/server \
+ && node -e "const fs=require('fs'),p=require('path');const seen=new Set();const out=p.resolve('dist/node_modules');fs.mkdirSync(out,{recursive:true});function copy(name,from){const key=from+'|'+name;if(seen.has(key))return;seen.add(key);const src=p.join(from,name);if(!fs.existsSync(src))return;const real=fs.realpathSync(src);const dest=p.join(out,name);if(!fs.existsSync(dest))fs.cpSync(real,dest,{recursive:true,dereference:true});const pkg=JSON.parse(fs.readFileSync(p.join(real,'package.json'),'utf8'));const deps=Object.assign({},pkg.dependencies,pkg.optionalDependencies);for(const d of Object.keys(deps)){copy(d,p.dirname(real));copy(d,from);copy(d,p.join(real,'node_modules'));}}for(const d of ['pg','argon2','sharp'])copy(d,'node_modules');" \
+ && du -sh dist/node_modules
+
+# ── Base runtime: app + media CLI. No engines, VPN packages or capabilities. ──
+FROM ubuntu:24.04 AS base
+ARG WHYDAH_VERSION
+LABEL org.opencontainers.image.title="Whydah"
+LABEL org.opencontainers.image.description="Single-container media library, acquisition and request management"
+LABEL org.opencontainers.image.version="${WHYDAH_VERSION}"
+LABEL org.opencontainers.image.source="https://github.com/faaaaq/Whydah"
+LABEL org.opencontainers.image.licenses="MIT"
+WORKDIR /app
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ffmpeg 7zip mkvtoolnix ca-certificates tini \
+ && rm -rf /var/lib/apt/lists/* \
+ && (getent group 1000 >/dev/null || groupadd -g 1000 whydah) \
+ && (getent passwd 1000 >/dev/null || useradd -u 1000 -g 1000 -m -s /usr/sbin/nologin whydah)
+COPY --from=build /usr/local/bin/node /usr/local/bin/node
+COPY --from=build /src/apps/server/dist ./server
+COPY --from=build /src/apps/server/package.json ./server/package.json
+COPY --from=build /src/apps/web/dist ./public
+COPY --from=build /src/packages/core/drizzle ./drizzle
+ENV NODE_ENV=production \
+    WHYDAH_DATA_DIR=/config \
+    WHYDAH_STORAGE_DIR=/storage \
+    WHYDAH_DB_DRIVER=sqlite \
+    WHYDAH_DB_URL=/config/whydah.db \
+    WHYDAH_STATIC_DIR=/app/public \
+    WHYDAH_MIGRATIONS_DIR=/app/drizzle \
+    WHYDAH_PORT=8787 \
+    WHYDAH_MODULES=base \
+    WHYDAH_SEED_DEFAULTS=1 \
+    HOME=/config
+ENV WHYDAH_VERSION=${WHYDAH_VERSION}
+RUN mkdir -p /config /storage/downloads /storage/Movies /storage/TV \
+ && chown -R 1000:1000 /config /storage
+EXPOSE 8787
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:8787/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+USER 1000:1000
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["node", "/app/server/index.js", "serve"]
+
+# ── Full runtime: embedded engines + VPN supervisor. ─────────────────────────
+FROM base AS full
+USER root
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      qbittorrent-nox sabnzbdplus wireguard-tools iptables iproute2 \
+ && rm -rf /var/lib/apt/lists/* \
+ && (getent group 1001 >/dev/null || groupadd -g 1001 qbt) \
+ && (getent passwd 1001 >/dev/null || useradd -u 1001 -g 1001 -m -s /usr/sbin/nologin qbt) \
+ && (getent passwd 1002 >/dev/null || useradd -u 1002 -g 1000 -m -s /usr/sbin/nologin sab)
+COPY deploy/embedded/supervisor.mjs ./supervisor.mjs
+COPY deploy/embedded/vpn.mjs ./vpn.mjs
+ENV WHYDAH_MODULES=all \
+    WHYDAH_SEED_DEFAULTS=1
+RUN mkdir -p /storage/Anime && chown -R 1000:1000 /storage/Anime
+EXPOSE 6881 6881/udp
+# The container starts as root so the VPN supervisor can manage wg0 and the
+# firewall; the app, qBittorrent and SABnzbd are spawned as unprivileged uids.
+CMD ["node", "/app/supervisor.mjs"]

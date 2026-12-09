@@ -1,0 +1,120 @@
+import { statfs } from "node:fs/promises";
+import type { Db } from "../db/index.js";
+import type { EventBus } from "../lib/events.js";
+import type { ConfigService } from "../catalog/config.js";
+
+/**
+ * Storage management (spec §21): usage by library/kind, per-root free space and
+ * quota checks, forecasts, duplicate detection, and cleanup *previews*.
+ * Nothing is ever deleted here — cleanup returns a plan for the user to apply.
+ */
+export class StorageService {
+  constructor(
+    private readonly deps: { db: Db; config: ConfigService; events?: EventBus },
+  ) {}
+
+  async overview(): Promise<{
+    roots: { id: string; path: string; category: string; totalBytes: number | null; freeBytes: number | null; usedBytes: number | null; libraryBytes: number; quotaBytes: number | null; belowMinimum: boolean; error?: string }[];
+    byKind: { kind: string; bytes: number; files: number }[];
+    byQuality: { quality: string; bytes: number; files: number }[];
+    totalLibraryBytes: number;
+  }> {
+    const roots = await this.deps.config.rootFolders();
+    const rootRows = await this.deps.db.raw.all<{ root_folder_id: string; bytes: number }>(
+      `SELECT i.root_folder_id, SUM(f.size) AS bytes FROM media_files f JOIN library_items i ON i.id = f.item_id WHERE f.status != 'missing' GROUP BY i.root_folder_id`,
+    );
+    const libraryByRoot = new Map(rootRows.map((r) => [r.root_folder_id, Number(r.bytes)]));
+    const byKind = await this.deps.db.raw.all<{ kind: string; bytes: number; files: number }>(
+      `SELECT i.kind, SUM(f.size) AS bytes, COUNT(*) AS files FROM media_files f JOIN library_items i ON i.id = f.item_id WHERE f.status != 'missing' GROUP BY i.kind`,
+    );
+    const byQuality = await this.deps.db.raw.all<{ quality: string; bytes: number; files: number }>(
+      `SELECT COALESCE(f.quality_json, 'unknown') AS quality, SUM(f.size) AS bytes, COUNT(*) AS files
+       FROM media_files f WHERE f.status != 'missing' GROUP BY f.quality_json ORDER BY bytes DESC`,
+    ).catch(() => [] as { quality: string; bytes: number; files: number }[]);
+    const rootStats = await Promise.all(
+      roots.map(async (root) => {
+        try {
+          const st = await statfs(root.path);
+          const total = st.blocks * st.bsize;
+          const free = st.bavail * st.bsize;
+          const libraryBytes = libraryByRoot.get(root.id) ?? 0;
+          const belowMinimum = root.freeSpaceMinGb != null && free < root.freeSpaceMinGb * 1024 ** 3;
+          if (belowMinimum) {
+            await this.deps.events?.emit("disk.low", { path: root.path, freeBytes: free, thresholdBytes: root.freeSpaceMinGb! * 1024 ** 3 });
+          }
+          return {
+            id: root.id, path: root.path, category: root.category, totalBytes: total, freeBytes: free, usedBytes: total - free,
+            libraryBytes, quotaBytes: root.quotaGb ? root.quotaGb * 1024 ** 3 : null, belowMinimum,
+          };
+        } catch (err) {
+          return { id: root.id, path: root.path, category: root.category, totalBytes: null, freeBytes: null, usedBytes: null, libraryBytes: libraryByRoot.get(root.id) ?? 0, quotaBytes: null, belowMinimum: false, error: (err as Error).message };
+        }
+      }),
+    );
+    return {
+      roots: rootStats,
+      byKind: byKind.map((k) => ({ kind: k.kind, bytes: Number(k.bytes), files: Number(k.files) })),
+      byQuality: byQuality.map((q) => ({ quality: String(q.quality), bytes: Number(q.bytes), files: Number(q.files) })),
+      totalLibraryBytes: byKind.reduce((a, k) => a + Number(k.bytes), 0),
+    };
+  }
+
+  /** Files that look like the same episode/movie stored more than once. */
+  async duplicates(): Promise<{ key: string; files: { id: string; path: string; size: number }[] }[]> {
+    const rows = await this.deps.db.raw.all<{ id: string; path: string; size: number; episode_id: string | null; item_id: string | null }>(
+      `SELECT id, path, size, episode_id, item_id FROM media_files WHERE status != 'missing' AND item_id IS NOT NULL`,
+    );
+    const groups = new Map<string, { id: string; path: string; size: number }[]>();
+    for (const r of rows) {
+      const key = r.episode_id ?? `movie:${r.item_id}:${r.size}`;
+      groups.set(key, [...(groups.get(key) ?? []), { id: r.id, path: r.path, size: r.size }]);
+    }
+    return [...groups.entries()].filter(([, files]) => files.length > 1).map(([key, files]) => ({ key, files }));
+  }
+
+  /** Cleanup preview: unmapped, missing, or duplicate files. Never deletes. */
+  async cleanupPreview(): Promise<{
+    unmapped: { id: string; path: string; size: number }[];
+    missing: { id: string; path: string }[];
+    duplicates: { keep: string; remove: string; size: number }[];
+  }> {
+    const unmapped = await this.deps.db.raw.all<{ id: string; path: string; size: number }>(`SELECT id, path, size FROM media_files WHERE status = 'unmapped'`);
+    const missing = await this.deps.db.raw.all<{ id: string; path: string }>(`SELECT id, path FROM media_files WHERE status = 'missing'`);
+    const dupGroups = await this.duplicates();
+    const duplicates = dupGroups.map((g) => {
+      const sorted = [...g.files].sort((a, b) => b.size - a.size);
+      return { keep: sorted[0]!.path, remove: sorted.slice(1).map((f) => f.path).join(", "), size: sorted.slice(1).reduce((a, f) => a + f.size, 0) };
+    });
+    return { unmapped, missing, duplicates };
+  }
+
+  /** Linear forecast of days until each root is full, from recent additions. */
+  async forecast(days = 30): Promise<{ root: string; growthBytesPerDay: number; daysUntilFull: number | null; insufficientHistory: boolean }[]> {
+    const overview = await this.overview();
+    const oldest = await this.deps.db.raw.get<{ oldest: number | null }>(`SELECT MIN(added_at) AS oldest FROM media_files`);
+    const historyDays = oldest?.oldest ? (Date.now() - Number(oldest.oldest)) / 86_400_000 : 0;
+    // A library imported in one go has no meaningful growth trend yet; using
+    // total-size/window would claim every root fills in weeks.
+    if (historyDays < days) {
+      return overview.roots.map((r) => ({ root: r.path, growthBytesPerDay: 0, daysUntilFull: null, insufficientHistory: true }));
+    }
+    const since = Date.now() - days * 86_400_000;
+    const growth = await this.deps.db.raw.all<{ root_folder_id: string; bytes: number }>(
+      `SELECT i.root_folder_id, SUM(f.size) AS bytes
+       FROM media_files f JOIN library_items i ON i.id = f.item_id
+       WHERE f.added_at >= ? AND f.status != 'missing'
+       GROUP BY i.root_folder_id`,
+      [since],
+    );
+    const byRoot = new Map(growth.map((row) => [row.root_folder_id, Number(row.bytes)]));
+    return overview.roots.map((r) => {
+      const perDay = (byRoot.get(r.id) ?? 0) / days;
+      return {
+        root: r.path,
+        growthBytesPerDay: perDay,
+        daysUntilFull: perDay > 0 && r.freeBytes != null ? Math.round(r.freeBytes / perDay) : null,
+        insufficientHistory: false,
+      };
+    });
+  }
+}

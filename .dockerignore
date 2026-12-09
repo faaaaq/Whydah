@@ -1,0 +1,23 @@
+# Never send runtime data, secrets or installed dependencies to the builder.
+node_modules
+**/node_modules
+apps/web/dist
+**/dist
+data
+.git
+deploy/.env
+.env
+*.tgz
+docs
+/act.json
+/errs.json
+/gmanual.json
+/gsearch.json
+/iptsearch.json
+/jobs.json
+/s38.json
+/sall*.json
+/simpsons*.json
+/tseason*.json
+/tseries*.json
+/whydah.txt

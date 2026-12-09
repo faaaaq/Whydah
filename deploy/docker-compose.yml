@@ -1,0 +1,80 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Whydah — single-container deployment.
+#
+# One service runs the web app, the job engine, qBittorrent and SABnzbd.
+# SQLite lives in the config volume; engines are reachable only on loopback.
+# The modular deployment (separate engines + PostgreSQL + VPN sidecar) is kept
+# in docker-compose.modular.yml for advanced setups.
+# ─────────────────────────────────────────────────────────────────────────────
+name: whydah
+
+services:
+  whydah:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: full
+    image: whydah:latest
+    container_name: whydah
+    restart: unless-stopped
+    networks:
+      - default
+      - npm
+    # WireGuard lives inside the container: the supervisor creates wg0 and a
+    # uid-based killswitch for the torrent process.
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    ports:
+      # The UI/API is reachable inside the container on 8787 and from the
+      # reverse-proxy network (`npm`). Publish it only if you need direct
+      # host access: `- "${WHYDAH_PORT:-8787}:8787"`.
+      # Torrent peer port (inbound connections). The web UIs of the embedded
+      # engines are loopback-only and intentionally not published.
+      - "${TORRENT_PEER_PORT:-58891}:6881"
+      - "${TORRENT_PEER_PORT:-58891}:6881/udp"
+    environment:
+      WHYDAH_SECRET_KEY: ${WHYDAH_SECRET_KEY:?set WHYDAH_SECRET_KEY in .env}
+      WHYDAH_TMDB_KEY: ${WHYDAH_TMDB_KEY:-}
+      WHYDAH_TVDB_KEY: ${WHYDAH_TVDB_KEY:-}
+      WHYDAH_EMBEDDED_ENGINES: "1"
+      WHYDAH_MODULES: ${WHYDAH_MODULES:-all}
+      WHYDAH_AUTO_IMPORT: ${WHYDAH_AUTO_IMPORT:-0}
+      WHYDAH_SECURE_COOKIES: ${WHYDAH_SECURE_COOKIES:-0}
+      WHYDAH_COOKIE_DOMAIN: ${WHYDAH_COOKIE_DOMAIN:-}
+      WHYDAH_OMDB_KEY: ${WHYDAH_OMDB_KEY:-}
+      WHYDAH_OIDC_ISSUER: ${WHYDAH_OIDC_ISSUER:-}
+      WHYDAH_OIDC_CLIENT_ID: ${WHYDAH_OIDC_CLIENT_ID:-}
+      WHYDAH_OIDC_CLIENT_SECRET: ${WHYDAH_OIDC_CLIENT_SECRET:-}
+      WHYDAH_OIDC_REDIRECT_URL: ${WHYDAH_OIDC_REDIRECT_URL:-}
+      WHYDAH_OIDC_SCOPES: ${WHYDAH_OIDC_SCOPES:-}
+      WHYDAH_OIDC_DEFAULT_ROLE: ${WHYDAH_OIDC_DEFAULT_ROLE:-}
+      WHYDAH_OIDC_ADMIN_GROUP: ${WHYDAH_OIDC_ADMIN_GROUP:-}
+      WHYDAH_OIDC_LABEL: ${WHYDAH_OIDC_LABEL:-}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ${WHYDAH_CONFIG_DIR:-./data/config}:/config
+      # One mount so hardlinks work between downloads and the library.
+      - ${STORAGE_PATH:?set STORAGE_PATH in .env}:/storage
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
+    stop_grace_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: ${WHYDAH_MEMORY_LIMIT:-4g}
+
+networks:
+  default:
+  npm:
+    external: true

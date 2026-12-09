@@ -1,0 +1,29 @@
+{
+  "name": "whydah",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Unified media management & acquisition platform",
+  "type": "module",
+  "packageManager": "pnpm@12.25.1",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm --filter @whydah/web build && pnpm --filter @whydah/server build",
+    "dev": "pnpm --parallel --filter @whydah/server --filter @whydah/web dev",
+    "dev:server": "pnpm --filter @whydah/server dev",
+    "dev:web": "pnpm --filter @whydah/web dev",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -b",
+    "db:generate": "pnpm --filter @whydah/core db:generate",
+    "start": "node apps/server/dist/index.js serve"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}

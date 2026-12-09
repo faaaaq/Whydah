@@ -1,1 +1,151 @@
 # Whydah
+
+A unified, Docker-only media management & acquisition platform — one application replacing the
+Sonarr / Radarr / Prowlarr / Autobrr / qBittorrent / SABnzbd stack with a single interface,
+one configuration model and an explainable automation engine.
+
+```
+Movies · Series · Anime · Discover · Activity · Announcements · Indexers · Torrents · Usenet · Jobs · Settings
+```
+
+## Highlights
+
+- **One library model** for movies, series and anime — with multiple movie versions/editions
+  tracked independently (never treated as duplicates or "upgrades").
+- **First-class anime**: absolute/season/cour numbering maps, fansub parsing, and a global audio
+  policy (English dub or dual audio / dub only / dual only / JP+subs) enforced for searches, RSS,
+  announcements and automation, with evidence confidence — English subtitles never count as a dub.
+- **Library UX built for large collections**: Movies/TV Shows/Anime load as one page with an A–Z
+  index (articles like "The" are ignored for sorting), release/airing filters, one-click Monitor
+  all / Unmonitor all for the whole library, a Select mode where clicking anywhere picks an item,
+  Shift-click range selection, and bulk monitor/quality/root-folder edits. TV Shows and Anime also
+  have bulk episode scopes: all episodes, future episodes only, or current season + future. Each
+  library page remembers its own view mode, filters and sort order. Removing a title offers
+  **keep files** or **remove + delete files**, which recursively removes the item’s folder(s),
+  including untracked extras.
+- **Calendar built for a real library**: a month grid for Movies/TV Shows/Anime with per-library
+  filters, monitored-only mode, local episode air times from the network schedule, season/series
+  finale badges, missing vs on-disk state, and separate theatrical / digital-streaming / physical
+  release events for movies. Day cells expand to show every event, a legend explains type colors, status
+  dots and finale markers, and the calendar remembers its library and Monitored-only filters.
+- **Bulk monitored search**: every library page and the calendar have a **Search monitored**
+  action. It queues one background pass over monitored items — series/anime with aired missing
+  episodes, plus movies (including on-disk upgrades) — and refuses to run when nothing qualifies.
+  The same pass runs automatically every 30 minutes, prioritising the most recently aired missing
+  episode so long-running shows don’t get stuck on season-one backlogs.
+- **Explainable release decisions**: every release shows each rule that passed or failed, its
+  score contribution and the audio-language evidence. Search history is replayable in the UI.
+- **Metadata that behaves**: TMDB/TVDB go through one service with persistent cache, in-flight
+  deduplication, per-provider token buckets, 429/Retry-After backoff, circuit breakers and priority
+  queues. Discover has Movies, TV Shows and People; person popups show best-known credits first,
+  media pages show the billed cast row, and unlinked cast falls back to a People search.
+- **Artwork overrides**: choose an alternative TMDB poster/background, paste a URL, or upload an
+  image. Whydah normalises it to JPEG, serves it in the UI, and writes `poster.jpg`/`fanart.jpg`
+  beside the media so external media servers pick it up; restoring metadata artwork removes it.
+- **No ffprobe storms**: discovery, filename identification and matching are separate, cheap stages.
+  ffprobe runs only when it adds value (import verification, audio policy, user request, changed
+  file), through a bounded queue with a persistent, identity-keyed cache.
+- **Built-in indexers (Prowlarr replacement)**: native Nyaa and IPTorrents adapters (HTML/RSS
+  search, session-aware `.torrent` downloads, title resolution for IRC), Torznab/Newznab support,
+  and a Torznab endpoint other apps can consume — no Jackett or Prowlarr needed.
+- **Built-in announce client (Autobrr replacement)**: tracker IRC sources configured by picking a
+  tracker preset (server, TLS, channel and announce format are pre-filled — IPTorrents needs no
+  account), plus RSS polling, nested filters, cooldowns, standalone grabs and a live feed.
+- **Integrated clients**: qBittorrent, Transmission, SABnzbd and NZBGet behind adapters. Torrents has a qBittorrent-style
+  workspace (status/category filters, sortable swarm/speed/ratio table, queue controls, bulk actions,
+  file/tracker/peer details) and an editable seeding-rule engine for ratio/time/uploaded limits,
+  including one-click auto-pause for public trackers. Removing a torrent or Usenet download offers
+  **keep files** or **remove + delete data**.
+- **Clean imports**: completed downloads are auto-unpacked (RAR/multi-part RAR, 7z, ZIP, TAR),
+  renamed with the configured templates, and hardlinked into the library. Cross-filesystem imports
+  fall back to copying; the download is kept for seeding.
+- **Real automation**: announcements filters, IF/THEN automation rules with dry-run, notifications
+  (Discord/Telegram/Pushover/Email/Webhook), storage forecasting.
+- **Live activity center**: the top-right progress meter shows running work and expands into active
+  jobs with per-job progress, recent meaningful jobs, failures, and recent activity/actions.
+- **Safe by design**: encrypted credentials, Argon2id passwords (scrypt fallback), CSRF-protected
+  sessions, API keys, role-based access, audit log, path-traversal guards, and a network-level VPN
+  killswitch that only claims "protected" when isolation is verified.
+- **Optional first-party modules**: the base install is the Sonarr/Radarr/Autobrr role — libraries,
+  metadata, indexers, search, announcements, imports, and connections to your existing download
+  clients. Embedded engines, VPN, anime, and playback tracking are opt-in feature/deployment modules.
+
+## Quick start
+
+**Full image — embedded qBittorrent, SABnzbd and WireGuard:**
+
+```bash
+cd deploy
+cp .env.example .env     # set WHYDAH_SECRET_KEY, WHYDAH_TMDB_KEY and STORAGE_PATH
+docker compose up -d --build
+```
+
+**Base image — use your existing download clients (no engines, TUN or NET_ADMIN):**
+
+```bash
+cd deploy
+cp .env.example .env
+docker compose -f docker-compose.base.yml up -d --build
+```
+
+Both run the web app, job engine and SQLite in **one container**. The full image seeds qBittorrent/
+SABnzbd clients and `/storage/{Movies,TV,Anime}` roots; the base image seeds `/storage/{Movies,TV}`
+and no embedded clients. The Nyaa indexer and IPTorrents IRC source are seeded in both.
+
+Modules are enabled under **Settings → Modules** (some changes require a container restart).
+`WHYDAH_MODULES` can pin the set at deployment time: `base` keeps non-core modules opt-in, `all`
+enables every available module, and a comma list such as `core,anime` is an explicit allowlist.
+Deployment modules (embedded engines, VPN) must also exist in the image. Full instructions:
+[deploy/DEPLOY.md](deploy/DEPLOY.md); image publishing and release checklist:
+[deploy/DOCKERHUB.md](deploy/DOCKERHUB.md).
+
+## Repository layout
+
+```
+packages/core        domain: catalog, release parser, evaluation, quality, metadata, indexers,
+                     scanning/analysis, import/naming, acquisition, seeding, VPN, automation,
+                     storage, jobs, events, auth, DB schema + migrations
+apps/server          Fastify API, route modules, background job definitions, CLI
+apps/web             React SPA (design system in src/styles, pages in src/pages)
+deploy               Dockerfile (single container), embedded supervisor, compose, deployment guide
+docs                 architecture, database, UX, roadmap, feature matrix
+```
+
+## Development
+
+```bash
+pnpm install
+pnpm test                       # unit + API integration tests (SQLite)
+pnpm --filter @whydah/web build # SPA → apps/web/dist (served by the API)
+pnpm --filter @whydah/server dev # API on :8787 with SQLite in ~/.whydah
+```
+
+SQLite (`node:sqlite`) is the default for development and the single container. Set
+`WHYDAH_DB_URL=postgres://…` and `WHYDAH_DB_DRIVER=postgres` to run against PostgreSQL; the modular
+compose file uses it.
+
+## Documentation
+
+| Doc | Contents |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Modules, stack rationale, media-analysis design, metadata service, jobs, Docker, security, blockers |
+| [docs/DATABASE.md](docs/DATABASE.md) | Schema, indexes, transactions, retention |
+| [docs/UX.md](docs/UX.md) | Design direction, navigation, screens, tokens |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Phases and current status |
+| [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md) | Living parity matrix vs. Sonarr/Radarr/Prowlarr/Autobrr/qBittorrent/SABnzbd |
+| [deploy/DEPLOY.md](deploy/DEPLOY.md) | Deploying on `scareypit`, VPN killswitch, operations |
+
+## Live instance
+
+Deployed on `scareypit` at `http://192.168.10.46:8787` as a single `whydah` container (SQLite,
+embedded qBittorrent 4.6, SABnzbd 4.2 and WireGuard). The existing library is imported from
+`/storage/{Movies,TV,Anime}`. See [deploy/DEPLOY.md](deploy/DEPLOY.md).
+
+## Status
+
+This is an actively developed platform. The foundation (auth, database, jobs, API, UI, Docker) and
+the core media pipeline (catalog, search, evaluation, scanning, analysis, import, metadata,
+indexers, announcements, downloads, seeding, VPN, automation, notifications, storage) are
+implemented and covered by tests; see the feature matrix for item-by-item status. Docker deployment
+has been validated end-to-end against PostgreSQL on the target host (migrations, first-run setup,
+worker jobs).

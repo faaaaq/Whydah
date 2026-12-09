@@ -1,0 +1,140 @@
+import { useState } from "react";
+import { api, setCsrf } from "../api.js";
+import { useToast } from "../components/ui.js";
+
+export function AuthFrame({ title, sub, children }: { title: string; sub: string; children: React.ReactNode }) {
+  return (
+    <div style={{ minHeight: "100%", display: "grid", placeItems: "center", padding: 24 }}>
+      <div style={{ width: 380 }}>
+        <div className="row" style={{ gap: 10, marginBottom: 24 }}>
+          <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="7" fill="var(--surface-2)" />
+            <path d="M8 22 L13 9 L17 18 L20 12 L24 22" stroke="var(--accent)" strokeWidth="2.4" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <div>
+            <div style={{ fontWeight: 650, fontSize: 18, letterSpacing: "0.01em" }}>Whydah</div>
+            <div className="small dim">Unified media management</div>
+          </div>
+        </div>
+        <div className="panel">
+          <div className="panel-body" style={{ padding: 24 }}>
+            <h2 style={{ fontSize: 17, marginBottom: 4 }}>{title}</h2>
+            <p className="small muted" style={{ marginBottom: 20 }}>{sub}</p>
+            {children}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function LoginPage({ onSuccess, oidcEnabled, oidcLabel }: { onSuccess: () => void; oidcEnabled?: boolean; oidcLabel?: string }) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(() => {
+    const oidcError = new URLSearchParams(window.location.search).get("oidc_error");
+    return oidcError ? `Single sign-on failed: ${oidcError}` : null;
+  });
+  const [busy, setBusy] = useState(false);
+  return (
+    <AuthFrame title="Sign in" sub="Enter your Whydah credentials.">
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError(null);
+          try {
+            const res = await api<{ csrfToken: string; sessionToken?: string }>("/auth/login", { method: "POST", body: { username, password } });
+            if (res.sessionToken) {
+              // Fallback for embedded browsers that do not persist Set-Cookie:
+              // send the session as a header on every request instead.
+              localStorage.setItem("whydah-session-fallback", res.sessionToken);
+            }
+            setCsrf(res.csrfToken);
+            onSuccess();
+          } catch (err) {
+            setError((err as Error).message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <div className="field">
+          <label htmlFor="username">Username</label>
+          <input id="username" className="input" autoFocus autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor="password">Password</label>
+          <input id="password" className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </div>
+        {error && <div className="small" style={{ color: "var(--danger)", marginBottom: 12 }}>{error}</div>}
+        <button className="btn primary" style={{ width: "100%", justifyContent: "center" }} disabled={busy || !username || !password}>
+          {busy ? "Signing in…" : "Sign in"}
+        </button>
+        {oidcEnabled && (
+          <>
+            <div className="row small dim" style={{ gap: 8, margin: "14px 0" }}>
+              <span style={{ flex: 1, height: 1, background: "var(--border)" }} />
+              or
+              <span style={{ flex: 1, height: 1, background: "var(--border)" }} />
+            </div>
+            <a className="btn" href="/api/v1/auth/oidc/login" style={{ width: "100%", justifyContent: "center" }}>
+              {oidcLabel || "Sign in with single sign-on"}
+            </a>
+          </>
+        )}
+      </form>
+    </AuthFrame>
+  );
+}
+
+export function SetupPage({ onSuccess }: { onSuccess: () => void }) {
+  const [username, setUsername] = useState("admin");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const valid = username.length >= 3 && password.length >= 8 && password === confirm;
+  return (
+    <AuthFrame title="Welcome to Whydah" sub="Create the administrator account to finish setup.">
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!valid) return;
+          setBusy(true);
+          setError(null);
+          try {
+            const res = await api<{ csrfToken: string }>("/auth/setup", { method: "POST", body: { username, password } });
+            setCsrf(res.csrfToken);
+            toast("ok", "Administrator account created");
+            onSuccess();
+          } catch (err) {
+            setError((err as Error).message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <div className="field">
+          <label htmlFor="u">Username</label>
+          <input id="u" className="input" autoFocus autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor="p">Password</label>
+          <input id="p" className="input" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <span className="hint">At least 8 characters.</span>
+        </div>
+        <div className="field">
+          <label htmlFor="c">Confirm password</label>
+          <input id="c" className="input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+          {confirm && password !== confirm && <span className="hint" style={{ color: "var(--danger)" }}>Passwords do not match.</span>}
+        </div>
+        {error && <div className="small" style={{ color: "var(--danger)", marginBottom: 12 }}>{error}</div>}
+        <button className="btn primary" style={{ width: "100%", justifyContent: "center" }} disabled={!valid || busy}>
+          {busy ? "Creating account…" : "Create account"}
+        </button>
+      </form>
+    </AuthFrame>
+  );
+}

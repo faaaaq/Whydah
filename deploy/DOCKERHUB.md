@@ -1,0 +1,97 @@
+# Publishing Whydah images
+
+Images are built from `deploy/Dockerfile`. Two targets are published:
+
+| Target | Tag pattern | Contents |
+| --- | --- | --- |
+| `full` (default) | `<namespace>/whydah:1.0.0`, `:1.0`, `:latest` | App + qBittorrent + SABnzbd + WireGuard + ffmpeg/mkvtoolnix |
+| `base` | `<namespace>/whydah-base:1.0.0`, `:1.0`, `:latest` | App + ffmpeg/mkvtoolnix only; bring your own download clients |
+
+`WHYDAH_MODULES=all` is baked into the full image; the base image defaults to `base`, where anime
+and playback tracking are opt-in. Both read the same configuration; see `DEPLOY.md`.
+
+## Before the first public push
+
+- Pick the Docker Hub namespace and confirm the repository names (`whydah`, `whydah-base`).
+- Add a `LICENSE` file; the OCI `licenses` label should match it.
+- Optionally add `org.opencontainers.image.source` to the Dockerfile labels with the public repo URL.
+- Build and smoke-test `linux/amd64`. Build `linux/arm64` only after testing it; qBittorrent,
+  SABnzbd and the native modules (`argon2`, `sharp`) must be verified on that architecture.
+
+## Build and push
+
+```bash
+# Full image, multi-arch (omit arm64 until it has been tested)
+docker buildx build \
+  --platform linux/amd64 \
+  --target full \
+  --build-arg WHYDAH_VERSION=1.0.0 \
+  -f deploy/Dockerfile \
+  -t <namespace>/whydah:1.0.0 \
+  -t <namespace>/whydah:1.0 \
+  -t <namespace>/whydah:latest \
+  --push .
+
+# Base image
+docker buildx build \
+  --platform linux/amd64 \
+  --target base \
+  --build-arg WHYDAH_VERSION=1.0.0 \
+  -f deploy/Dockerfile \
+  -t <namespace>/whydah-base:1.0.0 \
+  -t <namespace>/whydah-base:1.0 \
+  -t <namespace>/whydah-base:latest \
+  --push .
+```
+
+`WHYDAH_VERSION` is exposed at `GET /api/v1/system/version` and in the OCI version label.
+
+## Smoke test after publishing
+
+1. Pull the exact version tag, not `latest`.
+2. Run with a fresh `/config` volume and confirm first-run setup, a SQLite migration run, and
+   `/api/v1/health`.
+3. Confirm the image starts as uid 1000 in the base target, and that the full target's supervisor
+   brings up qBittorrent/SABnzbd/WireGuard.
+4. Check `/api/v1/system/version` reports the tag you published.
+5. Push the same digest to the moving tags (`1.0`, `latest`) only after the smoke test passes.
+
+## Minimal run
+
+```bash
+docker run -d --name whydah \
+  -p 8787:8787 -p 58891:6881 -p 58891:6881/udp \
+  -e WHYDAH_SECRET_KEY="$(openssl rand -base64 32)" \
+  -v /path/to/config:/config \
+  -v /path/to/storage:/storage \
+  <namespace>/whydah:1.0.0
+```
+
+For a reverse proxy, attach the container to the proxy network and do not publish `8787`:
+
+```yaml
+services:
+  whydah:
+    image: <namespace>/whydah:1.0.0
+    container_name: whydah
+    restart: unless-stopped
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    ports:
+      - "58891:6881"
+      - "58891:6881/udp"
+    networks: [default, npm]
+    environment:
+      WHYDAH_SECRET_KEY: ${WHYDAH_SECRET_KEY:?set WHYDAH_SECRET_KEY}
+      WHYDAH_TMDB_KEY: ${WHYDAH_TMDB_KEY:-}
+      WHYDAH_MODULES: all
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./data/config:/config
+      - /path/to/storage:/storage
+networks:
+  npm:
+    external: true
+```
+
+The proxy target is `http://whydah:8787`.

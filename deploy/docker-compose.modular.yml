@@ -1,0 +1,193 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Whydah — MODULAR deployment (advanced).
+#
+# This is the multi-container variant: PostgreSQL, separate worker, separate
+# qBittorrent/SABnzbd containers, optional VPN sidecar. The default
+# docker-compose.yml is the single-container deployment; use this file only if
+# you need engine/database isolation or the VPN sidecar:
+#     docker compose -f docker-compose.modular.yml --env-file .env up -d --build
+#
+#
+# Containers:
+#   whydah        API + web UI (always available)
+#   whydah-worker background jobs (scans, searches, imports, analysis)
+#   whydah-db     PostgreSQL 16
+#   whydah-torrent qBittorrent (torrent engine, isolated)
+#   whydah-usenet  SABnzbd (Usenet engine, isolated)
+#   whydah-vpn     optional VPN sidecar; torrent joins its network namespace
+# ─────────────────────────────────────────────────────────────────────────────
+name: whydah
+
+x-whydah-env: &whydah-env
+  WHYDAH_DB_DRIVER: postgres
+  WHYDAH_DB_URL: postgres://whydah:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@whydah-db:5432/whydah
+  WHYDAH_SECRET_KEY: ${WHYDAH_SECRET_KEY:?set WHYDAH_SECRET_KEY in .env}
+  WHYDAH_TMDB_KEY: ${WHYDAH_TMDB_KEY:-}
+  WHYDAH_TVDB_KEY: ${WHYDAH_TVDB_KEY:-}
+  WHYDAH_VPN_SIDECAR_URL: ${WHYDAH_VPN_SIDECAR_URL:-}
+  TZ: ${TZ:-UTC}
+
+x-whydah-volumes: &whydah-volumes
+  - ${WHYDAH_CONFIG_DIR:-./data/config}:/config
+  - ${MOVIES_PATH}:/media/movies
+  - ${SERIES_PATH}:/media/series
+  - ${ANIME_PATH}:/media/anime
+  - ${DOWNLOADS_PATH:-./data/downloads}:/downloads
+
+services:
+  whydah-db:
+    image: postgres:16-alpine
+    container_name: whydah-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: whydah
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: whydah
+      TZ: ${TZ:-UTC}
+    volumes:
+      - whydah-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U whydah -d whydah"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits: { memory: 1g }
+
+  whydah:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.modular
+    image: whydah:latest
+    container_name: whydah
+    restart: unless-stopped
+    depends_on:
+      whydah-db: { condition: service_healthy }
+    environment:
+      <<: *whydah-env
+      WHYDAH_PORT: 8787
+    ports:
+      - "${WHYDAH_PORT:-8787}:8787"
+    volumes: *whydah-volumes
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits: { memory: 1g }
+
+  whydah-worker:
+    image: whydah:latest
+    container_name: whydah-worker
+    restart: unless-stopped
+    depends_on:
+      whydah-db: { condition: service_healthy }
+    command: ["node", "server/index.js", "worker"]
+    environment:
+      <<: *whydah-env
+      WHYDAH_FFPROBE_CONCURRENCY: ${WHYDAH_FFPROBE_CONCURRENCY:-1}
+    volumes: *whydah-volumes
+    healthcheck:
+      test: ["CMD", "node", "-e", "process.exit(0)"]
+      interval: 60s
+    stop_grace_period: 60s
+    deploy:
+      resources:
+        limits: { memory: 2g, cpus: "4" }
+
+  whydah-torrent:
+    image: qbittorrentofficial/qbittorrent-nox:latest
+    container_name: whydah-torrent
+    restart: unless-stopped
+    environment:
+      QBT_EULA: accept
+      QBT_WEBUI_PORT: 8080
+      TZ: ${TZ:-UTC}
+    ports:
+      - "${TORRENT_WEBUI_PORT:-8080}:8080"
+      - "${TORRENT_PEER_PORT:-6881}:6881"
+      - "${TORRENT_PEER_PORT:-6881}:6881/udp"
+    volumes:
+      - whydah-torrent-config:/config
+      - ${DOWNLOADS_PATH:-./data/downloads}:/downloads
+      - ${MOVIES_PATH}:/media/movies
+      - ${SERIES_PATH}:/media/series
+      - ${ANIME_PATH}:/media/anime
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ | grep -qi qbittorrent || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    stop_grace_period: 60s
+    deploy:
+      resources:
+        limits: { memory: 2g }
+
+  whydah-usenet:
+    image: lscr.io/linuxserver/sabnzbd:latest
+    container_name: whydah-usenet
+    restart: unless-stopped
+    environment:
+      PUID: 1000
+      PGID: 1000
+      TZ: ${TZ:-UTC}
+    # Note: SABnzbd's host whitelist lives in /config/sabnzbd.ini
+    # (`host_whitelist = whydah-usenet,whydah-usenet:8080,localhost,127.0.0.1`);
+    # it is set during provisioning because the linuxserver image ignores
+    # SABNZBD_HOST_WHITELIST once the ini exists.
+    ports:
+      - "${USENET_WEBUI_PORT:-8081}:8080"
+    volumes:
+      - whydah-usenet-config:/config
+      - ${DOWNLOADS_PATH:-./data/downloads}:/downloads
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    stop_grace_period: 60s
+    deploy:
+      resources:
+        limits: { memory: 2g }
+
+  # Optional VPN sidecar (profile: vpn). To route torrent traffic through it,
+  # replace the whydah-torrent ports/network with:
+  #   network_mode: "service:whydah-vpn"
+  #   (remove the ports block from whydah-torrent and publish them here)
+  # and set WHYDAH_VPN_ISOLATED=1 on whydah + whydah-worker. See docs/DEPLOYMENT.md.
+  whydah-vpn:
+    image: qmcgaw/gluetun:latest
+    container_name: whydah-vpn
+    profiles: ["vpn"]
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      VPN_SERVICE_PROVIDER: ${VPN_SERVICE_PROVIDER:-mullvad}
+      VPN_TYPE: ${VPN_TYPE:-wireguard}
+      WIREGUARD_PRIVATE_KEY: ${WIREGUARD_PRIVATE_KEY:-}
+      WIREGUARD_ADDRESSES: ${WIREGUARD_ADDRESSES:-}
+      SERVER_COUNTRIES: ${VPN_COUNTRY:-Netherlands}
+      FIREWALL_OUTBOUND_SUBNETS: 172.16.0.0/12,10.0.0.0/8
+      TZ: ${TZ:-UTC}
+    ports:
+      - "${TORRENT_WEBUI_PORT:-8080}:8080"
+      - "${TORRENT_PEER_PORT:-6881}:6881"
+      - "${TORRENT_PEER_PORT:-6881}:6881/udp"
+    healthcheck:
+      test: ["CMD", "/gluetun-entrypoint", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  whydah-db:
+  whydah-torrent-config:
+  whydah-usenet-config:
