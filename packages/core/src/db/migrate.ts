@@ -24,7 +24,9 @@ export function loadMigrations(dir: string, dialect: "sqlite" | "postgres" = "sq
     .filter((f) => f.endsWith(".sql"))
     .sort()
     .map((name) => {
-      const sql = readFileSync(join(source, name), "utf8");
+      // Normalise line endings so a CRLF checkout and an LF checkout produce
+      // the same checksum; line endings are not part of the migration meaning.
+      const sql = readFileSync(join(source, name), "utf8").replace(/\r\n/g, "\n");
       return { name, sql, checksum: createHash("sha256").update(sql).digest("hex").slice(0, 16) };
     });
 }
@@ -45,10 +47,23 @@ export async function migrate(db: Db, migrationsDir: string): Promise<string[]> 
       const prev = done.get(m.name);
       if (prev !== undefined) {
         if (prev !== m.checksum) {
-          throw new Error(
-            `Migration ${m.name} was modified after being applied (checksum mismatch). ` +
-              `Migrations are immutable; add a new migration instead.`,
-          );
+          // Older checkouts recorded a checksum over CRLF SQL. Accept that
+          // legacy value and heal the row; any real content change still
+          // produces a different checksum and fails below.
+          const legacy = createHash("sha256")
+            .update(m.sql.replace(/\n/g, "\r\n"))
+            .digest("hex")
+            .slice(0, 16);
+          if (prev !== legacy) {
+            throw new Error(
+              `Migration ${m.name} was modified after being applied (checksum mismatch). ` +
+                `Migrations are immutable; add a new migration instead.`,
+            );
+          }
+          await db.raw.run(`UPDATE schema_meta SET value = ? WHERE key = ?`, [
+            m.checksum,
+            `migration:${m.name}`,
+          ]);
         }
         continue;
       }

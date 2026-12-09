@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSqliteDb } from "../src/db/sqlite.js";
@@ -24,6 +25,28 @@ describe("migrations", () => {
       expect(names).toContain(required);
     }
     await db.close();
+  });
+
+  it("accepts legacy CRLF checksums but rejects real edits", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "whydah-migrate-"));
+    const file = join(tmp, "0001_test.sql");
+    const sql = "CREATE TABLE legacy_test (id INTEGER PRIMARY KEY);\nINSERT INTO legacy_test (id) VALUES (1);\n";
+    writeFileSync(file, sql);
+    const db = createSqliteDb(":memory:");
+    await migrate(db, tmp);
+
+    const canonical = createHash("sha256").update(sql).digest("hex").slice(0, 16);
+    const legacy = createHash("sha256").update(sql.replace(/\n/g, "\r\n")).digest("hex").slice(0, 16);
+    await db.raw.run(`UPDATE schema_meta SET value = ? WHERE key = ?`, [legacy, "migration:0001_test.sql"]);
+
+    await expect(migrate(db, tmp)).resolves.toEqual([]);
+    const healed = await db.raw.get<{ value: string }>(`SELECT value FROM schema_meta WHERE key = ?`, ["migration:0001_test.sql"]);
+    expect(healed?.value).toBe(canonical);
+
+    writeFileSync(file, `${sql}\nCREATE TABLE real_edit (id INTEGER);\n`);
+    await expect(migrate(db, tmp)).rejects.toThrow(/checksum mismatch/);
+    await db.close();
+    rmSync(tmp, { recursive: true, force: true });
   });
 
   it("has a PostgreSQL variant for every migration", () => {
