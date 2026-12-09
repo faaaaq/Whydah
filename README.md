@@ -82,7 +82,7 @@ Two public images are published under `faaaaq` for `linux/amd64`:
 Full image:
 
 ```bash
-docker pull faaaq/whydah:1.0.2
+docker pull faaaaq/whydah:1.0.2
 mkdir -p ./whydah/config
 docker run -d --name whydah --restart unless-stopped \
   -p 8787:8787 -p 58891:6881 -p 58891:6881/udp \
@@ -90,20 +90,20 @@ docker run -d --name whydah --restart unless-stopped \
   -e TZ=America/New_York \
   -v ./whydah/config:/config \
   -v /path/to/media:/storage \
-  faaaq/whydah:1.0.2
+  faaaaq/whydah:1.0.2
 ```
 
 Base image:
 
 ```bash
-docker pull faaaq/whydah-base:1.0.2
+docker pull faaaaq/whydah-base:1.0.2
 docker run -d --name whydah --restart unless-stopped \
   -p 8787:8787 \
   -e WHYDAH_SECRET_KEY="$(openssl rand -base64 32)" \
   -e WHYDAH_MODULES=all \
   -v ./whydah/config:/config \
   -v /path/to/media:/storage \
-  faaaq/whydah-base:1.0.2
+  faaaaq/whydah-base:1.0.2
 ```
 
 Open `http://host:8787` and create the admin account. Mount one media path that also contains downloads
