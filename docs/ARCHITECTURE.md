@@ -250,7 +250,7 @@ Deployment properties: bind mounts for config, media and downloads (one media mo
 
 ## 8. Technical blockers & integration challenges (deliverable 6)
 
-1. **No Docker/Postgres on this dev machine.** Building and testing run on the local Node toolchain (SQLite driver for dev/tests, Postgres for production); the Docker Compose stack is written and validated by CI/ops on a Docker host. *(Blocked for me right now: the `scareypit` SSH connection refused all available keys — public-key auth not set up for this machine — and the GitHub repo is not visible through the authenticated `faaaaq` account. Both are noted for the user; neither blocks building the app.)*
+1. **No Docker/Postgres on this dev machine.** Building and testing run on the local Node toolchain (SQLite driver for dev/tests, Postgres for production); the Docker Compose stack is written and validated by CI/ops on a Docker host.
 2. **Tracker definitions cannot ship with credentials and must not circumvent ToS.** The catalog stores definitions/metadata only; users supply their own keys/credentials. Indexers that require bespoke anti-bot handling are supported via generic Torznab/Newznab where the tracker offers it; otherwise marked "unsupported — no public API".
 3. **AniDB requires a registered client name and enforces strict rate limits** (approx. 1 request / 2 s, plus ban windows). It is a secondary provider behind the same rate-limited metadata service, never called in tight loops.
 4. **TMDB rate limiting** is handled by the centralized service (§4); there is no scenario where UI refresh loops hit TMDB directly.

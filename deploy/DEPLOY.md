@@ -1,4 +1,4 @@
-# Deploying Whydah on `scareypit`
+# Deploying Whydah
 
 **One container, two image profiles.** The `full` image contains the web app, the job engine, the
 announcement engine, qBittorrent-nox, SABnzbd and WireGuard. The `base` image contains only the app:
@@ -30,22 +30,22 @@ engines and VPN) only exist in the full image and require its container permissi
 ## One-time setup
 
 ```bash
-# On scareypit
+# On the Docker host
 cd ~/whydah
 cp deploy/.env.example deploy/.env
 # Edit deploy/.env:
 #   WHYDAH_SECRET_KEY=$(openssl rand -base64 32)
 #   WHYDAH_TMDB_KEY=<v4 read token or v3 key>
-#   STORAGE_PATH=/home/faaaaq/massstorage
-#   WHYDAH_CONFIG_DIR=/home/faaaaq/whydah/data/config
+#   STORAGE_PATH=/srv/media
+#   WHYDAH_CONFIG_DIR=/opt/whydah/data/config
 #   WHYDAH_MODULES=all          # or base / core,anime
 
 cd deploy
 docker compose --env-file .env up -d --build
 ```
 
-Open `https://whydah.scareyhub.com` (NPM → `http://whydah:8787`) and create the admin account. For
-direct access, uncomment the `8787` port mapping and use `http://scareypit:8787`.
+Open `https://whydah.example.com` (reverse proxy → `http://whydah:8787`) and create the admin account.
+For direct access, uncomment the `8787` port mapping and use `http://your-host:8787`.
 
 First boot seeds:
 

@@ -178,13 +178,13 @@ compose file uses it.
 | [docs/UX.md](docs/UX.md) | Design direction, navigation, screens, tokens |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Phases and current status |
 | [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md) | Living parity matrix vs. Sonarr/Radarr/Prowlarr/Autobrr/qBittorrent/SABnzbd |
-| [deploy/DEPLOY.md](deploy/DEPLOY.md) | Deploying on `scareypit`, VPN killswitch, operations |
+| [deploy/DEPLOY.md](deploy/DEPLOY.md) | Deployment, VPN killswitch, operations |
 
-## Live instance
+## Reference deployment
 
-Deployed on `scareypit` at `http://192.168.10.46:8787` as a single `whydah` container (SQLite,
-embedded qBittorrent 4.6, SABnzbd 4.2 and WireGuard). The existing library is imported from
-`/storage/{Movies,TV,Anime}`. See [deploy/DEPLOY.md](deploy/DEPLOY.md).
+The reference deployment runs the full image as a single container with SQLite, embedded qBittorrent,
+SABnzbd and WireGuard, with the library mounted at `/storage/{Movies,TV,Anime}`. See
+[deploy/DEPLOY.md](deploy/DEPLOY.md).
 
 ## Status
 
@@ -192,5 +192,5 @@ This is an actively developed platform. The foundation (auth, database, jobs, AP
 the core media pipeline (catalog, search, evaluation, scanning, analysis, import, metadata,
 indexers, announcements, downloads, seeding, VPN, automation, notifications, storage) are
 implemented and covered by tests; see the feature matrix for item-by-item status. Docker deployment
-has been validated end-to-end against PostgreSQL on the target host (migrations, first-run setup,
+has been validated end-to-end against PostgreSQL on a test host (migrations, first-run setup,
 worker jobs).

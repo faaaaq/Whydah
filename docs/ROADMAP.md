@@ -45,23 +45,21 @@ Full workflow tests, anime numbering fixtures, audio-language tests, rate-limit 
   engine, announcement filters, automation conditions, crypto, password hashing, migrations (SQLite +
   PostgreSQL parity), catalog (versions, episodes, monitoring, calendar), and API integration tests via
   Fastify inject (auth, CSRF, validation, config, scan job execution, dashboard, endpoint sweep).
-- Docker image built and run on `scareypit` against PostgreSQL 16: migrations applied, first-run setup,
+- Docker image built and run against PostgreSQL 16 on a test Docker host: migrations applied, first-run setup,
   root-folder creation, a library scan executed by the worker, dashboard/health endpoints healthy, SPA
   served. Test containers were removed afterwards.
 - Web UI verified in a browser: sign-in, dashboard, settings, libraries, light/dark themes, keyboard
   palette.
 
-## Live deployment (2026-12-06)
+## Reference deployment (2026-12-06)
 
-Deployed on `scareypit` as the `whydah` compose project (own containers/volumes, port 8787):
+A reference multi-container deployment was validated with PostgreSQL 16, a worker, and separate
+qBittorrent/SABnzbd containers. The current single-container image supersedes it:
 
-- whydah-db (PostgreSQL 16), whydah (API + UI), whydah-worker (jobs), whydah-torrent (qBittorrent,
-  web UI 8080, peer 58891), whydah-usenet (SABnzbd, web UI 8081). Existing `reelscarey`/`qbt`
-  containers untouched.
-- TMDB is configured from `WHYDAH_TMDB_KEY` (v4 read token supported; `Authorization: Bearer`).
-- Existing library imported via the metadata-first sync: 1,430 movies, 340 series, 255 anime,
-  19,676 files linked to 17,277 episodes, 45 files unresolved (bad folder ids / provider gaps).
-- Both download clients pass their connection tests (qBittorrent v5.3.0, SABnzbd 5.1.3).
+- PostgreSQL 16 database, API + UI, job worker, qBittorrent and SABnzbd.
+- TMDB configured from `WHYDAH_TMDB_KEY` (v4 read token supported; `Authorization: Bearer`).
+- Library imported with metadata-first matching; unresolved files were reported rather than guessed.
+- Both download clients passed their connection tests (qBittorrent v5.3.0, SABnzbd 5.1.3).
 
 ## Native trackers & announcement client (2026-12-06)
 
