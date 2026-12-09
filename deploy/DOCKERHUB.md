@@ -14,6 +14,8 @@ and playback tracking are opt-in. Both read the same configuration; see `DEPLOY.
 
 - Public repos: `faaaaq/whydah` (full) and `faaaaq/whydah-base` (base), tags `1.0.2`, `1.0`, `latest`.
 - `LICENSE` is MIT; OCI labels include source and licenses.
+- Media tooling uses a pinned static FFmpeg shared build (n8.1.4) instead of Ubuntu's ffmpeg package,
+  which avoids ~360 MB of Mesa/LLVM libraries that Whydah never uses.
 - Only `linux/amd64` is verified. Do not publish `linux/arm64` until qBittorrent, SABnzbd and the
   native modules (`argon2`, `sharp`) have been smoke-tested there.
 

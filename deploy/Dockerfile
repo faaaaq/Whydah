@@ -26,6 +26,21 @@ RUN mkdir -p apps/server/dist/node_modules && cd apps/server \
  && node -e "const fs=require('fs'),p=require('path');const seen=new Set();const out=p.resolve('dist/node_modules');fs.mkdirSync(out,{recursive:true});function copy(name,from){const key=from+'|'+name;if(seen.has(key))return;seen.add(key);const src=p.join(from,name);if(!fs.existsSync(src))return;const real=fs.realpathSync(src);const dest=p.join(out,name);if(!fs.existsSync(dest))fs.cpSync(real,dest,{recursive:true,dereference:true});const pkg=JSON.parse(fs.readFileSync(p.join(real,'package.json'),'utf8'));const deps=Object.assign({},pkg.dependencies,pkg.optionalDependencies);for(const d of Object.keys(deps)){copy(d,p.dirname(real));copy(d,from);copy(d,p.join(real,'node_modules'));}}for(const d of ['pg','argon2','sharp'])copy(d,'node_modules');" \
  && du -sh dist/node_modules
 
+# ── Static media tools ───────────────────────────────────────────────────────
+# Ubuntu's ffmpeg package pulls libplacebo -> Mesa/LLVM (~360 MB of graphics
+# libraries we never use). A pinned FFmpeg shared build replaces it with the
+# codec libraries we actually need: ffmpeg + ffprobe are ~206 MB together.
+FROM ubuntu:24.04 AS media
+ADD --checksum=sha256:0a101b08d64dd0ba1a71384300973c8913000071cd7545980112725f47217a7b \
+    https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-09-12-43/ffmpeg-n8.1.4-6-gb017be31ff-linux64-gpl-shared-8.1.tar.xz \
+    /tmp/ffmpeg.tar.xz
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends xz-utils ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p /opt/ffmpeg \
+ && tar -xJf /tmp/ffmpeg.tar.xz -C /opt/ffmpeg --strip-components=1 \
+ && rm /tmp/ffmpeg.tar.xz
+
 # ── Base runtime: app + media CLI. No engines, VPN packages or capabilities. ──
 FROM ubuntu:24.04 AS base
 ARG WHYDAH_VERSION
@@ -37,11 +52,17 @@ LABEL org.opencontainers.image.licenses="MIT"
 WORKDIR /app
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ffmpeg 7zip mkvtoolnix ca-certificates tini \
+     7zip mkvtoolnix ca-certificates tini \
  && rm -rf /var/lib/apt/lists/* \
  && (getent group 1000 >/dev/null || groupadd -g 1000 whydah) \
  && (getent passwd 1000 >/dev/null || useradd -u 1000 -g 1000 -m -s /usr/sbin/nologin whydah)
 COPY --from=build /usr/local/bin/node /usr/local/bin/node
+# ffmpeg and ffprobe use an RPATH of $ORIGIN/../lib, so /usr/local/lib is the
+# matching location for the codec libraries.
+COPY --from=media /opt/ffmpeg/bin/ffmpeg /usr/local/bin/ffmpeg
+COPY --from=media /opt/ffmpeg/bin/ffprobe /usr/local/bin/ffprobe
+COPY --from=media /opt/ffmpeg/lib/ /usr/local/lib/
+RUN ldconfig
 COPY --from=build /src/apps/server/dist ./server
 COPY --from=build /src/apps/server/package.json ./server/package.json
 COPY --from=build /src/apps/web/dist ./public

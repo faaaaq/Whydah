@@ -76,7 +76,7 @@ Movies · Series · Anime · Discover · Activity · Announcements · Indexers �
 
 Two public images are published under `faaaaq` for `linux/amd64`:
 
-- `faaaaq/whydah:1.0.2` — full image with qBittorrent, SABnzbd, WireGuard, ffmpeg and mkvtoolnix.
+- `faaaaq/whydah:1.0.2` — full image with qBittorrent, SABnzbd, WireGuard, ffmpeg/ffprobe and mkvtoolnix.
 - `faaaaq/whydah-base:1.0.2` — app only; connect your existing download clients. No TUN or `NET_ADMIN` needed.
 
 Full image:
