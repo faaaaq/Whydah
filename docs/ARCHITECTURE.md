@@ -227,7 +227,7 @@ The dashboard exposes queue depth, running jobs with elapsed time, failures with
 
 | Container | Image | Why separate |
 |---|---|---|
-| `whydah` | our single image (Ubuntu 24.04 + Node 24 + qBittorrent 4.6 + SABnzbd 4.2 + WireGuard) | API, UI, jobs, announcements, both download engines, embedded VPN/killswitch, SQLite. |
+| `whydah` | our single image (Alpine 3.22 + Node 24 + qBittorrent 5.1 + SABnzbd 5.1 + FFmpeg 6.1 + WireGuard) | API, UI, jobs, announcements, both download engines, embedded VPN/killswitch, SQLite. |
 | *(optional)* modular stack | `docker-compose.modular.yml` | PostgreSQL, separate worker, separate engine containers, VPN sidecar — for advanced isolation requirements. |
 
 Deployment properties: bind mounts for config, media and downloads (one media mount so hardlinks work), env vars (`TZ`, `WHYDAH_DB_URL`, `WHYDAH_SECRET_KEY`, `WHYDAH_PORT`, paths), health checks, `restart: unless-stopped`, `deploy.resources` limits, `stop_grace_period`, graceful SIGTERM drain in both app processes, SQLite backup helpers, forward-only migrations run by the app on boot with a lock. `cap_add: [NET_ADMIN]` and `/dev/net/tun` are required for the embedded VPN. See `deploy/docker-compose.yml` and `deploy/.env.example`.

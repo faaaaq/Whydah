@@ -130,10 +130,11 @@ chosen.
 
 ## Engines
 
-- **qBittorrent 4.6.3**, loopback WebUI, local auth bypassed because only the app in the same
+- **qBittorrent 5.1**, loopback WebUI, local auth bypassed because only the app in the same
   container can reach it. Downloads go to `/storage/downloads`; the peer port is published.
-- **SABnzbd 4.2.2**, loopback, API key generated at `/config/sab-api-key`. Add Usenet servers via
-  the Whydah Usenet page or SABnzbd's own config file.
+- **SABnzbd 5.1.3**, loopback, API key generated at `/config/sab-api-key`. It is installed from a
+  pinned source release because Alpine has no package; UnRAR, par2 and 7zip are included. Add Usenet
+  servers via the Whydah Usenet page or SABnzbd's own config file.
 
 ### External download clients
 
