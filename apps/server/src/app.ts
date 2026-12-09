@@ -25,7 +25,7 @@ import { playbackRoutes } from "./routes/playback.js";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 /** Endpoints reachable without a session (bootstrap + auth itself). */
-const PUBLIC = new Set(["/api/v1/auth/status", "/api/v1/auth/setup", "/api/v1/auth/login", "/api/v1/auth/oidc/login", "/api/v1/auth/oidc/callback", "/api/v1/health", "/api/v1/system/version"]);
+const PUBLIC = new Set(["/api/v1/auth/status", "/api/v1/auth/setup", "/api/v1/auth/setup/modules", "/api/v1/auth/login", "/api/v1/auth/oidc/login", "/api/v1/auth/oidc/callback", "/api/v1/health", "/api/v1/system/version"]);
 
 function limitedAccess(path: string, method: string, scope: "limited" | "requests"): boolean {
   if (path.startsWith("/api/v1/auth/")) return true;

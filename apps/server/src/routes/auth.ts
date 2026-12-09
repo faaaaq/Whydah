@@ -1,12 +1,17 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { randomBytes } from "node:crypto";
-import { forbidden, unauthorized } from "@whydah/core";
+import { badRequest, forbidden, unauthorized, type ModuleState } from "@whydah/core";
 import { clearSessionCookie, clientIp, parse, SESSION_COOKIE, setSessionCookie } from "../http.js";
 import { exchangeCode, oidcConfig, oidcDiscovery, oidcRedirectUrl, pkcePair, verifyIdToken } from "../oidc.js";
 
 const loginSchema = z.object({ username: z.string().min(1), password: z.string().min(1) });
-const setupSchema = z.object({ username: z.string().min(3), password: z.string().min(8) });
+const setupSchema = z.object({
+  username: z.string().min(3),
+  password: z.string().min(8),
+  /** Optional first-run module selection; omitted modules keep their defaults. */
+  modules: z.record(z.string(), z.boolean()).optional(),
+});
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
   const c = (app as unknown as { container: import("../container.js").Container }).container;
@@ -89,14 +94,73 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     }
   });
 
+  /**
+   * Module catalog for the first-run wizard. Public only while no admin exists:
+   * the operator chooses which first-party modules the instance should run
+   * before signing in for the first time.
+   */
+  app.get("/auth/setup/modules", async () => {
+    if (await c.auth.hasUsers()) throw forbidden("Setup has already been completed");
+    return {
+      modules: c.modules.all().map((module) => {
+        // Deployment modules (embedded engines, VPN) are provisioned by the image
+        // and its supervisor, so they are shown for context but not toggled here.
+        const selectable = module.kind === "feature" && module.available && c.modules.isRequested(module.id);
+        return {
+          id: module.id,
+          name: module.name,
+          description: module.description,
+          kind: module.kind,
+          dependsOn: module.dependsOn,
+          available: module.available,
+          enabled: module.enabled,
+          selectable,
+          lockReason:
+            module.kind === "core"
+              ? "Always on"
+              : !module.available
+                ? "Not included in this deployment"
+                : module.kind === "deployment"
+                  ? "Provisioned by this image"
+                  : !c.modules.isRequested(module.id)
+                    ? "Excluded by WHYDAH_MODULES"
+                    : null,
+        };
+      }),
+    };
+  });
+
   app.post("/auth/setup", async (req, reply) => {
     if (await c.auth.hasUsers()) throw forbidden("Setup has already been completed");
     const body = parse(setupSchema, req.body);
+    const states = new Map<string, ModuleState>(c.modules.all().map((module) => [module.id, module]));
+    const overrides: Record<string, boolean> = {};
+    if (body.modules) {
+      for (const [id, enabled] of Object.entries(body.modules)) {
+        const state = states.get(id);
+        if (!state || state.kind === "core") throw badRequest(`Unknown module: ${id}`);
+        if (!enabled) {
+          // Only record opt-outs for modules this deployment can actually run.
+          if (state.available && c.modules.isRequested(id)) overrides[id] = false;
+          continue;
+        }
+        if (!state.available) throw badRequest(`${state.name} is not included in this deployment`);
+        if (state.kind === "deployment") throw badRequest(`${state.name} is provisioned by the deployment, not selected during setup`);
+        if (!c.modules.isRequested(id)) throw badRequest(`${state.name} is excluded by WHYDAH_MODULES`);
+        overrides[id] = true;
+      }
+      const effective = (id: string) => overrides[id] ?? states.get(id)?.enabled ?? false;
+      for (const state of states.values()) {
+        if (!effective(state.id)) continue;
+        const missing = state.dependsOn.find((dependency) => dependency !== "core" && !effective(dependency));
+        if (missing) throw badRequest(`${state.name} requires ${states.get(missing)?.name ?? missing}`);
+      }
+    }
     const user = await c.auth.createUser({ username: body.username, password: body.password, role: "admin" });
     // Creating the admin also establishes the session; no separate login round
     // trip (which could fail transiently and leave the operator locked out).
     const session = await c.auth.login(body.username, body.password, { ip: clientIp(req), userAgent: req.headers["user-agent"] });
-    await c.settings.update({ firstRunComplete: true });
+    await c.settings.update({ firstRunComplete: true, ...(body.modules ? { modules: overrides } : {}) });
     setSessionCookie(reply, session.token, (await c.settings.load()).auth.sessionIdleMinutes * 60);
     return { user: { id: user.id, username: user.username, role: user.role }, csrfToken: session.csrfToken, sessionToken: session.token };
   });

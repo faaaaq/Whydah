@@ -23,8 +23,9 @@ docker compose -f docker-compose.base.yml up -d --build
 
 Both use the same `deploy/.env`. `WHYDAH_MODULES` controls the optional first-party feature packs:
 `base` keeps non-core modules opt-in, `all` enables every available module, and a comma list such as
-`core,anime` is an explicit allowlist. Feature modules can also be toggled under **Settings →
-Modules**; the change takes effect after restarting the container. Deployment modules (embedded
+`core,anime` is an explicit allowlist. Feature modules (Anime, Playback tracking) are offered during
+the first-run setup and can also be toggled under **Settings → Modules**; the change takes effect
+after restarting the container. Deployment modules (embedded
 engines and VPN) only exist in the full image and require its container permissions.
 
 ## One-time setup

@@ -106,7 +106,8 @@ docker run -d --name whydah --restart unless-stopped \
   faaaaq/whydah-base:1.0.2
 ```
 
-Open `http://host:8787` and create the admin account. Mount one media path that also contains downloads
+Open `http://host:8787`, create the admin account, and choose the feature modules for this instance
+(Anime and Playback tracking are offered during setup). Mount one media path that also contains downloads
 so imports can hardlink; the defaults use `Movies/`, `TV/`, `Anime/` and `downloads/`.
 
 For a reverse proxy, attach the container to the proxy network instead of publishing `8787`, forward to
@@ -137,7 +138,8 @@ Both run the web app, job engine and SQLite in **one container**. The full image
 SABnzbd clients and `/storage/{Movies,TV,Anime}` roots; the base image seeds `/storage/{Movies,TV}`
 and no embedded clients. The Nyaa indexer and IPTorrents IRC source are seeded in both.
 
-Modules are enabled under **Settings → Modules** (some changes require a container restart).
+Modules are chosen during first-run setup and can be changed later under **Settings → Modules** (some
+changes require a container restart).
 `WHYDAH_MODULES` can pin the set at deployment time: `base` keeps non-core modules opt-in, `all`
 enables every available module, and a comma list such as `core,anime` is an explicit allowlist.
 Deployment modules (embedded engines, VPN) must also exist in the image. Full instructions:
