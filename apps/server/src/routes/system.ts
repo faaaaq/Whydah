@@ -6,7 +6,7 @@ import { guard, parse } from "../http.js";
 export async function systemRoutes(app: FastifyInstance): Promise<void> {
   const c = (app as unknown as { container: import("../container.js").Container }).container;
 
-  app.get("/system/version", async () => ({ version: process.env.WHYDAH_VERSION ?? "1.0.0", node: process.version, driver: c.db.driver }));
+  app.get("/system/version", async () => ({ version: process.env.WHYDAH_VERSION ?? "1.0.1", node: process.version, driver: c.db.driver }));
 
   /** Dashboard aggregate: one request for the widgets. */
   app.get("/dashboard", async (req) => {
@@ -16,9 +16,13 @@ export async function systemRoutes(app: FastifyInstance): Promise<void> {
     const [recentMovies, recentEpisodes, downloads, wanted, storage, activity, grabs, jobStats, vpn, indexers, health] = await Promise.all([
       db.raw.all(`SELECT id, title, year, images, added_at FROM library_items WHERE kind = 'movie' ORDER BY added_at DESC LIMIT 8`),
       db.raw.all(
-        `SELECT e.id, e.item_id, i.title AS series, e.season_number, e.episode_number, e.title AS episode_title, e.has_file, e.air_date
-         FROM episodes e JOIN library_items i ON i.id = e.item_id
-         WHERE e.air_date IS NOT NULL ORDER BY e.air_date DESC LIMIT 8`,
+        `SELECT * FROM (
+           SELECT e.id, e.item_id, i.title AS series, e.season_number, e.episode_number, e.title AS episode_title, e.has_file, e.air_date
+           FROM episodes e JOIN library_items i ON i.id = e.item_id
+           WHERE e.air_date IS NOT NULL
+           ORDER BY ABS(e.air_date - ?) LIMIT 8
+         ) ORDER BY air_date ASC, series ASC`,
+        [now],
       ),
       db.raw.all(`SELECT id, title, kind, size, downloaded, speed, status, info FROM downloads WHERE status IN ('downloading','queued','stalled','moving') ORDER BY last_update_at DESC LIMIT 8`),
       db.raw.all(

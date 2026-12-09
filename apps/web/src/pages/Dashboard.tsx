@@ -64,7 +64,8 @@ export function DashboardPage() {
         />
       </div>
 
-      <div className="grid cols-2" style={{ alignItems: "start" }}>
+      <div className="dashboard-grid">
+        <div className="col" style={{ gap: 16 }}>
         <Panel
           title={<span className="row"><IconDownload size={14} /> Active downloads</span>}
           flush
@@ -94,7 +95,7 @@ export function DashboardPage() {
           )}
         </Panel>
 
-        <Panel title={<span className="row"><IconActivity size={14} /> Recent activity</span>} flush actions={<button className="btn sm ghost" onClick={() => navigate("/activity")}>All</button>}>
+        <Panel className="dashboard-activity" title={<span className="row"><IconActivity size={14} /> Recent activity</span>} flush actions={<button className="btn sm ghost" onClick={() => navigate("/activity")}>All</button>}>
           {d.activity.length === 0 ? (
             <Empty title="No activity yet">Add media or run a search to populate the feed.</Empty>
           ) : (
@@ -114,6 +115,7 @@ export function DashboardPage() {
         </Panel>
 
         <Panel
+          className="dashboard-episodes"
           title={<span className="row"><IconCalendar size={14} /> Recent & upcoming episodes</span>}
           flush
           actions={<button className="btn sm ghost" onClick={() => navigate("/series")}>TV Shows</button>}
@@ -136,7 +138,9 @@ export function DashboardPage() {
             </div>
           )}
         </Panel>
+        </div>
 
+        <div className="col" style={{ gap: 16 }}>
         <Panel title={<span className="row"><IconInfo size={14} /> Wanted</span>} flush actions={<button className="btn sm ghost" onClick={() => navigate(kindById.has("series") ? "/series" : `/${kinds[0]?.route ?? "movies"}`)}>Browse</button>}>
           {d.wanted.length === 0 ? (
             <Empty title="Nothing missing">Monitored episodes and movies are all present.</Empty>
@@ -207,6 +211,7 @@ export function DashboardPage() {
             {d.indexers.length === 0 && <div className="list-row"><IconBroadcast size={14} /><span className="small dim">No indexers configured</span></div>}
           </div>
         </Panel>
+        </div>
       </div>
     </>
   );

@@ -72,7 +72,7 @@ Movies · Series · Anime · Discover · Activity · Announcements · Indexers �
 
 ## Quick start
 
-Published images: `faaaaq/whydah:1.0.0` (full, linux/amd64) and `faaaaq/whydah-base:1.0.0`
+Published images: `faaaaq/whydah:1.0.1` (full, linux/amd64) and `faaaaq/whydah-base:1.0.1`
 (app only). Release and tag details: [deploy/DOCKERHUB.md](deploy/DOCKERHUB.md).
 
 **Full image — embedded qBittorrent, SABnzbd and WireGuard:**
