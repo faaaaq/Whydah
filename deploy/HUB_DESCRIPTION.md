@@ -5,11 +5,11 @@ Sonarr, Radarr, Prowlarr, Autobrr and a download client into one web application
 
 ## Images
 
-- `faaaaq/whydah:1.2.5` — full: app, qBittorrent, SABnzbd, WireGuard, ffmpeg/ffprobe and mkvtoolnix.
+- `faaaaq/whydah:1.2.6` — full: app, qBittorrent, SABnzbd, WireGuard, ffmpeg/ffprobe and mkvtoolnix.
   FFmpeg includes VAAPI, QSV, NVENC and CUDA; Intel/QSV drivers are bundled.
-- `faaaaq/whydah-base:1.2.5` — app only; connect existing download clients. No TUN or `NET_ADMIN` required.
+- `faaaaq/whydah-base:1.2.6` — app only; connect existing download clients. No TUN or `NET_ADMIN` required.
 
-Tags: `1.2.5`, `1.2`, `latest`. The current images are `linux/amd64`.
+Tags: `1.2.6`, `1.2`, `latest`. The current images are `linux/amd64`.
 
 ## Quick start
 
@@ -23,7 +23,7 @@ docker run -d --name whydah \
   -e PGID=1000 \
   -v ./whydah/config:/config \
   -v /path/to/media:/storage \
-  faaaaq/whydah:1.2.5
+  faaaaq/whydah:1.2.6
 ```
 
 `PUID`/`PGID` set the app user/group (default `1000:1000`). The full image's qBittorrent/SABnzbd

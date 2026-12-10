@@ -718,7 +718,7 @@ function CleanupPanel({ item, playbackEnabled }: { item: LibraryItem; playbackEn
                     if (e.key === "Enter") e.currentTarget.blur();
                   }}
                 />
-                <span className="small dim" style={{ alignSelf: "center" }}>days after fully watched</span>
+                <span className="small dim" style={{ alignSelf: "center" }}>days after watch</span>
               </div>
               <span className="hint">Counts from the latest completed play recorded for this item. Leave blank to disable.</span>
             </div>
