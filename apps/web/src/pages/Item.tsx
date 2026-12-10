@@ -88,6 +88,7 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
   }, [detail.data]);
   const profiles = useApi<{ id: string; name: string }[]>(["quality-profiles"], canManage ? "/config/quality-profiles" : null);
   const releaseProfiles = useApi<{ id: string; name: string }[]>(["release-profiles"], canManage ? "/config/release-profiles" : null);
+  const transcodeProfiles = useApi<{ id: string; name: string }[]>(["transcode-profiles"], canManage ? "/config/transcode-profiles" : null);
   const folder = useApi<{ path: string; relativePath: string; exists: boolean }>(["item-folder", id], canManage ? `/library/${id}/folder` : null);
   const franchise = useApi<FranchiseResponse>(["franchise", id], kind === "movie" ? `/library/${id}/franchise` : null);
   const playbackEnabled = useModuleEnabled("playback");
@@ -217,6 +218,23 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
                       ))}
                     </select>
                     <span className="hint">Preferred groups, codecs and sources add score; blocked/required terms still apply.</span>
+                  </div>
+                </div>
+                <div className="form-row" style={{ marginTop: 10, alignItems: "flex-start" }}>
+                  <div className="field">
+                    <label>Transcode profile</label>
+                    <select
+                      className="select"
+                      value={item.transcodeProfileId ?? ""}
+                      disabled={transcodeProfiles.isLoading || update.isPending}
+                      onChange={(e) => update.mutate({ transcodeProfileId: e.target.value || null })}
+                    >
+                      <option value="">Off (import original)</option>
+                      {(transcodeProfiles.data ?? []).map((profile) => (
+                        <option key={profile.id} value={profile.id}>{profile.name}</option>
+                      ))}
+                    </select>
+                    <span className="hint">Applied to future downloads before import; existing files are untouched.</span>
                   </div>
                 </div>
                 <div className="row" style={{ marginTop: 6, gap: 8, alignItems: "center", flexWrap: "wrap" }}>

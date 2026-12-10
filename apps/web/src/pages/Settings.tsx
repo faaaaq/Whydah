@@ -16,6 +16,7 @@ const SECTIONS = [
   { id: "automation", label: "Automation" },
   { id: "notifications", label: "Notifications" },
   { id: "media-analysis", label: "Media Analysis" },
+  { id: "transcoding", label: "Transcoding" },
   { id: "storage", label: "Storage" },
   { id: "import", label: "Import & Migration" },
   { id: "import-lists", label: "Import Lists" },
@@ -52,6 +53,7 @@ export function SettingsPage({ section, user }: { section: string; user: { id: s
           {current === "automation" && <AutomationSection />}
           {current === "notifications" && <NotificationsSection />}
           {current === "media-analysis" && <MediaAnalysisSection />}
+          {current === "transcoding" && <TranscodingSection />}
           {current === "storage" && <StorageSection />}
           {current === "import" && <ImportSection />}
           {current === "import-lists" && <ImportListsSection />}
@@ -488,6 +490,266 @@ function ImportMonitoringPanel() {
           }
           onConfirm={() => { if (!busy) void apply(); }}
           onCancel={() => setConfirming(false)}
+        />
+      )}
+    </>
+  );
+}
+
+interface TranscodeProfileRow {
+  id: string;
+  name: string;
+  videoCodec: "h264" | "hevc" | "av1";
+  resolution: "source" | "2160p" | "1440p" | "1080p" | "720p" | "480p";
+  rateControl: "bitrate" | "quality";
+  videoBitrateKbps: number | null;
+  quality: number | null;
+  preset: "fast" | "medium" | "slow";
+  audioMode: "copy" | "aac" | "opus";
+  audioBitrateKbps: number | null;
+  hardware: "auto" | "cpu" | "nvenc" | "qsv" | "vaapi";
+  assignedCount?: number;
+}
+
+interface TranscodeDraft {
+  id?: string;
+  name: string;
+  videoCodec: TranscodeProfileRow["videoCodec"];
+  resolution: TranscodeProfileRow["resolution"];
+  rateControl: TranscodeProfileRow["rateControl"];
+  bitrateMbps: string;
+  quality: string;
+  preset: TranscodeProfileRow["preset"];
+  audioMode: TranscodeProfileRow["audioMode"];
+  audioBitrateKbps: string;
+  hardware: TranscodeProfileRow["hardware"];
+}
+
+const EMPTY_TRANSCODE_DRAFT: TranscodeDraft = {
+  name: "",
+  videoCodec: "h264",
+  resolution: "1080p",
+  rateControl: "quality",
+  bitrateMbps: "8",
+  quality: "20",
+  preset: "medium",
+  audioMode: "copy",
+  audioBitrateKbps: "192",
+  hardware: "auto",
+};
+
+function transcodeRate(profile: TranscodeProfileRow): string {
+  if (profile.rateControl === "bitrate") return `${((profile.videoBitrateKbps ?? 0) / 1000).toFixed(1)} Mbps`;
+  return `CRF/CQ ${profile.quality ?? "—"}`;
+}
+
+function TranscodingSection() {
+  const toast = useToast();
+  const { settings, save, loading } = useSettings();
+  const profiles = useApi<TranscodeProfileRow[]>(["transcode-profiles"], "/config/transcode-profiles");
+  const [draft, setDraft] = useState<TranscodeDraft | null>(null);
+  const [removing, setRemoving] = useState<TranscodeProfileRow | null>(null);
+  const persist = useMutate(
+    async (value: TranscodeDraft) =>
+      api<TranscodeProfileRow>("/config/transcode-profiles", {
+        method: "POST",
+        body: {
+          id: value.id,
+          name: value.name.trim(),
+          videoCodec: value.videoCodec,
+          resolution: value.resolution,
+          rateControl: value.rateControl,
+          videoBitrateKbps: value.rateControl === "bitrate" ? Math.round(Number(value.bitrateMbps) * 1000) : null,
+          quality: value.rateControl === "quality" ? Number(value.quality) : null,
+          preset: value.preset,
+          audioMode: value.audioMode,
+          audioBitrateKbps: value.audioMode === "copy" ? null : Number(value.audioBitrateKbps),
+          hardware: value.hardware,
+        },
+      }),
+    {
+      invalidate: [["transcode-profiles"], ["item"]],
+      onSuccess: () => { setDraft(null); toast("ok", "Transcode profile saved"); },
+      onError: (e) => toast("error", e.message),
+    },
+  );
+  const remove = useMutate(async (id: string) => api(`/config/transcode-profiles/${id}`, { method: "DELETE" }), {
+    invalidate: [["transcode-profiles"], ["item"]],
+    onSuccess: () => { setRemoving(null); toast("ok", "Transcode profile deleted"); },
+    onError: (e) => toast("error", e.message),
+  });
+
+  if (loading || !settings) return <Loading />;
+  const edit = (profile: TranscodeProfileRow) => setDraft({
+    id: profile.id,
+    name: profile.name,
+    videoCodec: profile.videoCodec,
+    resolution: profile.resolution,
+    rateControl: profile.rateControl,
+    bitrateMbps: String((profile.videoBitrateKbps ?? 8000) / 1000),
+    quality: String(profile.quality ?? (profile.videoCodec === "av1" ? 30 : 20)),
+    preset: profile.preset,
+    audioMode: profile.audioMode,
+    audioBitrateKbps: String(profile.audioBitrateKbps ?? 192),
+    hardware: profile.hardware,
+  });
+
+  return (
+    <>
+      <Panel
+        title="Transcode profiles"
+        flush
+        actions={<button className="btn sm primary" onClick={() => setDraft({ ...EMPTY_TRANSCODE_DRAFT })}><IconPlus size={12} /> New profile</button>}
+      >
+        <p className="hint" style={{ margin: 0, padding: "10px 12px 0" }}>
+          Assign a profile to a show, anime or movie on its detail page. Completed downloads are transcoded to MKV before import; the original stays in the download client for seeding.
+        </p>
+        {profiles.isLoading ? <Loading rows={2} /> : (profiles.data ?? []).length === 0 ? (
+          <Empty title="No transcode profiles yet">
+            Create a profile to define output codec, resolution, bitrate/quality, audio and hardware acceleration.
+          </Empty>
+        ) : (
+          <div className="table-wrap" style={{ marginTop: 8 }}>
+            <table className="table compact">
+              <thead><tr><th>Name</th><th>Output</th><th>Rate</th><th>Audio</th><th>Hardware</th><th>Assigned</th><th></th></tr></thead>
+              <tbody>{profiles.data!.map((profile) => (
+                <tr key={profile.id}>
+                  <td style={{ fontWeight: 500 }}>{profile.name}</td>
+                  <td><Badge>{profile.videoCodec.toUpperCase()}</Badge> <span className="small muted">{profile.resolution === "source" ? "Source" : profile.resolution}</span></td>
+                  <td className="small">{transcodeRate(profile)}</td>
+                  <td className="small">{profile.audioMode === "copy" ? <span className="dim">Copy</span> : `${profile.audioMode.toUpperCase()} ${profile.audioBitrateKbps ?? ""}`}</td>
+                  <td className="small">{profile.hardware === "auto" ? "Auto" : profile.hardware.toUpperCase()}</td>
+                  <td className="small">{profile.assignedCount ? <Badge tone="accent">{profile.assignedCount}</Badge> : <span className="dim">0</span>}</td>
+                  <td className="right"><div className="row" style={{ justifyContent: "flex-end", gap: 6 }}><button className="btn sm" onClick={() => edit(profile)}>Edit</button><button className="btn sm ghost" onClick={() => setRemoving(profile)}>Delete</button></div></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+      <Panel title="Transcode concurrency">
+        <div className="form-row">
+          <div className="field">
+            <label>Maximum concurrent transcodes</label>
+            <input
+              className="input"
+              type="number"
+              min={1}
+              max={8}
+              defaultValue={settings.transcode?.concurrency ?? 1}
+              onBlur={(e) => save.mutate({ transcode: { concurrency: Number(e.target.value) } })}
+            />
+            <span className="hint">Takes effect after restart. Keep at 1 on CPU-only systems to avoid saturating the host.</span>
+          </div>
+          <div className="field">
+            <label>Output container</label>
+            <input className="input" value="MKV (all audio, subtitles and attachments preserved)" readOnly />
+          </div>
+        </div>
+      </Panel>
+      {draft && (
+        <Modal
+          title={draft.id ? "Edit transcode profile" : "New transcode profile"}
+          wide
+          onClose={() => setDraft(null)}
+          footer={<><button className="btn" onClick={() => setDraft(null)}>Cancel</button><button className="btn primary" disabled={!draft.name.trim() || persist.isPending} onClick={() => persist.mutate(draft)}>{persist.isPending ? "Saving…" : "Save"}</button></>}
+        >
+          <div className="field">
+            <label>Name</label>
+            <input className="input" autoFocus placeholder="e.g. 1080p HEVC 4 Mbps" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+          </div>
+          <div className="form-row">
+            <div className="field">
+              <label>Video codec</label>
+              <select className="select" value={draft.videoCodec} onChange={(e) => setDraft({ ...draft, videoCodec: e.target.value as TranscodeDraft["videoCodec"] })}>
+                <option value="h264">H.264</option>
+                <option value="hevc">HEVC / H.265</option>
+                <option value="av1">AV1</option>
+              </select>
+            </div>
+            <div className="field">
+              <label>Maximum resolution</label>
+              <select className="select" value={draft.resolution} onChange={(e) => setDraft({ ...draft, resolution: e.target.value as TranscodeDraft["resolution"] })}>
+                <option value="source">Same as source</option>
+                <option value="2160p">2160p / 4K</option>
+                <option value="1440p">1440p</option>
+                <option value="1080p">1080p</option>
+                <option value="720p">720p</option>
+                <option value="480p">480p</option>
+              </select>
+              <span className="hint">Never upscales; smaller sources keep their resolution.</span>
+            </div>
+          </div>
+          <div className="form-row">
+            <div className="field">
+              <label>Rate control</label>
+              <select className="select" value={draft.rateControl} onChange={(e) => setDraft({ ...draft, rateControl: e.target.value as TranscodeDraft["rateControl"] })}>
+                <option value="quality">Constant quality (CRF/CQ)</option>
+                <option value="bitrate">Target bitrate</option>
+              </select>
+            </div>
+            {draft.rateControl === "quality" ? (
+              <div className="field">
+                <label>Quality value</label>
+                <input className="input" type="number" min={0} max={draft.videoCodec === "av1" ? 63 : 51} value={draft.quality} onChange={(e) => setDraft({ ...draft, quality: e.target.value })} />
+                <span className="hint">Lower is better quality. 18–24 is a typical H.264/HEVC range.</span>
+              </div>
+            ) : (
+              <div className="field">
+                <label>Target bitrate (Mbps)</label>
+                <input className="input" type="number" min={0.1} max={200} step={0.5} value={draft.bitrateMbps} onChange={(e) => setDraft({ ...draft, bitrateMbps: e.target.value })} />
+                <span className="hint">Applied as average bitrate with a 1.5× max rate.</span>
+              </div>
+            )}
+          </div>
+          <div className="form-row">
+            <div className="field">
+              <label>Speed preset</label>
+              <select className="select" value={draft.preset} onChange={(e) => setDraft({ ...draft, preset: e.target.value as TranscodeDraft["preset"] })}>
+                <option value="fast">Fast</option>
+                <option value="medium">Balanced</option>
+                <option value="slow">Slow / smaller</option>
+              </select>
+            </div>
+            <div className="field">
+              <label>Hardware</label>
+              <select className="select" value={draft.hardware} onChange={(e) => setDraft({ ...draft, hardware: e.target.value as TranscodeDraft["hardware"] })}>
+                <option value="auto">Auto (GPU if available, else CPU)</option>
+                <option value="cpu">CPU only</option>
+                <option value="nvenc">NVIDIA NVENC</option>
+                <option value="qsv">Intel Quick Sync</option>
+                <option value="vaapi">VAAPI (Intel/AMD)</option>
+              </select>
+              <span className="hint">Falls back to CPU if the selected encoder is unavailable or fails.</span>
+            </div>
+          </div>
+          <div className="form-row">
+            <div className="field">
+              <label>Audio</label>
+              <select className="select" value={draft.audioMode} onChange={(e) => setDraft({ ...draft, audioMode: e.target.value as TranscodeDraft["audioMode"] })}>
+                <option value="copy">Copy all tracks</option>
+                <option value="aac">Convert to AAC</option>
+                <option value="opus">Convert to Opus</option>
+              </select>
+            </div>
+            {draft.audioMode !== "copy" && (
+              <div className="field">
+                <label>Audio bitrate (kbps)</label>
+                <input className="input" type="number" min={32} max={512} value={draft.audioBitrateKbps} onChange={(e) => setDraft({ ...draft, audioBitrateKbps: e.target.value })} />
+              </div>
+            )}
+          </div>
+          <p className="hint">Output is always MKV. All audio tracks, subtitles, attachments and chapters are preserved; audio is copied unless you choose a conversion.</p>
+        </Modal>
+      )}
+      {removing && (
+        <ConfirmDialog
+          title={`Delete “${removing.name}”?`}
+          message="Items using this profile must be switched to Off or another profile first."
+          confirmLabel="Delete profile"
+          danger
+          onConfirm={() => remove.mutate(removing.id)}
+          onCancel={() => setRemoving(null)}
         />
       )}
     </>

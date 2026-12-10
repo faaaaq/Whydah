@@ -87,6 +87,13 @@ export const settingsSchema = z.object({
     })
     .prefault({}),
 
+  transcode: z
+    .object({
+      /** Maximum concurrent transcode jobs; takes effect after restart. */
+      concurrency: z.number().int().min(1).max(8).default(1),
+    })
+    .prefault({}),
+
   jobs: z
     .object({
       workerCount: z.number().int().min(1).max(32).default(4),

@@ -47,6 +47,7 @@ import {
   SecretBox,
   SettingsStore,
   TmdbProvider,
+  TranscodeService,
   ulid,
   TvdbProvider,
   VpnService,
@@ -105,6 +106,7 @@ export interface Container {
   vpn: VpnService;
   vpnPortForward: VpnPortForwardService;
   analyzer: MediaAnalyzer;
+  transcode: TranscodeService;
   mkvCleaner: MkvTitleCleaner;
   scanner: LibraryScanner;
   startedAt: number;
@@ -142,7 +144,7 @@ export async function createContainer(config: ServerConfig): Promise<Container> 
     logger,
     events,
     concurrency: initial.jobs.workerCount,
-    resourceLimits: initial.jobs.resourceLimits,
+    resourceLimits: { ...initial.jobs.resourceLimits, transcode: initial.transcode.concurrency },
   });
   const scheduler = new Scheduler({ db, jobs, logger });
 
@@ -210,6 +212,7 @@ export async function createContainer(config: ServerConfig): Promise<Container> 
   });
 
   const analyzer = new MediaAnalyzer({ db, logger, ffprobePath: config.ffprobePath });
+  const transcode = new TranscodeService({ db, logger, analyzer, ffmpegPath: config.ffmpegPath });
   const mkvCleaner = new MkvTitleCleaner({
     logger,
     mkvpropeditPath: config.mkvpropeditPath,
@@ -348,6 +351,7 @@ export async function createContainer(config: ServerConfig): Promise<Container> 
     vpn,
     vpnPortForward,
     analyzer,
+    transcode,
     mkvCleaner,
     scanner,
     startedAt: Date.now(),

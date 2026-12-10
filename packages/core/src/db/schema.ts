@@ -40,6 +40,8 @@ export const libraryItems = sqliteTable(
     rootFolderId: text("root_folder_id"),
     qualityProfileId: text("quality_profile_id"),
     releaseProfileId: text("release_profile_id"),
+    /** Optional per-item transcode applied to completed downloads before import. */
+    transcodeProfileId: text("transcode_profile_id"),
     contentCategory: text("content_category").notNull().default("general"),
     overview: text("overview"),
     images: json("images"),
@@ -266,6 +268,24 @@ export const releaseProfiles = sqliteTable("release_profiles", {
   preferredSources: json("preferred_sources"),
   preferredCodecs: json("preferred_codecs"),
   batchPreference: text("batch_preference"),
+});
+
+export const transcodeProfiles = sqliteTable("transcode_profiles", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  videoCodec: text("video_codec", { enum: ["h264", "hevc", "av1"] }).notNull(),
+  resolution: text("resolution", { enum: ["source", "2160p", "1440p", "1080p", "720p", "480p"] })
+    .notNull()
+    .default("source"),
+  rateControl: text("rate_control", { enum: ["bitrate", "quality"] }).notNull().default("quality"),
+  videoBitrateKbps: integer("video_bitrate_kbps"),
+  quality: integer("quality"),
+  preset: text("preset", { enum: ["fast", "medium", "slow"] }).notNull().default("medium"),
+  audioMode: text("audio_mode", { enum: ["copy", "aac", "opus"] }).notNull().default("copy"),
+  audioBitrateKbps: integer("audio_bitrate_kbps"),
+  hardware: text("hardware", { enum: ["auto", "cpu", "nvenc", "qsv", "vaapi"] }).notNull().default("auto"),
+  createdAt: ts("created_at").notNull(),
+  updatedAt: ts("updated_at").notNull(),
 });
 
 export const namingConfigs = sqliteTable("naming_configs", {

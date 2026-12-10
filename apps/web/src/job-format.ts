@@ -8,7 +8,7 @@ interface JobCopy {
 const JOBS: Record<string, JobCopy> = {
   "search.monitored": { label: "Search monitored library", description: "Checks monitored movies and shows for missing or upgradeable releases and grabs the best accepted result." },
   "search.item": { label: "Search for a title", description: "Runs an automatic search for one library item." },
-  "download.import": { label: "Import completed download", description: "Unpacks, verifies, renames and links a finished download into the library." },
+  "download.import": { label: "Transcode and import download", description: "Unpacks, optionally transcodes to the item profile, then verifies, renames and links the download into the library." },
   "library.sync": { label: "Import library folder", description: "Scans a root folder, matches folders to metadata and links files to episodes." },
   "scan.library": { label: "Scan library folder", description: "Walks a root folder and records new or changed media files." },
   "scan.reconcile": { label: "Reconcile library", description: "Checks known media paths on disk and reports files that moved or disappeared." },
@@ -64,6 +64,9 @@ const RESULT_LABELS: Record<string, string> = {
   failed: "Failures",
   skipped: "Skipped",
   imported: "Files imported",
+  transcoded: "Files transcoded",
+  transcodeSkipped: "Already compliant",
+  transcodeFailed: "Kept original after transcode failure",
   added: "Titles added",
   updated: "Items updated",
   found: "Titles found",

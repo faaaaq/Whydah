@@ -659,6 +659,7 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
         monitored: z.boolean().optional(),
         qualityProfileId: z.string().optional(),
         releaseProfileId: z.string().nullable().optional(),
+        transcodeProfileId: z.string().nullable().optional(),
         rootFolderId: z.string().optional(),
         tags: z.array(z.string()).optional(),
         title: z.string().optional(),
@@ -667,6 +668,9 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
       }),
       req.body,
     );
+    if (body.transcodeProfileId && !(await c.transcode.get(body.transcodeProfileId))) {
+      throw badRequest("Transcode profile not found");
+    }
     return c.catalog.update(id, body);
   });
 

@@ -22,6 +22,7 @@ async function setup() {
     logLevel: "silent",
     vpnIsolated: false,
     ffprobePath: "ffprobe",
+    ffmpegPath: "ffmpeg",
     mkvpropeditPath: "mkvpropedit",
     mkvmergePath: "mkvmerge",
     mkvextractPath: "mkvextract",
@@ -87,6 +88,42 @@ describe("API", () => {
     expect(evalPrivate.json().satisfied).toBe(false);
     const evalPrivateTime = await call("POST", "/seeding/evaluate", { infoHash: "b", ratio: 0.5, seedingTimeHours: 50, isPrivate: true });
     expect(evalPrivateTime.json().satisfied).toBe(true);
+  });
+
+  it("manages transcode profiles and per-item assignment", async () => {
+    const now = Date.now();
+    await container.db.raw.run(
+      `INSERT INTO library_items (id, kind, title, sort_title, added_at, updated_at) VALUES (?, 'series', 'Transcode Test', 'transcode test', ?, ?)`,
+      ["item-transcode-test", now, now],
+    );
+    const created = await call("POST", "/config/transcode-profiles", {
+      name: "1080p HEVC 4 Mbps",
+      videoCodec: "hevc",
+      resolution: "1080p",
+      rateControl: "bitrate",
+      videoBitrateKbps: 4000,
+      quality: null,
+      preset: "medium",
+      audioMode: "copy",
+      audioBitrateKbps: null,
+      hardware: "auto",
+    });
+    expect(created.statusCode).toBe(200);
+    const profile = created.json();
+    expect(profile.id).toBeTruthy();
+    expect(profile.assignedCount).toBe(0);
+
+    const assigned = await call("PATCH", "/library/item-transcode-test", { transcodeProfileId: profile.id });
+    expect(assigned.statusCode).toBe(200);
+    expect(assigned.json().transcodeProfileId).toBe(profile.id);
+    const listed = (await call("GET", "/config/transcode-profiles")).json();
+    expect(listed.find((entry: { id: string }) => entry.id === profile.id).assignedCount).toBe(1);
+
+    const blocked = await call("DELETE", `/config/transcode-profiles/${profile.id}`);
+    expect(blocked.statusCode).toBe(400);
+    await call("PATCH", "/library/item-transcode-test", { transcodeProfileId: null });
+    const removed = await call("DELETE", `/config/transcode-profiles/${profile.id}`);
+    expect(removed.statusCode).toBe(200);
   });
 
   it("validates input with zod", async () => {

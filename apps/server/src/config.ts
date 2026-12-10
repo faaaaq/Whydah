@@ -13,6 +13,7 @@ export interface ServerConfig {
   vpnSidecarUrl?: string;
   vpnSidecarKey?: string;
   ffprobePath: string;
+  ffmpegPath: string;
   /** mkvtoolnix binaries used by the MKV title cleaner. */
   mkvpropeditPath: string;
   mkvmergePath: string;
@@ -41,6 +42,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     vpnSidecarUrl: env.WHYDAH_VPN_SIDECAR_URL,
     vpnSidecarKey: env.WHYDAH_VPN_SIDECAR_KEY,
     ffprobePath: env.FFPROBE_PATH ?? "ffprobe",
+    ffmpegPath: env.WHYDAH_FFMPEG_PATH ?? env.FFMPEG_PATH ?? "ffmpeg",
     mkvpropeditPath: env.WHYDAH_MKVPROPEDIT_PATH ?? "mkvpropedit",
     mkvmergePath: env.WHYDAH_MKVMERGE_PATH ?? "mkvmerge",
     mkvextractPath: env.WHYDAH_MKVEXTRACT_PATH ?? "mkvextract",

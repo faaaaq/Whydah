@@ -42,6 +42,7 @@ export interface LibraryItem {
   rootFolderId: string | null;
   qualityProfileId: string | null;
   releaseProfileId: string | null;
+  transcodeProfileId: string | null;
   contentCategory: string;
   overview: string | null;
   images: { url: string; type: string; language?: string }[];
@@ -309,7 +310,7 @@ export class CatalogService {
     }
   }
 
-  async update(id: string, patch: Partial<Pick<LibraryItem, "monitored" | "qualityProfileId" | "releaseProfileId" | "rootFolderId" | "tags" | "title" | "expiresAt" | "cleanupDays">>): Promise<LibraryItem> {
+  async update(id: string, patch: Partial<Pick<LibraryItem, "monitored" | "qualityProfileId" | "releaseProfileId" | "transcodeProfileId" | "rootFolderId" | "tags" | "title" | "expiresAt" | "cleanupDays">>): Promise<LibraryItem> {
     if (patch.rootFolderId) {
       const row = await this.db.raw.get<{ kind: string }>(`SELECT kind FROM library_items WHERE id = ?`, [id]);
       if (!row) throw badRequest("Library item not found");
@@ -321,6 +322,7 @@ export class CatalogService {
       monitored: patch.monitored === undefined ? undefined : patch.monitored ? 1 : 0,
       quality_profile_id: patch.qualityProfileId,
       release_profile_id: patch.releaseProfileId,
+      transcode_profile_id: patch.transcodeProfileId,
       root_folder_id: patch.rootFolderId,
       tags: patch.tags ? JSON.stringify(patch.tags) : undefined,
       title: patch.title,
@@ -920,6 +922,7 @@ export class CatalogService {
       rootFolderId: (row.root_folder_id as string) ?? null,
       qualityProfileId: (row.quality_profile_id as string) ?? null,
       releaseProfileId: (row.release_profile_id as string) ?? null,
+      transcodeProfileId: (row.transcode_profile_id as string) ?? null,
       contentCategory: String(row.content_category),
       overview: (row.overview as string) ?? null,
       images: row.images ? JSON.parse(String(row.images)) : [],

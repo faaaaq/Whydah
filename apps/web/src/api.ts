@@ -149,6 +149,7 @@ export interface LibraryItem {
   missingCount?: number;
   qualityProfileId: string | null;
   releaseProfileId: string | null;
+  transcodeProfileId: string | null;
   rootFolderId: string | null;
 }
 

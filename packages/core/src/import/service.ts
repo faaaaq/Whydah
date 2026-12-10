@@ -1,4 +1,4 @@
-import { copyFile, mkdir, link, readdir, rename, rm, stat, unlink } from "node:fs/promises";
+import { copyFile, mkdir, link, rename, rm, stat, unlink } from "node:fs/promises";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import type { Db } from "../db/index.js";
 import { ulid } from "../lib/ids.js";
@@ -13,7 +13,8 @@ import { resolutionFromDimensions, type AnalysisResult } from "../scan/analyzer.
 import { animeEpisodePairs } from "./anime.js";
 import { isEpisodicKind, usesAbsoluteNumbering, usesAnimeAudioPolicy } from "../modules/kinds.js";
 import { animeAudioVerdict } from "./audio.js";
-import { SUBTITLE_EXTENSIONS } from "./extensions.js";
+import { discoverSidecarFiles, SUBTITLE_EXTENSIONS } from "./extensions.js";
+import { collectVideoFiles } from "./video-files.js";
 import { extractEpisodeTitle, matchEpisodeByTitle } from "./episode-title.js";
 import { normalizeTitle } from "../evaluation/matcher.js";
 
@@ -300,18 +301,8 @@ export class ImportService {
     seasonOverride?: number;
     enforceAnimeAudio?: boolean;
   }): Promise<{ imported: { path: string; action: string }[]; skipped: string[] }> {
-    const { readdir } = await import("node:fs/promises");
     const st = await stat(input.contentPath);
-    const files: string[] = [];
-    const collect = async (dir: string) => {
-      for (const entry of await readdir(dir, { withFileTypes: true })) {
-        const full = join(dir, entry.name);
-        if (entry.isDirectory()) await collect(full);
-        else if (input.videoExtensions.some((e) => entry.name.toLowerCase().endsWith(e))) files.push(full);
-      }
-    };
-    if (st.isDirectory()) await collect(input.contentPath);
-    else files.push(input.contentPath);
+    const files = await collectVideoFiles(input.contentPath, input.videoExtensions);
     const imported: { path: string; action: string }[] = [];
     const skipped: string[] = [];
     for (const file of files) {
@@ -413,34 +404,11 @@ export class ImportService {
   }
 
   /** Performs the file operation. Upgrade targets are moved aside first. */
-  /** Finds subtitle sidecars for a video in its folder and common Subs folders. */
-  private async discoverSidecars(sourcePath: string): Promise<string[]> {
-    const base = basename(sourcePath, extname(sourcePath));
-    const found: string[] = [];
-    const collect = async (dir: string): Promise<void> => {
-      const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-      for (const entry of entries) {
-        if (!entry.isFile() || entry.name.startsWith(".")) continue;
-        const ext = extname(entry.name).toLowerCase();
-        if (!SUBTITLE_EXTENSIONS.has(ext)) continue;
-        if (entry.name === `${base}${ext}` || entry.name.startsWith(`${base}.`)) found.push(join(dir, entry.name));
-      }
-    };
-    const root = dirname(sourcePath);
-    await collect(root);
-    // Anime packs often keep subtitles in a sibling Subs/ directory.
-    const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
-    for (const entry of entries) {
-      if (entry.isDirectory() && /^(subs?|subtitles?)$/i.test(entry.name)) await collect(join(root, entry.name));
-    }
-    return [...new Set(found)];
-  }
-
   /** Copies/moves sidecars next to the imported video with a Plex-style suffix. */
   private async importSidecars(sourcePath: string, targetPath: string, mode: ImportMode): Promise<void> {
     const targetBase = targetPath.slice(0, targetPath.length - extname(targetPath).length);
     const sourceBase = basename(sourcePath, extname(sourcePath));
-    for (const sidecar of await this.discoverSidecars(sourcePath)) {
+    for (const sidecar of await discoverSidecarFiles(sourcePath)) {
       const suffix = subtitleSuffix(basename(sidecar), sourceBase);
       if (!suffix) continue;
       const target = `${targetBase}${suffix}`;

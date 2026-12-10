@@ -287,7 +287,20 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
         const result = await c.acquisition.refreshDownloads();
         // Completed downloads are imported by their own job (keeps this fast).
         for (const downloadId of result.completed) {
-          await c.jobs.enqueue("download.import", { payload: { downloadId }, category: "high" });
+          const transcode = await c.db.raw.get<{ id: string }>(
+            `SELECT tp.id FROM downloads d
+             JOIN grabs g ON g.id = d.grab_id
+             JOIN release_decisions rd ON rd.id = g.decision_id
+             JOIN library_items li ON li.id = rd.item_id
+             JOIN transcode_profiles tp ON tp.id = li.transcode_profile_id
+             WHERE d.id = ?`,
+            [downloadId],
+          );
+          await c.jobs.enqueue("download.import", {
+            payload: { downloadId },
+            category: "high",
+            resources: transcode ? ["transcode"] : [],
+          });
         }
         return result;
       },
@@ -295,7 +308,7 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
     {
       type: "download.import",
       category: "high",
-      timeoutMs: 1_800_000,
+      timeoutMs: 43_200_000,
       dedupeKey: (p: { downloadId: string }) => `import:${p.downloadId}`,
       async run(ctx) {
         const { downloadId } = ctx.payload as { downloadId: string };
@@ -349,17 +362,60 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
             details,
           ]);
         }
-        const importPath = unpacked.extracted.includes(contentPath) ? dirname(contentPath) : contentPath;
-        const result = await c.importer.importDirectory({
-          contentPath: importPath,
-          itemId,
-          episodeIds: episodes.map((e) => e.id),
-          mode: "hardlink",
-          videoExtensions: settings.scanning.videoExtensions,
-          // Manual grabs are an explicit override of the anime audio policy.
-          enforceAnimeAudio: decision?.source !== "manual",
-        });
+        let importPath = unpacked.extracted.includes(contentPath) ? dirname(contentPath) : contentPath;
+        const profile = await c.transcode.profileForItem(itemId);
+        let transcodeSummary: { transcoded: number; skipped: number; failed: number; warnings: string[] } | null = null;
+        let transcodeCleanup: (() => Promise<void>) | null = null;
+        if (profile) {
+          try {
+            const prepared = await c.transcode.prepareForImport({
+              rootPath: importPath,
+              profile,
+              videoExtensions: settings.scanning.videoExtensions,
+              signal: ctx.signal,
+              jobId: ctx.jobId,
+              logger: ctx.logger,
+              onProgress: (percent: number) => void ctx.setProgress(Math.min(89, percent * 0.9)),
+            });
+            transcodeSummary = prepared.summary;
+            transcodeCleanup = prepared.cleanup;
+            if (prepared.outputPath) importPath = prepared.outputPath;
+            if (prepared.summary.transcoded > 0) await ctx.setProgress(90);
+          } catch (err) {
+            if (ctx.signal.aborted) throw err;
+            transcodeSummary = { transcoded: 0, skipped: 0, failed: 1, warnings: [`Transcode failed: ${(err as Error).message}`] };
+            ctx.logger.warn({ err, profile: profile.name }, "transcode failed; importing originals");
+          }
+        }
+        let result;
+        try {
+          result = await c.importer.importDirectory({
+            contentPath: importPath,
+            itemId,
+            episodeIds: episodes.map((e) => e.id),
+            mode: "hardlink",
+            videoExtensions: settings.scanning.videoExtensions,
+            // Manual grabs are an explicit override of the anime audio policy.
+            enforceAnimeAudio: decision?.source !== "manual",
+          });
+        } finally {
+          await transcodeCleanup?.();
+        }
+        await ctx.setProgress(100);
         await c.db.raw.run(`UPDATE downloads SET status = ? WHERE id = ?`, [result.imported.length ? "imported" : "failed", downloadId]);
+        if (transcodeSummary && (transcodeSummary.transcoded > 0 || transcodeSummary.failed > 0 || transcodeSummary.skipped > 0)) {
+          const level = transcodeSummary.failed > 0 ? "warn" : "info";
+          const parts = [
+            transcodeSummary.transcoded ? `${transcodeSummary.transcoded} transcoded` : "",
+            transcodeSummary.skipped ? `${transcodeSummary.skipped} already compliant` : "",
+            transcodeSummary.failed ? `${transcodeSummary.failed} kept original` : "",
+          ].filter(Boolean);
+          await c.db.raw.run(`INSERT INTO activity (id, at, level, category, title, message) VALUES (?, ?, ?, 'import', ?, ?)`, [
+            ulid(), Date.now(), level,
+            `Transcode for "${download.title}"`,
+            `${profile!.name}: ${parts.join(" · ")}${transcodeSummary.warnings.length ? ` · ${transcodeSummary.warnings.slice(0, 3).join("; ")}` : ""}`,
+          ]);
+        }
         if (result.imported.length === 0) {
           await c.db.raw.run(`INSERT INTO activity (id, at, level, category, title, message) VALUES (?, ?, 'error', 'import', ?, ?)`, [
             ulid(), Date.now(), `Import failed for "${download.title}"`, result.skipped.join("; ") || "no video files found",
@@ -373,7 +429,16 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
             });
           }
         }
-        return result;
+        return {
+          ...result,
+          ...(transcodeSummary
+            ? {
+                transcoded: transcodeSummary.transcoded,
+                transcodeSkipped: transcodeSummary.skipped,
+                transcodeFailed: transcodeSummary.failed,
+              }
+            : {}),
+        };
       },
     },
     {

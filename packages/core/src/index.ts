@@ -32,6 +32,7 @@ export { parseReleaseName, extractEpisodes, extractTitle, detectResolution, qual
 export * from "./quality/definitions.js";
 export * from "./quality/customFormats.js";
 export * from "./quality/profiles.js";
+export * from "./transcode/service.js";
 
 export * from "./evaluation/matcher.js";
 export * from "./evaluation/audioPolicy.js";

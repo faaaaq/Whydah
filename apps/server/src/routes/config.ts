@@ -146,6 +146,34 @@ export async function configRoutes(app: FastifyInstance): Promise<void> {
     return { ok: true };
   });
 
+  // ── Transcode profiles ─────────────────────────────────────────────────
+  const transcodeProfileSchema = z.object({
+    id: z.string().optional(),
+    name: z.string().min(1).max(80),
+    videoCodec: z.enum(["h264", "hevc", "av1"]),
+    resolution: z.enum(["source", "2160p", "1440p", "1080p", "720p", "480p"]),
+    rateControl: z.enum(["bitrate", "quality"]),
+    videoBitrateKbps: z.number().int().min(100).max(200_000).nullable().optional(),
+    quality: z.number().int().min(0).max(63).nullable().optional(),
+    preset: z.enum(["fast", "medium", "slow"]),
+    audioMode: z.enum(["copy", "aac", "opus"]),
+    audioBitrateKbps: z.number().int().min(32).max(512).nullable().optional(),
+    hardware: z.enum(["auto", "cpu", "nvenc", "qsv", "vaapi"]),
+  });
+  app.get("/config/transcode-profiles", async (req) => {
+    admin(req, "admin");
+    return c.transcode.list();
+  });
+  app.post("/config/transcode-profiles", async (req) => {
+    admin(req, "admin");
+    return c.transcode.save(parse(transcodeProfileSchema, req.body));
+  });
+  app.delete("/config/transcode-profiles/:id", async (req) => {
+    admin(req, "admin");
+    await c.transcode.delete((req.params as { id: string }).id);
+    return { ok: true };
+  });
+
   // ── Seeding policies ───────────────────────────────────────────────────
   app.get("/config/seeding-policies", async (req) => {
     admin(req);
