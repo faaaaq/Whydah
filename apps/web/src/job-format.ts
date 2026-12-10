@@ -9,6 +9,7 @@ const JOBS: Record<string, JobCopy> = {
   "search.monitored": { label: "Search monitored library", description: "Checks monitored movies and shows for missing or upgradeable releases and grabs the best accepted result." },
   "search.item": { label: "Search for a title", description: "Runs an automatic search for one library item." },
   "download.import": { label: "Transcode and import download", description: "Unpacks, optionally transcodes to the item profile, then verifies, renames and links the download into the library." },
+  "transcode.item": { label: "Transcode existing media", description: "Re-encodes an item's existing library files with its transcode profile; failures keep the original." },
   "library.sync": { label: "Import library folder", description: "Scans a root folder, matches folders to metadata and links files to episodes." },
   "scan.library": { label: "Scan library folder", description: "Walks a root folder and records new or changed media files." },
   "scan.reconcile": { label: "Reconcile library", description: "Checks known media paths on disk and reports files that moved or disappeared." },

@@ -6,10 +6,12 @@ import {
   normalizeVideoCodec,
   parseEncoderList,
   shouldSkip,
+  transcodeTargetPath,
   validateTranscodeProfile,
   type HardwareProbe,
   type TranscodeProfile,
 } from "../src/transcode/service.js";
+import { fileMatchesTranscodeScope, transcodeScopeLabel } from "../src/transcode/scope.js";
 
 function analysis(overrides: Partial<AnalysisResult> = {}): AnalysisResult {
   return {
@@ -225,5 +227,125 @@ describe("transcode staging", () => {
     expect(failed.summary.failed).toBe(1);
     expect(failed.outputPath).toBeNull();
     rmSync(root, { recursive: true, force: true });
+  });
+
+  it.skipIf(process.platform === "win32")("re-encodes an existing library file in place and records it", async () => {
+    const { mkdtempSync, writeFileSync, chmodSync, existsSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { TranscodeService } = await import("../src/transcode/service.js");
+    const root = mkdtempSync(join(tmpdir(), "whydah-transcode-existing-"));
+    const movie = join(root, "Film.mp4");
+    writeFileSync(movie, "source-video");
+    writeFileSync(join(root, "Film.en.srt"), "subtitle");
+    const fake = join(root, "fake-ffmpeg");
+    writeFileSync(fake, [
+      "#!/bin/sh",
+      'if [ "$1" = "-hide_banner" ] && [ "$2" = "-encoders" ]; then echo " V....D libx264  H.264"; exit 0; fi',
+      'in=""; out=""; prev=""',
+      'for a in "$@"; do if [ "$prev" = "-i" ]; then in="$a"; fi; out="$a"; prev="$a"; done',
+      'cp "$in" "$out"',
+      'echo out_time_us=1000000',
+      'echo progress=end',
+      "exit 0",
+    ].join("\n"));
+    chmodSync(fake, 0o755);
+    const runs: { sql: string; params: unknown[] }[] = [];
+    const service = new TranscodeService({
+      db: {
+        raw: {
+          transaction: async (fn: () => Promise<void>) => fn(),
+          run: async (sql: string, params: unknown[]) => { runs.push({ sql, params }); },
+        },
+      } as never,
+      logger: { warn: () => undefined, info: () => undefined } as never,
+      ffmpegPath: fake,
+      analyzer: { analyze: async () => analysis({ videoCodec: "hevc", height: 2160, durationMs: 1000 }) },
+    });
+    const result = await service.transcodeExistingFiles({
+      files: [{
+        id: "file1",
+        path: movie,
+        parsedRelease: JSON.stringify({
+          title: "Film", cleanTitle: "Film", mediaType: "movie", episodes: [], absoluteEpisodes: [],
+          isSeasonPack: false, isBatch: false, isCompleteSeries: false, resolution: 2160, source: "bluray",
+          videoCodec: "x265", audioCodec: "dts", hdr: "hdr10", isRemux: false, isProper: false, isRepack: false,
+          isReal: false, isDualAudio: false, isMultiAudio: false, audioLanguages: [], subtitleLanguages: [],
+        }),
+      }],
+      profile: profile(),
+      signal: new AbortController().signal,
+      jobId: "job1",
+    });
+    expect(result.transcoded).toBe(1);
+    expect(result.failed).toBe(0);
+    const target = join(root, "Film.mkv");
+    expect(existsSync(target)).toBe(true);
+    expect(existsSync(movie)).toBe(false);
+    expect(existsSync(join(root, "Film.en.srt"))).toBe(true);
+    expect(runs.some((run) => run.sql.includes("UPDATE media_files") && run.params.includes(target))).toBe(true);
+    expect(runs.some((run) => run.sql.includes("file_history"))).toBe(true);
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("existing-file transcode targets", () => {
+  it("keeps MKV paths and converts other containers to MKV", () => {
+    expect(transcodeTargetPath("/movies/Film.mkv")).toBe("/movies/Film.mkv");
+    expect(transcodeTargetPath("/movies/Film.MKV")).toBe("/movies/Film.MKV");
+    expect(transcodeTargetPath("/movies/Film.mp4")).toBe("/movies/Film.mkv");
+    expect(transcodeTargetPath("/tv/Show S01E01.avi")).toBe("/tv/Show S01E01.mkv");
+  });
+
+  it("handles extensionless names without collapsing the base", () => {
+    expect(transcodeTargetPath("/movies/Film")).toBe("/movies/Film.mkv");
+  });
+});
+
+describe("existing-file scope matching", () => {
+  function row(overrides: Partial<Parameters<typeof fileMatchesTranscodeScope>[0]> = {}) {
+    return {
+      id: "f1",
+      path: "/tv/Show/Season 2/Show - S02E03.mkv",
+      parsed_release: null,
+      parsed_season: 2,
+      parsed_episode: 3,
+      ep_season: 2,
+      ep_episode: 3,
+      ...overrides,
+    };
+  }
+
+  it("selects the whole item regardless of episode fields", () => {
+    expect(fileMatchesTranscodeScope(row(), "item", undefined, undefined)).toBe(true);
+  });
+
+  it("matches a season and an episode from linked episode numbers", () => {
+    expect(fileMatchesTranscodeScope(row(), "season", 2, undefined)).toBe(true);
+    expect(fileMatchesTranscodeScope(row(), "season", 1, undefined)).toBe(false);
+    expect(fileMatchesTranscodeScope(row(), "episode", 2, 3)).toBe(true);
+    expect(fileMatchesTranscodeScope(row(), "episode", 2, 4)).toBe(false);
+    expect(fileMatchesTranscodeScope(row(), "episode", 1, 3)).toBe(false);
+  });
+
+  it("includes both halves of a multi-episode release", () => {
+    const multi = row({
+      parsed_release: JSON.stringify({ season: 2, episodes: [3, 4] }),
+      parsed_episode: 3,
+    });
+    expect(fileMatchesTranscodeScope(multi, "episode", 2, 4)).toBe(true);
+  });
+
+  it("falls back to the parsed season when no episode is linked", () => {
+    const unlinked = row({ ep_season: null, ep_episode: null, parsed_season: 0, parsed_episode: 1 });
+    expect(fileMatchesTranscodeScope(unlinked, "season", 0, undefined)).toBe(true);
+    expect(fileMatchesTranscodeScope(unlinked, "episode", 0, 1)).toBe(true);
+  });
+
+  it("labels item, season, specials and episode scopes", () => {
+    expect(transcodeScopeLabel("item", undefined, undefined)).toBe("all files");
+    expect(transcodeScopeLabel("season", 2, undefined)).toBe("Season 2");
+    expect(transcodeScopeLabel("season", 0, undefined)).toBe("Specials");
+    expect(transcodeScopeLabel("episode", 2, 3)).toBe("S02E03");
   });
 });

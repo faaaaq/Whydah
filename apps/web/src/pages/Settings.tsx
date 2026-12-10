@@ -602,7 +602,7 @@ function TranscodingSection() {
         actions={<button className="btn sm primary" onClick={() => setDraft({ ...EMPTY_TRANSCODE_DRAFT })}><IconPlus size={12} /> New profile</button>}
       >
         <p className="hint" style={{ margin: 0, padding: "10px 12px 0" }}>
-          Assign a profile to a show, anime or movie on its detail page. Completed downloads are transcoded to MKV before import; the original stays in the download client for seeding.
+          Assign a profile to a show, anime or movie on its detail page. Completed downloads are transcoded to MKV before import; the original stays in the download client for seeding. Existing items can be re-encoded in place from the detail page’s <strong>Transcode existing</strong> button.
         </p>
         {profiles.isLoading ? <Loading rows={2} /> : (profiles.data ?? []).length === 0 ? (
           <Empty title="No transcode profiles yet">

@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { copyFile, link, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { copyFile, link, mkdir, readdir, rename, rm, stat, unlink } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import type { Db } from "../db/index.js";
@@ -9,6 +9,8 @@ import { badRequest, notFound } from "../lib/errors.js";
 import type { AnalysisResult } from "../scan/analyzer.js";
 import { collectVideoFiles } from "../import/video-files.js";
 import { discoverSidecarFiles } from "../import/extensions.js";
+import { resolveQuality } from "../quality/definitions.js";
+import type { ParsedRelease, Resolution } from "../release/types.js";
 
 export type TranscodeVideoCodec = "h264" | "hevc" | "av1";
 export type TranscodeResolution = "source" | "2160p" | "1440p" | "1080p" | "720p" | "480p";
@@ -82,6 +84,33 @@ export interface PrepareOptions {
   jobId: string;
   logger: Logger;
   onProgress?: (percent: number) => void;
+}
+
+export interface ExistingTranscodeFile {
+  id: string;
+  path: string;
+  parsedRelease: string | null;
+}
+
+export interface ExistingTranscodeOutcome {
+  id: string;
+  path: string;
+  newPath: string | null;
+  status: "transcoded" | "skipped" | "failed";
+  warning?: string;
+  sizeBefore: number;
+  sizeAfter: number | null;
+}
+
+export interface ExistingTranscodeResult extends TranscodeSummary {
+  files: ExistingTranscodeOutcome[];
+}
+
+/** Library files are re-encoded to MKV; an existing .mkv keeps its path. */
+export function transcodeTargetPath(sourcePath: string): string {
+  const ext = extname(sourcePath);
+  if (!ext) return `${sourcePath}.mkv`;
+  return ext.toLowerCase() === ".mkv" ? sourcePath : `${sourcePath.slice(0, -ext.length)}.mkv`;
 }
 
 const CODECS: TranscodeVideoCodec[] = ["h264", "hevc", "av1"];
@@ -582,5 +611,213 @@ export class TranscodeService {
       this.deps.logger.warn({ summary, profile: options.profile.name }, "some files were imported without transcoding");
     }
     return { outputPath: tempDir, summary, cleanup };
+  }
+
+  /**
+   * Re-encodes existing library files in place. The original is replaced only
+   * after its transcode succeeds; failures leave it untouched. A hardlinked
+   * library file is replaced at the library path, so the download/seeding
+   * original keeps its own inode.
+   */
+  async transcodeExistingFiles(options: {
+    files: ExistingTranscodeFile[];
+    profile: TranscodeProfile;
+    signal: AbortSignal;
+    jobId: string;
+    onProgress?: (percent: number) => void;
+  }): Promise<ExistingTranscodeResult> {
+    const summary: ExistingTranscodeResult = { transcoded: 0, skipped: 0, failed: 0, warnings: [], files: [] };
+    if (options.files.length === 0) return summary;
+    const probe = detectHardware(this.ffmpeg);
+    const total = options.files.length;
+    let completed = 0;
+    const reportProgress = (fraction = 0) => options.onProgress?.(((completed + fraction) / total) * 100);
+    const fail = (record: ExistingTranscodeFile, sizeBefore: number, warning: string) => {
+      summary.failed += 1;
+      summary.warnings.push(warning);
+      summary.files.push({ id: record.id, path: record.path, newPath: null, status: "failed", warning, sizeBefore, sizeAfter: null });
+    };
+
+    for (const record of options.files) {
+      if (options.signal.aborted) throw options.signal.reason ?? new Error("cancelled");
+      const before = await stat(record.path).catch(() => null);
+      if (!before || !before.isFile()) {
+        fail(record, 0, `${basename(record.path)}: file not found`);
+        completed += 1;
+        reportProgress();
+        continue;
+      }
+      const analysis = await this.deps.analyzer
+        .analyze(record.path, { timeoutMs: 120_000 })
+        .catch((err: Error) => {
+          fail(record, before.size, `${basename(record.path)}: could not probe (${err.message})`);
+          return null;
+        });
+      if (!analysis) {
+        completed += 1;
+        reportProgress();
+        continue;
+      }
+      if (shouldSkip(options.profile, analysis)) {
+        summary.skipped += 1;
+        summary.files.push({ id: record.id, path: record.path, newPath: record.path, status: "skipped", sizeBefore: before.size, sizeAfter: before.size });
+        completed += 1;
+        reportProgress();
+        continue;
+      }
+      const target = transcodeTargetPath(record.path);
+      if (target !== record.path && existsSync(target)) {
+        fail(record, before.size, `${basename(record.path)}: target already exists (${basename(target)})`);
+        completed += 1;
+        reportProgress();
+        continue;
+      }
+      const choice = chooseEncoder(options.profile, probe);
+      if (!choice) {
+        fail(record, before.size, `${basename(record.path)}: no ${options.profile.videoCodec} encoder is available`);
+        completed += 1;
+        reportProgress();
+        continue;
+      }
+      if (choice.warning) summary.warnings.push(choice.warning);
+
+      const temp = `${target}.whydah-transcode-${options.jobId}.part`;
+      await rm(temp, { force: true }).catch(() => undefined);
+      let failure: string | null = null;
+      try {
+        await runFfmpeg(
+          this.ffmpeg,
+          buildFfmpegArgs({ profile: options.profile, inputPath: record.path, outputPath: temp, analysis, choice }),
+          { durationMs: analysis.durationMs, signal: options.signal, onProgress: (percent) => reportProgress(percent / 100) },
+        );
+      } catch (err) {
+        if (options.signal.aborted) {
+          await rm(temp, { force: true }).catch(() => undefined);
+          throw err;
+        }
+        if (choice.hardware !== "cpu") {
+          await rm(temp, { force: true }).catch(() => undefined);
+          const cpuChoice = chooseEncoder({ ...options.profile, hardware: "cpu" }, probe);
+          if (cpuChoice) {
+            summary.warnings.push(`${basename(record.path)}: ${choice.hardware} failed; retrying on CPU`);
+            try {
+              await runFfmpeg(
+                this.ffmpeg,
+                buildFfmpegArgs({ profile: options.profile, inputPath: record.path, outputPath: temp, analysis, choice: cpuChoice }),
+                { durationMs: analysis.durationMs, signal: options.signal, onProgress: (percent) => reportProgress(percent / 100) },
+              );
+            } catch (retryError) {
+              if (options.signal.aborted) {
+                await rm(temp, { force: true }).catch(() => undefined);
+                throw retryError;
+              }
+              failure = (retryError as Error).message;
+            }
+          } else {
+            failure = (err as Error).message;
+          }
+        } else {
+          failure = (err as Error).message;
+        }
+      }
+      if (failure) {
+        await rm(temp, { force: true }).catch(() => undefined);
+        fail(record, before.size, `${basename(record.path)}: ${failure}`);
+        completed += 1;
+        reportProgress();
+        continue;
+      }
+      if (options.signal.aborted) {
+        await rm(temp, { force: true }).catch(() => undefined);
+        throw options.signal.reason ?? new Error("cancelled");
+      }
+      if (target !== record.path && existsSync(target)) {
+        await rm(temp, { force: true }).catch(() => undefined);
+        fail(record, before.size, `${basename(record.path)}: target appeared during transcode (${basename(target)})`);
+        completed += 1;
+        reportProgress();
+        continue;
+      }
+
+      try {
+        await rename(temp, target);
+      } catch (err) {
+        await rm(temp, { force: true }).catch(() => undefined);
+        fail(record, before.size, `${basename(record.path)}: could not replace file (${(err as Error).message})`);
+        completed += 1;
+        reportProgress();
+        continue;
+      }
+      const after = await stat(target).catch(() => null);
+      try {
+        if (!after) throw new Error("transcoded file is missing");
+        await this.recordExistingTranscode(
+          record,
+          target,
+          { size: after.size, mtimeMs: after.mtimeMs, dev: after.dev, ino: after.ino },
+          options.profile,
+          analysis,
+        );
+      } catch (err) {
+        if (target !== record.path) await rm(target, { force: true }).catch(() => undefined);
+        fail(record, before.size, `${basename(record.path)}: ${(err as Error).message}`);
+        completed += 1;
+        reportProgress();
+        continue;
+      }
+      if (target !== record.path) {
+        await unlink(record.path).catch((err) => summary.warnings.push(`${basename(record.path)}: could not remove original (${(err as Error).message})`));
+      }
+      summary.transcoded += 1;
+      summary.files.push({ id: record.id, path: record.path, newPath: target, status: "transcoded", sizeBefore: before.size, sizeAfter: after ? after.size : null });
+      completed += 1;
+      reportProgress();
+    }
+    return summary;
+  }
+
+  private async recordExistingTranscode(
+    record: ExistingTranscodeFile,
+    target: string,
+    after: { size: number; mtimeMs: number; dev: number; ino: number },
+    profile: TranscodeProfile,
+    analysis: AnalysisResult,
+  ): Promise<void> {
+    let parsed: ParsedRelease | null = null;
+    if (record.parsedRelease) {
+      try {
+        parsed = JSON.parse(String(record.parsedRelease)) as ParsedRelease;
+      } catch {
+        parsed = null;
+      }
+    }
+    if (parsed) {
+      parsed.container = "mkv";
+      parsed.videoCodec = profile.videoCodec === "h264" ? "x264" : profile.videoCodec === "hevc" ? "x265" : "av1";
+      parsed.resolution = (profile.resolution === "source" ? analysis.resolution : Number(profile.resolution.slice(0, -1))) as Resolution;
+      if (profile.audioMode !== "copy") parsed.audioCodec = profile.audioMode;
+    }
+    const quality = parsed ? resolveQuality(parsed) : null;
+    const now = Date.now();
+    await this.deps.db.raw.transaction(async () => {
+      await this.deps.db.raw.run(
+        `UPDATE media_files SET path = ?, size = ?, mtime = ?, dev = ?, inode = ?, parsed_release = ?, quality_json = ?, analysis_id = NULL, last_seen_at = ? WHERE id = ?`,
+        [
+          target,
+          after.size,
+          Math.floor(after.mtimeMs),
+          String(after.dev ?? ""),
+          String(after.ino ?? ""),
+          parsed ? JSON.stringify(parsed) : null,
+          quality ? JSON.stringify({ id: quality.id, name: quality.name, rank: quality.rank }) : null,
+          now,
+          record.id,
+        ],
+      );
+      await this.deps.db.raw.run(
+        `INSERT INTO file_history (id, media_file_id, action, from_path, to_path, reason, at) VALUES (?, ?, 'transcoded', ?, ?, ?, ?)`,
+        [ulid(), record.id, record.path, target, `Transcode profile: ${profile.name}`, now],
+      );
+    });
   }
 }

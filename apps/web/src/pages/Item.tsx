@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, apiUpload, formatBytes, formatDate, useApi, useMutate, type LibraryItem, type SearchHit } from "../api.js";
 import { navigate } from "../App.js";
-import { IconCheck, IconDownload, IconEraser, IconFolder, IconImage, IconPlus, IconRefresh, IconSearch, IconTrash, IconX } from "../components/icons.js";
+import { IconCheck, IconDownload, IconEraser, IconFolder, IconImage, IconPlus, IconRefresh, IconSearch, IconTrash, IconX, IconZap } from "../components/icons.js";
 import { Badge, ConfirmDialog, Empty, Loading, Modal, Panel, Progress, Reasons, Tabs, TimeAgo, useToast } from "../components/ui.js";
 import { PathInput } from "../components/FileBrowser.js";
 import { CastSection, RecommendationsSection, TitleDetailsModal } from "../components/People.js";
@@ -81,6 +81,7 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
   const [artworkOpen, setArtworkOpen] = useState(false);
   const [collectionOpen, setCollectionOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmTranscode, setConfirmTranscode] = useState(false);
   const [analysisPending, setAnalysisPending] = useState(false);
   const detail = useApi<ItemDetail>(["item", id], `/library/${id}`, { refetchInterval: analysisPending ? 4000 : undefined });
   useEffect(() => {
@@ -114,6 +115,22 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
     onSuccess: () => toast("ok", "Search queued — see Activity for the result"),
     onError: (e) => toast("error", e.message),
   });
+  const transcodeExisting = useMutate(
+    async () =>
+      api<{ jobId: string | null; queued: boolean; files: number; profile: string; scope: string }>(`/library/${id}/transcode`, {
+        method: "POST",
+        body: { scope: "item" },
+      }),
+    {
+      invalidate: [["item", id], ["activity"]],
+      onSuccess: (result) => {
+        if (result.files === 0) toast("info", "No video files to transcode");
+        else if (!result.queued) toast("info", "A transcode for this item is already queued");
+        else toast("ok", `Transcode queued for ${result.files} file${result.files === 1 ? "" : "s"} with ${result.profile} — see Activity`);
+      },
+      onError: (e) => toast("error", e.message),
+    },
+  );
   const purgeTitles = useMutate(
     async () => api<{ jobId: string | null; queued: boolean; files: number }>(`/library/${id}/purge-titles`, { method: "POST", body: {} }),
     {
@@ -149,6 +166,8 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
   const { item, versions, seasons, files } = detail.data;
   const poster = item.images.find((i) => i.type === "poster")?.url;
   const fanart = item.images.find((i) => i.type === "fanart")?.url;
+  const transcodeProfileName = transcodeProfiles.data?.find((profile) => profile.id === item.transcodeProfileId)?.name;
+  const transcodeFileCount = files.length;
 
   return (
     <>
@@ -234,7 +253,25 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
                         <option key={profile.id} value={profile.id}>{profile.name}</option>
                       ))}
                     </select>
-                    <span className="hint">Applied to future downloads before import; existing files are untouched.</span>
+                    <span className="hint">Applied to future downloads before import. Use the button to re-encode current files.</span>
+                  </div>
+                  <div className="field" style={{ flex: "none", maxWidth: 280 }}>
+                    <label>&nbsp;</label>
+                    <button
+                      className="btn"
+                      disabled={!item.transcodeProfileId || transcodeFileCount === 0 || transcodeExisting.isPending || update.isPending}
+                      onClick={() => setConfirmTranscode(true)}
+                      title="Re-encode this item's existing library files with the selected profile"
+                    >
+                      <IconZap size={14} /> Transcode all
+                    </button>
+                    <span className="hint">
+                      {!item.transcodeProfileId
+                        ? "Select a profile first."
+                        : transcodeFileCount === 0
+                          ? "No existing video files."
+                          : `${transcodeFileCount} current file${transcodeFileCount === 1 ? "" : "s"} can be re-encoded.`}
+                    </span>
                   </div>
                 </div>
                 <div className="row" style={{ marginTop: 6, gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -341,6 +378,8 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
           kind={kind}
           seasons={seasons}
           readOnly={!canManage}
+          canTranscode={!!item.transcodeProfileId}
+          transcodeProfileName={transcodeProfileName}
           onSearch={(scope, season, episode) => setSearchOpen({ scope, season, episode })}
         />
       ))}
@@ -375,6 +414,26 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
           seasons={seasons}
           initial={searchOpen}
           onClose={() => setSearchOpen(null)}
+        />
+      )}
+      {canManage && confirmTranscode && (
+        <ConfirmDialog
+          title="Transcode existing files"
+          message={
+            <>
+              <p>
+                Re-encode <strong>{transcodeFileCount}</strong> existing file{transcodeFileCount === 1 ? "" : "s"} for{" "}
+                <strong>{item.title}</strong> with <strong>{transcodeProfileName ?? "the selected profile"}</strong>?
+              </p>
+              <p style={{ marginTop: 8 }}>
+                Each file is replaced only after its transcode succeeds; failed files keep the original. Hardlinked
+                seeding copies are not modified. This can take a long time and uses significant CPU/GPU time.
+              </p>
+            </>
+          }
+          confirmLabel={`Transcode ${transcodeFileCount} file${transcodeFileCount === 1 ? "" : "s"}`}
+          onCancel={() => setConfirmTranscode(false)}
+          onConfirm={() => { setConfirmTranscode(false); transcodeExisting.mutate(undefined); }}
         />
       )}
       {canManage && confirmDelete && (
@@ -642,12 +701,16 @@ function SeasonsPanel({
   seasons,
   onSearch,
   readOnly = false,
+  canTranscode = false,
+  transcodeProfileName,
 }: {
   itemId: string;
   kind: string;
   seasons: ItemDetail["seasons"];
   onSearch: (scope: "season" | "episode", season: number, episode?: number) => void;
   readOnly?: boolean;
+  canTranscode?: boolean;
+  transcodeProfileName?: string;
 }) {
   const orderedSeasons = useMemo(
     () => [...seasons].sort((a, b) => b.seasonNumber - a.seasonNumber),
@@ -655,6 +718,10 @@ function SeasonsPanel({
   );
   const [selected, setSelected] = useState<number | null>(orderedSeasons[0]?.seasonNumber ?? null);
   const [anyMediaPending, setAnyMediaPending] = useState(false);
+  const [transcodeConfirm, setTranscodeConfirm] = useState<
+    { scope: "season" | "episode"; season: number; episode?: number; label: string; count: number } | null
+  >(null);
+  const selectedSeason = orderedSeasons.find((season) => season.seasonNumber === selected) ?? null;
   const episodes = useApi<Episode[]>(
     ["episodes", itemId, selected],
     selected !== null ? `/library/${itemId}/episodes?season=${selected}` : null,
@@ -676,6 +743,21 @@ function SeasonsPanel({
     onSuccess: () => toast("ok", "Episode mapping corrected"),
     onError: (e) => toast("error", e.message),
   });
+  const transcode = useMutate(
+    async (vars: { scope: "season" | "episode"; season: number; episode?: number }) =>
+      api<{ jobId: string | null; queued: boolean; files: number; profile: string; scope: string }>(`/library/${itemId}/transcode`, {
+        method: "POST",
+        body: vars,
+      }),
+    {
+      onSuccess: (result) => {
+        if (result.files === 0) toast("info", "No video files in that selection");
+        else if (!result.queued) toast("info", "A transcode for this item is already queued");
+        else toast("ok", `Transcode queued for ${result.files} file${result.files === 1 ? "" : "s"} — ${result.scope}`);
+      },
+      onError: (e) => toast("error", e.message),
+    },
+  );
 
   return (
     <div className="grid" style={{ gridTemplateColumns: "260px 1fr", alignItems: "start" }}>
@@ -706,9 +788,26 @@ function SeasonsPanel({
         title={selected === 0 ? "Specials" : `Season ${selected}`}
         actions={
           !readOnly && selected !== null ? (
-            <button className="btn sm" title="Search this season for packs and episodes" onClick={() => onSearch("season", selected)}>
-              <IconSearch size={12} /> Search season
-            </button>
+            <div className="row" style={{ gap: 6 }}>
+              <button className="btn sm" title="Search this season for packs and episodes" onClick={() => onSearch("season", selected)}>
+                <IconSearch size={12} /> Search season
+              </button>
+              <button
+                className="btn sm"
+                title={canTranscode ? "Re-encode this season's files with the item's transcode profile" : "Set a transcode profile on this item first"}
+                disabled={!canTranscode || !selectedSeason?.fileCount || transcode.isPending}
+                onClick={() =>
+                  setTranscodeConfirm({
+                    scope: "season",
+                    season: selected,
+                    label: selected === 0 ? "Specials" : `Season ${selected}`,
+                    count: selectedSeason?.fileCount ?? 0,
+                  })
+                }
+              >
+                <IconZap size={12} /> Transcode season
+              </button>
+            </div>
           ) : null
         }
         flush
@@ -757,13 +856,33 @@ function SeasonsPanel({
                   {!readOnly && <td><input type="checkbox" checked={e.monitored} onChange={(ev) => setEpisode.mutate({ season: e.seasonNumber, episode: e.episodeNumber, monitored: ev.target.checked })} /></td>}
                   {!readOnly && (
                     <td>
-                      <button
-                        className="btn ghost icon sm"
-                        title={`Search releases for S${String(e.seasonNumber).padStart(2, "0")}E${String(e.episodeNumber).padStart(2, "0")}`}
-                        onClick={() => onSearch("episode", e.seasonNumber, e.episodeNumber)}
-                      >
-                        <IconSearch size={13} />
-                      </button>
+                      <div className="row" style={{ justifyContent: "flex-end", gap: 4 }}>
+                        <button
+                          className="btn ghost icon sm"
+                          title={`Search releases for S${String(e.seasonNumber).padStart(2, "0")}E${String(e.episodeNumber).padStart(2, "0")}`}
+                          onClick={() => onSearch("episode", e.seasonNumber, e.episodeNumber)}
+                        >
+                          <IconSearch size={13} />
+                        </button>
+                        {e.hasFile && (
+                          <button
+                            className="btn ghost icon sm"
+                            title={canTranscode ? "Transcode this episode with the item's profile" : "Set a transcode profile on this item first"}
+                            disabled={!canTranscode || transcode.isPending}
+                            onClick={() =>
+                              setTranscodeConfirm({
+                                scope: "episode",
+                                season: e.seasonNumber,
+                                episode: e.episodeNumber,
+                                label: `S${String(e.seasonNumber).padStart(2, "0")}E${String(e.episodeNumber).padStart(2, "0")}`,
+                                count: 1,
+                              })
+                            }
+                          >
+                            <IconZap size={13} />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   )}
                 </tr>
@@ -772,6 +891,30 @@ function SeasonsPanel({
           </table>
         )}
       </Panel>
+      {!readOnly && transcodeConfirm && (
+        <ConfirmDialog
+          title="Transcode existing files"
+          message={
+            <>
+              <p>
+                Re-encode <strong>{transcodeConfirm.count}</strong> file{transcodeConfirm.count === 1 ? "" : "s"} for{" "}
+                <strong>{transcodeConfirm.label}</strong> with <strong>{transcodeProfileName ?? "the selected profile"}</strong>?
+              </p>
+              <p style={{ marginTop: 8 }}>
+                Each file is replaced only after its transcode succeeds; failures keep the original. Hardlinked
+                seeding copies are not modified. This can take a long time.
+              </p>
+            </>
+          }
+          confirmLabel={`Transcode ${transcodeConfirm.count} file${transcodeConfirm.count === 1 ? "" : "s"}`}
+          onCancel={() => setTranscodeConfirm(null)}
+          onConfirm={() => {
+            const request = transcodeConfirm;
+            setTranscodeConfirm(null);
+            transcode.mutate({ scope: request.scope, season: request.season, episode: request.episode });
+          }}
+        />
+      )}
     </div>
   );
 }

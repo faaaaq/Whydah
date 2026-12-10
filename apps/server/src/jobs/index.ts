@@ -279,6 +279,72 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
       },
     },
     {
+      type: "transcode.item",
+      category: "normal",
+      resources: ["transcode"],
+      maxAttempts: 1,
+      timeoutMs: 7 * 24 * 3_600_000,
+      dedupeKey: (p: { itemId: string }) => `transcode:item:${p.itemId}`,
+      async run(ctx) {
+        const payload = ctx.payload as { itemId: string; fileIds?: string[]; scopeLabel?: string };
+        const { itemId } = payload;
+        const item = await c.catalog.get(itemId);
+        const profile = await c.transcode.profileForItem(itemId);
+        if (!profile) throw new Error(`Item "${item.title}" has no transcode profile`);
+        const settings = await c.settings.load();
+        let rows: { id: string; path: string; parsed_release: string | null }[];
+        if (payload.fileIds) {
+          if (payload.fileIds.length === 0) return { files: 0, transcoded: 0, skipped: 0, failed: 0 };
+          rows = await c.db.raw.all<{ id: string; path: string; parsed_release: string | null }>(
+            `SELECT id, path, parsed_release FROM media_files
+             WHERE item_id = ? AND status != 'missing' AND id IN (${payload.fileIds.map(() => "?").join(",")})
+             ORDER BY path`,
+            [itemId, ...payload.fileIds],
+          );
+        } else {
+          rows = await c.db.raw.all<{ id: string; path: string; parsed_release: string | null }>(
+            `SELECT id, path, parsed_release FROM media_files WHERE item_id = ? AND status != 'missing' ORDER BY path`,
+            [itemId],
+          );
+        }
+        const files = rows.filter((row) => settings.scanning.videoExtensions.some((ext) => row.path.toLowerCase().endsWith(ext.toLowerCase())));
+        if (files.length === 0) return { files: 0, transcoded: 0, skipped: 0, failed: 0 };
+        const result = await c.transcode.transcodeExistingFiles({
+          files: files.map((row) => ({ id: row.id, path: row.path, parsedRelease: row.parsed_release })),
+          profile,
+          signal: ctx.signal,
+          jobId: ctx.jobId,
+          onProgress: (percent) => void ctx.setProgress(Math.min(99, percent)),
+        });
+        await ctx.setProgress(100);
+        const parts = [
+          `${result.transcoded} transcoded`,
+          result.skipped ? `${result.skipped} already compliant` : "",
+          result.failed ? `${result.failed} kept original` : "",
+        ].filter(Boolean).join(" · ");
+        const scopeLabel = payload.scopeLabel && payload.scopeLabel !== "all files" ? ` — ${payload.scopeLabel}` : "";
+        await c.db.raw.run(
+          `INSERT INTO activity (id, at, level, category, title, message, item_id, job_id) VALUES (?, ?, ?, 'library', ?, ?, ?, ?)`,
+          [
+            ulid(),
+            Date.now(),
+            result.failed ? "warn" : "info",
+            `Transcode existing files for "${item.title}"${scopeLabel}`,
+            `${profile.name}: ${parts}${result.warnings.length ? ` · ${result.warnings.slice(0, 3).join("; ")}` : ""}`,
+            itemId,
+            ctx.jobId,
+          ],
+        );
+        return {
+          files: result.files.length,
+          transcoded: result.transcoded,
+          skipped: result.skipped,
+          failed: result.failed,
+          warnings: result.warnings.slice(0, 20),
+        };
+      },
+    },
+    {
       type: "downloads.refresh",
       category: "high",
       timeoutMs: 120_000,

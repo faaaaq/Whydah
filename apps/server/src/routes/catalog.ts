@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { mkdir, realpath, rename, stat } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { z } from "zod";
-import { badRequest, notFound, planEpisodePath, planMoviePath, planSeriesFolder, resolutionFromDimensions, ulid, type ItemKind, type PersonCredit } from "@whydah/core";
+import { badRequest, notFound, planEpisodePath, planMoviePath, planSeriesFolder, resolutionFromDimensions, ulid, fileMatchesTranscodeScope, transcodeScopeLabel, type ItemKind, type PersonCredit, type TranscodeScopeRecord } from "@whydah/core";
 import { guard, parse } from "../http.js";
 import { assertReadablePath, UPLOAD_TOKEN, uploadPath } from "../storage-paths.js";
 
@@ -979,6 +979,57 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
       category: "user",
     });
     return { jobId, path: source };
+  });
+
+  // Re-encode existing files for one item. `scope` selects the whole item
+  // (movie/show), one season, or one episode. Each file is replaced only after
+  // its transcode succeeds.
+  app.post("/library/:id/transcode", async (req) => {
+    guard(req, "user");
+    const id = (req.params as { id: string }).id;
+    const item = await c.catalog.get(id).catch(() => null);
+    if (!item) throw notFound("Library item");
+    const body = parse(
+      z
+        .object({
+          scope: z.enum(["item", "season", "episode"]).default("item"),
+          season: z.number().int().min(0).max(2000).optional(),
+          episode: z.number().int().min(0).max(10_000).optional(),
+        })
+        .refine((value) => value.scope !== "season" || value.season !== undefined, { message: "Season scope needs a season number" })
+        .refine((value) => value.scope !== "episode" || (value.season !== undefined && value.episode !== undefined), {
+          message: "Episode scope needs a season and episode number",
+        }),
+      req.body ?? {},
+    );
+    if (body.scope !== "item" && item.kind === "movie") throw badRequest("Movies are transcoded as a whole item");
+    const profile = await c.transcode.profileForItem(id);
+    if (!profile) throw badRequest("Set a transcode profile on this item first");
+    const settings = await c.settings.load();
+    const rows = await c.db.raw.all<TranscodeScopeRecord>(
+      `SELECT mf.id, mf.path, mf.parsed_release, mf.parsed_season, mf.parsed_episode,
+              e.season_number AS ep_season, e.episode_number AS ep_episode
+       FROM media_files mf LEFT JOIN episodes e ON e.id = mf.episode_id
+       WHERE mf.item_id = ? AND mf.status != 'missing'`,
+      [id],
+    );
+    const files = rows.filter(
+      (row) =>
+        settings.scanning.videoExtensions.some((ext) => row.path.toLowerCase().endsWith(ext.toLowerCase())) &&
+        fileMatchesTranscodeScope(row, body.scope, body.season, body.episode),    );
+    const scopeLabel = transcodeScopeLabel(body.scope, body.season, body.episode);
+    if (files.length === 0) return { jobId: null, queued: false, files: 0, profile: profile.name, scope: scopeLabel };
+    const jobId = await c.jobs.enqueue("transcode.item", {
+      payload: { itemId: id, fileIds: files.map((file) => file.id), scopeLabel },
+      category: "user",
+    });
+    await c.auth.audit(req.auth!.userId, "library.transcode", id, {
+      files: files.length,
+      jobId,
+      profile: profile.name,
+      scope: scopeLabel,
+    });
+    return { jobId, queued: jobId !== null, files: files.length, profile: profile.name, scope: scopeLabel };
   });
 
   // Purge embedded MKV title metadata from every file of one item. The job
