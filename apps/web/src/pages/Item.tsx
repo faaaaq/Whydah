@@ -304,29 +304,13 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
           {canManage ? (
             <dl className="kv" style={{ width: 240, flex: "none" }}>
               <dt>Added</dt><dd>{formatDate(item.addedAt)}</dd>
-              <dt>Self-destruct</dt><dd>
-                <input
-                  className="input"
-                  type="date"
-                  style={{ height: 26, fontSize: 12 }}
-                  value={item.expiresAt ? new Date(item.expiresAt).toISOString().slice(0, 10) : ""}
-                  onChange={(e) => update.mutate({ expiresAt: e.target.value ? new Date(`${e.target.value}T23:59:59`).getTime() : null })}
-                  title="Delete this item and its files on this date"
-                />
-              </dd>
-              {playbackEnabled && (
+              {(item.expiresAt || item.cleanupDays) && (
                 <>
-                  <dt>Delete after watch</dt><dd>
-                    <input
-                      className="input"
-                      type="number"
-                      min={1}
-                      placeholder="days"
-                      style={{ height: 26, fontSize: 12, width: 90 }}
-                      value={item.cleanupDays ?? ""}
-                      onChange={(e) => update.mutate({ cleanupDays: e.target.value ? Number(e.target.value) : null })}
-                      title="Delete this item this many days after it is completely watched"
-                    />
+                  <dt>Cleanup</dt>
+                  <dd className="small">
+                    {item.expiresAt ? `On ${formatDate(item.expiresAt)}` : ""}
+                    {item.expiresAt && item.cleanupDays ? " · " : ""}
+                    {item.cleanupDays ? `${item.cleanupDays} day${item.cleanupDays === 1 ? "" : "s"} after watch` : ""}
                   </dd>
                 </>
               )}
@@ -350,6 +334,8 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
           )}
         </div>
       </div>
+
+      {canManage && <CleanupPanel item={item} playbackEnabled={playbackEnabled} />}
 
       {canManage ? (
         <Tabs
@@ -652,6 +638,100 @@ function MovieDetailsPanel({ item, media, pending = false }: { item: LibraryItem
       </div>
     </Panel>
   );
+}
+
+function CleanupPanel({ item, playbackEnabled }: { item: LibraryItem; playbackEnabled: boolean }) {
+  const toast = useToast();
+  const [days, setDays] = useState(item.cleanupDays != null ? String(item.cleanupDays) : "");
+  useEffect(() => {
+    setDays(item.cleanupDays != null ? String(item.cleanupDays) : "");
+  }, [item.cleanupDays]);
+  const update = useMutate(
+    async (patch: Record<string, unknown>) => api(`/library/${item.id}`, { method: "PATCH", body: patch }),
+    {
+      invalidate: [["item", item.id], ["library"]],
+      onSuccess: () => toast("ok", "Cleanup settings saved"),
+      onError: (e) => toast("error", e.message),
+    },
+  );
+  const dateValue = item.expiresAt ? localDateValue(item.expiresAt) : "";
+  const saveDays = () => {
+    const text = days.trim();
+    const parsed = text ? Number(text) : NaN;
+    const next = text && Number.isFinite(parsed) && parsed >= 1 ? Math.min(3650, Math.round(parsed)) : null;
+    setDays(next != null ? String(next) : "");
+    if ((next ?? null) !== (item.cleanupDays ?? null)) update.mutate({ cleanupDays: next });
+  };
+
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <Panel
+        title="Cleanup & retention"
+        actions={
+          item.expiresAt || item.cleanupDays ? (
+            <button
+              className="btn sm ghost"
+              onClick={() => {
+                setDays("");
+                update.mutate({ expiresAt: null, cleanupDays: null });
+              }}
+            >
+              Clear all
+            </button>
+          ) : null
+        }
+      >
+        <div className="form-row" style={{ alignItems: "flex-start" }}>
+          <div className="field" style={{ maxWidth: 300 }}>
+            <label>Self-destruct</label>
+            <div className="row" style={{ gap: 8 }}>
+              <input
+                className="input"
+                type="date"
+                style={{ width: 170 }}
+                value={dateValue}
+                onChange={(e) => update.mutate({ expiresAt: e.target.value ? new Date(`${e.target.value}T23:59:59`).getTime() : null })}
+              />
+              {item.expiresAt && (
+                <button className="btn sm ghost" onClick={() => update.mutate({ expiresAt: null })}>
+                  Clear
+                </button>
+              )}
+            </div>
+            <span className="hint">Deletes this item and its files at the end of the selected day.</span>
+          </div>
+          {playbackEnabled && (
+            <div className="field" style={{ maxWidth: 360 }}>
+              <label>Delete after watch</label>
+              <div className="row" style={{ gap: 8 }}>
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={3650}
+                  placeholder="Off"
+                  style={{ width: 100 }}
+                  value={days}
+                  onChange={(e) => setDays(e.target.value)}
+                  onBlur={saveDays}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                  }}
+                />
+                <span className="small dim" style={{ alignSelf: "center" }}>days after fully watched</span>
+              </div>
+              <span className="hint">Counts from the latest completed play recorded for this item. Leave blank to disable.</span>
+            </div>
+          )}
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+function localDateValue(ts: number): string {
+  const date = new Date(ts);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
 function VersionsPanel({ itemId, versions }: { itemId: string; versions: ItemDetail["versions"] }) {  const [name, setName] = useState("");
