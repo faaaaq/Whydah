@@ -31,6 +31,8 @@ export type EventMap = {
   "vpn.disconnected": { provider: string; since: number };
   "vpn.connected": { provider: string; publicIp?: string };
   "disk.low": { path: string; freeBytes: number; thresholdBytes: number };
+  "storage.unavailable": { path: string; error: string };
+  "storage.available": { path: string };
   "storage.threshold": { rootFolderId: string; usedBytes: number; quotaBytes: number };
   "seeding.limit.reached": { downloadId: string; policyId: string };
   "metadata.refreshed": { itemId: string; provider: string };

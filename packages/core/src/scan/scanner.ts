@@ -4,6 +4,8 @@ import type { Db } from "../db/index.js";
 import { isEpisodicKind, usesAbsoluteNumbering } from "../modules/kinds.js";
 import { ulid } from "../lib/ids.js";
 import type { Logger } from "../lib/logger.js";
+import { fsErrorCode, isTransientFsError } from "../lib/fs-errors.js";
+import { transient } from "../lib/errors.js";
 import { parseReleaseName } from "../release/parser.js";
 import type { ParsedRelease } from "../release/types.js";
 
@@ -104,6 +106,18 @@ export class LibraryScanner {
       try {
         entries = await readdir(dir, { withFileTypes: true });
       } catch (err) {
+        // A failed root read must not be treated as "all files vanished" and
+        // mark the library missing. Network mounts commonly return ESTALE/EIO
+        // while reconnecting, so surface those as retryable.
+        if (dir === opts.path) {
+          if (isTransientFsError(err) || fsErrorCode(err) === "ENOENT") {
+            throw transient("storage_unavailable", `Cannot read root folder ${dir}: ${(err as Error).message}`, { code: fsErrorCode(err) });
+          }
+          throw err;
+        }
+        if (isTransientFsError(err)) {
+          throw transient("storage_unavailable", `Cannot read ${dir}: ${(err as Error).message}`, { code: fsErrorCode(err) });
+        }
         this.deps.logger.warn({ dir, err }, "scan: unreadable directory");
         return;
       }

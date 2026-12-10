@@ -31,6 +31,9 @@ export interface SyncOptions {
   maxLookups: number;
   /** Monitoring policy for items first discovered by this scan. */
   monitorNewItems?: ImportMonitoringPolicy;
+  /** Video extensions and symlink handling from Settings → Scanning. */
+  videoExtensions?: string[];
+  followSymlinks?: boolean;
   signal?: AbortSignal;
   onProgress?: (p: { folders: number; added: number; linked: number }) => void;
 }
@@ -83,9 +86,9 @@ export class LibrarySync {
       rootFolderId: opts.rootFolderId,
       path: opts.path,
       kind: opts.kind,
-      videoExtensions: [".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".m2ts", ".webm", ".wmv"],
+      videoExtensions: opts.videoExtensions ?? [".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".m2ts", ".webm", ".wmv"],
       batchSize: 500,
-      followSymlinks: false,
+      followSymlinks: opts.followSymlinks ?? false,
       signal: opts.signal,
     });
     this.deps.logger.info({ root: opts.path, ...scan }, "library scan complete");

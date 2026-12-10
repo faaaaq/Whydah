@@ -90,6 +90,15 @@ describe("API", () => {
     expect(evalPrivateTime.json().satisfied).toBe(true);
   });
 
+  it("probes root folder capabilities when saved", async () => {
+    const root = mkdtempSync(join(tmpdir(), "whydah-root-"));
+    const created = await call("POST", "/config/root-folders", { path: root, category: "mixed" });
+    expect(created.statusCode).toBe(200);
+    expect(created.json().capabilities).toMatchObject({ exists: true, writable: true, rename: true });
+    const listed = (await call("GET", "/config/root-folders")).json();
+    expect(listed.find((entry: { id: string }) => entry.id === created.json().id).capabilities).toMatchObject({ exists: true });
+  });
+
   it("manages transcode profiles and per-item assignment", async () => {
     const now = Date.now();
     await container.db.raw.run(
@@ -133,7 +142,8 @@ describe("API", () => {
   });
 
   it("queues and runs a library scan through the job engine", async () => {
-    const folder = (await call("POST", "/config/root-folders", { path: "/media/movies", category: "movies" })).json();
+    const root = mkdtempSync(join(tmpdir(), "whydah-scan-"));
+    const folder = (await call("POST", "/config/root-folders", { path: root, category: "movies" })).json();
     const scan = await call("POST", "/system/scan", { rootFolderId: folder.id });
     expect(scan.json().jobId).toBeTruthy();
     container.jobs.start();

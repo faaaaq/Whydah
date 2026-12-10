@@ -30,16 +30,27 @@ export interface ReleaseProfileView {
 export class ConfigService {
   constructor(private readonly db: Db) {}
 
-  async rootFolders(): Promise<{ id: string; path: string; category: string; freeSpaceMinGb: number | null; quotaGb: number | null; namingPreset: string | null }[]> {
+  async rootFolders(): Promise<{ id: string; path: string; category: string; freeSpaceMinGb: number | null; quotaGb: number | null; namingPreset: string | null; capabilities: Record<string, unknown> | null }[]> {
     const rows = await this.db.raw.all<Record<string, unknown>>(`SELECT * FROM root_folders ORDER BY path`);
-    return rows.map((r) => ({
-      id: String(r.id),
-      path: String(r.path),
-      category: String(r.category),
-      freeSpaceMinGb: r.free_space_min_gb ? Number(r.free_space_min_gb) : null,
-      quotaGb: r.quota_gb ? Number(r.quota_gb) : null,
-      namingPreset: (r.naming_preset as string) ?? null,
-    }));
+    return rows.map((r) => {
+      let capabilities: Record<string, unknown> | null = null;
+      if (r.capabilities) {
+        try {
+          capabilities = JSON.parse(String(r.capabilities));
+        } catch {
+          capabilities = null;
+        }
+      }
+      return {
+        id: String(r.id),
+        path: String(r.path),
+        category: String(r.category),
+        freeSpaceMinGb: r.free_space_min_gb ? Number(r.free_space_min_gb) : null,
+        quotaGb: r.quota_gb ? Number(r.quota_gb) : null,
+        namingPreset: (r.naming_preset as string) ?? null,
+        capabilities,
+      };
+    });
   }
 
   async saveRootFolder(input: { id?: string; path: string; category: string; freeSpaceMinGb?: number | null; quotaGb?: number | null; namingPreset?: string | null }): Promise<{ id: string }> {
@@ -47,11 +58,15 @@ export class ConfigService {
     if (!/^(\/|[A-Za-z]:[\\/])/.test(input.path)) throw badRequest("Root folder must be an absolute path");
     const id = input.id ?? ulid();
     await this.db.raw.run(
-      `INSERT INTO root_folders (id, path, category, free_space_min_gb, quota_gb, naming_preset) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET path = excluded.path, category = excluded.category, free_space_min_gb = excluded.free_space_min_gb, quota_gb = excluded.quota_gb, naming_preset = excluded.naming_preset`,
+      `INSERT INTO root_folders (id, path, category, free_space_min_gb, quota_gb, naming_preset, capabilities) VALUES (?, ?, ?, ?, ?, ?, NULL)
+       ON CONFLICT(id) DO UPDATE SET path = excluded.path, category = excluded.category, free_space_min_gb = excluded.free_space_min_gb, quota_gb = excluded.quota_gb, naming_preset = excluded.naming_preset, capabilities = NULL`,
       [id, input.path.trim(), input.category, input.freeSpaceMinGb ?? null, input.quotaGb ?? null, input.namingPreset ?? null],
     );
     return { id };
+  }
+
+  async saveRootCapabilities(id: string, capabilities: unknown): Promise<void> {
+    await this.db.raw.run(`UPDATE root_folders SET capabilities = ? WHERE id = ?`, [JSON.stringify(capabilities), id]);
   }
 
   async deleteRootFolder(id: string): Promise<void> {

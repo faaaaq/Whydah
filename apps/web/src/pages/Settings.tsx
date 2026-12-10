@@ -154,7 +154,36 @@ function GeneralSection() {
   );
 }
 
-type RootFolderRow = { id: string; path: string; category: string; freeSpaceMinGb: number | null; quotaGb: number | null; namingPreset: string | null };
+type RootCapabilities = {
+  exists: boolean;
+  readable: boolean;
+  writable: boolean;
+  executable: boolean;
+  hardlink: boolean;
+  rename: boolean;
+  symlink: boolean;
+  error?: string;
+};
+
+type RootFolderRow = {
+  id: string;
+  path: string;
+  category: string;
+  freeSpaceMinGb: number | null;
+  quotaGb: number | null;
+  namingPreset: string | null;
+  capabilities: RootCapabilities | null;
+};
+
+function capabilityWarning(capabilities: RootCapabilities | null): string | null {
+  if (!capabilities) return null;
+  if (!capabilities.exists) return "Root folder is not reachable";
+  if (!capabilities.writable || !capabilities.executable) return "Root folder is not writable/traversable by Whydah";
+  if (!capabilities.hardlink) return "Hardlinks are unavailable; imports will copy and use extra space";
+  if (!capabilities.symlink) return "Symlinks are unavailable; symlinked media may be skipped";
+  if (!capabilities.rename) return "Atomic rename is unavailable; imports may be slower";
+  return null;
+}
 
 function MediaSection() {
   const toast = useToast();
@@ -166,9 +195,13 @@ function MediaSection() {
   const [overlayConfirm, setOverlayConfirm] = useState(false);
   const preview = useApi<{ movie: { relativePath: string }; episode: { relativePath: string } }>(["naming-preview"], "/import/naming/preview");
   const [form, setForm] = useState({ path: "", category: "mixed", freeSpaceMinGb: "", quotaGb: "", namingPreset: "plex" });
-  const addRoot = useMutate(async () => api("/config/root-folders", { method: "POST", body: { path: form.path, category: form.category, freeSpaceMinGb: form.freeSpaceMinGb ? Number(form.freeSpaceMinGb) : null, quotaGb: form.quotaGb ? Number(form.quotaGb) : null, namingPreset: form.namingPreset } }), {
+  const addRoot = useMutate(async () => api<{ id: string; capabilities: RootCapabilities }>("/config/root-folders", { method: "POST", body: { path: form.path, category: form.category, freeSpaceMinGb: form.freeSpaceMinGb ? Number(form.freeSpaceMinGb) : null, quotaGb: form.quotaGb ? Number(form.quotaGb) : null, namingPreset: form.namingPreset } }), {
     invalidate: [["root-folders"], ["naming-preview"]],
-    onSuccess: () => { toast("ok", "Root folder added"); setForm({ ...form, path: "" }); },
+    onSuccess: (result) => {
+      const warning = capabilityWarning(result.capabilities);
+      toast(warning ? "info" : "ok", warning ? `Root folder added — ${warning}` : "Root folder added");
+      setForm({ ...form, path: "" });
+    },
     onError: (e) => toast("error", e.message),
   });
   const removeRoot = useMutate(async (id: string) => api(`/config/root-folders/${id}`, { method: "DELETE" }), { invalidate: [["root-folders"]] });
@@ -182,7 +215,7 @@ function MediaSection() {
   });
   const saveRoot = useMutate(
     async (vars: { row: RootFolderRow; namingPreset: string }) =>
-      api("/config/root-folders", {
+      api<{ id: string; capabilities: RootCapabilities }>("/config/root-folders", {
         method: "POST",
         body: {
           id: vars.row.id,
@@ -195,7 +228,10 @@ function MediaSection() {
       }),
     {
       invalidate: [["root-folders"], ["naming-preview"]],
-      onSuccess: () => toast("ok", "Naming preset updated — applies to future imports"),
+      onSuccess: (result) => {
+        const warning = capabilityWarning(result.capabilities);
+        toast(warning ? "info" : "ok", warning ? `Naming preset updated — ${warning}` : "Naming preset updated — applies to future imports");
+      },
       onError: (e) => toast("error", e.message),
     },
   );
@@ -217,11 +253,20 @@ function MediaSection() {
       <Panel title="Root folders" flush>
         {(roots.data ?? []).length === 0 ? <Empty title="No root folders">Add the paths where your library lives (inside the container).</Empty> : (
           <table className="table">
-            <thead><tr><th>Path</th><th>Category</th><th>Min free</th><th>Quota</th><th>Naming preset</th><th></th></tr></thead>
+            <thead><tr><th>Path</th><th>Category</th><th>Filesystem</th><th>Min free</th><th>Quota</th><th>Naming preset</th><th></th></tr></thead>
             <tbody>{roots.data!.map((r) => (
               <tr key={r.id}>
                 <td className="mono small">{r.path}</td>
                 <td><Badge>{r.category}</Badge></td>
+                <td className="small">
+                  {!r.capabilities ? <span className="dim">Not checked</span> : (
+                    <div className="row" style={{ gap: 4, flexWrap: "wrap" }}>
+                      <Badge tone={r.capabilities.exists && r.capabilities.writable ? "ok" : "danger"}>{r.capabilities.exists ? "online" : "offline"}</Badge>
+                      <Badge tone={r.capabilities.hardlink ? "ok" : "warn"}>{r.capabilities.hardlink ? "hardlink" : "copy-only"}</Badge>
+                      {!r.capabilities.symlink && <Badge tone="warn">no symlinks</Badge>}
+                    </div>
+                  )}
+                </td>
                 <td className="num">{r.freeSpaceMinGb ? `${r.freeSpaceMinGb} GB` : "—"}</td>
                 <td className="num">{r.quotaGb ? `${r.quotaGb} GB` : "—"}</td>
                 <td>
@@ -439,6 +484,49 @@ function ImportMonitoringPanel() {
             <label>Existing library</label>
             <button className="btn" disabled={busy} onClick={() => setConfirming(true)}>Apply this policy to all items…</button>
             <span className="hint">Re-evaluates monitoring for every item. Files are never touched.</span>
+          </div>
+        </div>
+      </Panel>
+      <Panel title="Library scanning">
+        <div className="form-row">
+          <div className="field">
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={settings.scanning?.followSymlinks ?? false}
+                onChange={(e) => save.mutate({ scanning: { followSymlinks: e.target.checked } })}
+              />
+              Follow symlinked files and folders
+            </label>
+            <span className="hint">
+              Enable for symlink-heavy NAS/mergerfs layouts. Disabled by default to avoid loops and duplicate paths.
+            </span>
+          </div>
+          <div className="field">
+            <label>Reconciliation interval (minutes)</label>
+            <input
+              className="input"
+              type="number"
+              min={15}
+              defaultValue={settings.scanning?.reconciliationIntervalMin ?? 360}
+              onBlur={(e) => save.mutate({ scanning: { reconciliationIntervalMin: Number(e.target.value) } })}
+            />
+            <span className="hint">
+              Scheduled re-scan for network mounts where filesystem notifications are unreliable. Default 360 minutes.
+            </span>
+          </div>
+        </div>
+        <div className="form-row">
+          <div className="field">
+            <label>Discovery batch size</label>
+            <input
+              className="input"
+              type="number"
+              min={50}
+              defaultValue={settings.scanning?.discoveryBatchSize ?? 500}
+              onBlur={(e) => save.mutate({ scanning: { discoveryBatchSize: Number(e.target.value) } })}
+            />
+            <span className="hint">Files written per database batch during scans.</span>
           </div>
         </div>
       </Panel>

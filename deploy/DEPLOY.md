@@ -96,7 +96,9 @@ ${STORAGE_PATH}/            mounted at /storage inside the container
 ```
 
 Media and downloads share one bind mount so imports **hardlink** instead of copying. Keep them on
-the same filesystem (the mergerfs pool here) for that to hold.
+the same filesystem (the mergerfs pool here) for that to hold. For NFS, SMB, mergerfs, symlinks and
+offline-mount handling, see [NETWORK_STORAGE.md](../docs/NETWORK_STORAGE.md). Keep `/config` on
+local disk; SQLite locking is unreliable on network shares.
 
 ## UID/GID (PUID/PGID)
 

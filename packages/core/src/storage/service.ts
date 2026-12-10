@@ -1,5 +1,7 @@
-import { access, stat, statfs } from "node:fs/promises";
+import { access, link, mkdtemp, rename, rm, stat, statfs, symlink, writeFile } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
+import { join } from "node:path";
+import { ulid } from "../lib/ids.js";
 import type { Db } from "../db/index.js";
 import type { EventBus } from "../lib/events.js";
 import type { ConfigService } from "../catalog/config.js";
@@ -9,10 +11,117 @@ import type { ConfigService } from "../catalog/config.js";
  * quota checks, forecasts, duplicate detection, and cleanup *previews*.
  * Nothing is ever deleted here — cleanup returns a plan for the user to apply.
  */
+export interface RootCapabilities {
+  checkedAt: number;
+  exists: boolean;
+  readable: boolean;
+  writable: boolean;
+  executable: boolean;
+  hardlink: boolean;
+  rename: boolean;
+  symlink: boolean;
+  error?: string;
+}
+
 export class StorageService {
+  private readonly lastAvailability = new Map<string, boolean>();
+
   constructor(
     private readonly deps: { db: Db; config: ConfigService; events?: EventBus },
   ) {}
+
+  /**
+   * Probes a root folder's filesystem semantics with a tiny hidden directory.
+   * Network filesystems often support read/write but not hardlinks, symlinks or
+   * atomic renames; imports silently copy when hardlinks fail, so surfacing
+   * this at configuration time avoids surprises.
+   */
+  async probeRootCapabilities(path: string): Promise<RootCapabilities> {
+    const result: RootCapabilities = {
+      checkedAt: Date.now(), exists: false, readable: false, writable: false, executable: false,
+      hardlink: false, rename: false, symlink: false,
+    };
+    const can = (mode: number) => access(path, mode).then(() => true).catch(() => false);
+    try {
+      const info = await stat(path);
+      result.exists = true;
+      if (!info.isDirectory()) {
+        result.error = "Path is not a directory";
+        return result;
+      }
+      [result.readable, result.writable, result.executable] = await Promise.all([
+        can(fsConstants.R_OK), can(fsConstants.W_OK), can(fsConstants.X_OK),
+      ]);
+      if (!result.writable || !result.executable) {
+        result.error = "Folder is not writable and traversable by the Whydah user";
+        return result;
+      }
+      const dir = await mkdtemp(join(path, ".whydah-probe-"));
+      try {
+        const first = join(dir, "a");
+        const second = join(dir, "b");
+        const third = join(dir, "c");
+        await writeFile(first, "whydah");
+        try {
+          await link(first, second);
+          result.hardlink = true;
+        } catch {
+          result.hardlink = false;
+        }
+        try {
+          await rename(first, third);
+          result.rename = true;
+        } catch {
+          result.rename = false;
+        }
+        try {
+          await symlink(third, second);
+          result.symlink = true;
+        } catch {
+          result.symlink = false;
+        }
+      } finally {
+        await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      }
+    } catch (err) {
+      result.error = (err as Error).message;
+    }
+    return result;
+  }
+
+  /** Checks root availability and records activity on offline/online transitions. */
+  async checkAvailability(): Promise<{ path: string; ok: boolean; error?: string }[]> {
+    const roots = await this.deps.config.rootFolders();
+    const results: { path: string; ok: boolean; error?: string }[] = [];
+    for (const root of roots) {
+      let ok = false;
+      let error: string | undefined;
+      try {
+        const info = await stat(root.path);
+        ok = info.isDirectory();
+        if (!ok) error = "Path is not a directory";
+      } catch (err) {
+        error = (err as Error).message;
+      }
+      const previous = this.lastAvailability.get(root.path);
+      if (!ok && previous !== false) {
+        await this.deps.db.raw.run(
+          `INSERT INTO activity (id, at, level, category, title, message) VALUES (?, ?, 'error', 'storage', ?, ?)`,
+          [ulid(), Date.now(), `Storage unavailable: ${root.path}`, error ?? "The root folder cannot be reached"],
+        );
+        await this.deps.events?.emit("storage.unavailable", { path: root.path, error: error ?? "unreachable" });
+      } else if (ok && previous === false) {
+        await this.deps.db.raw.run(
+          `INSERT INTO activity (id, at, level, category, title, message) VALUES (?, ?, 'info', 'storage', ?, ?)`,
+          [ulid(), Date.now(), `Storage available again: ${root.path}`, "The root folder is reachable."],
+        );
+        await this.deps.events?.emit("storage.available", { path: root.path });
+      }
+      this.lastAvailability.set(root.path, ok);
+      results.push({ path: root.path, ok, ...(error ? { error } : {}) });
+    }
+    return results;
+  }
 
   async overview(): Promise<{
     roots: { id: string; path: string; category: string; totalBytes: number | null; freeBytes: number | null; usedBytes: number | null; libraryBytes: number; quotaBytes: number | null; belowMinimum: boolean; error?: string }[];

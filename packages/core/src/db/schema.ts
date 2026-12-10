@@ -218,6 +218,7 @@ export const rootFolders = sqliteTable("root_folders", {
   freeSpaceMinGb: integer("free_space_min_gb"),
   quotaGb: integer("quota_gb"),
   namingPreset: text("naming_preset"),
+  capabilities: json("capabilities"),
 });
 
 export const qualityProfiles = sqliteTable("quality_profiles", {

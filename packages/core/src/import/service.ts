@@ -4,6 +4,7 @@ import type { Db } from "../db/index.js";
 import { ulid } from "../lib/ids.js";
 import type { Logger } from "../lib/logger.js";
 import { badRequest, WhydahError } from "../lib/errors.js";
+import { transientFsError } from "../lib/fs-errors.js";
 import type { EventBus } from "../lib/events.js";
 import type { CatalogService } from "../catalog/items.js";
 import type { ConfigService } from "../catalog/config.js";
@@ -316,6 +317,8 @@ export class ImportService {
         const result = await this.importFile({ ...input, sourcePath: file });
         imported.push({ path: result.path, action: result.action });
       } catch (err) {
+        const transient = transientFsError(err, `Could not import ${basename(file)}`);
+        if (transient) throw transient;
         skipped.push(`${file}: ${(err as Error).message}`);
       }
     }
@@ -444,8 +447,13 @@ export class ImportService {
       }
       if (mode === "copy") {
         const tmp = `${target}.part`;
-        await copyFile(source, tmp);
-        await rename(tmp, target);
+        try {
+          await copyFile(source, tmp);
+          await rename(tmp, target);
+        } catch (err) {
+          await rm(tmp, { force: true }).catch(() => undefined);
+          throw err;
+        }
         return "copy";
       }
       try {
@@ -453,9 +461,14 @@ export class ImportService {
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== "EXDEV") throw err;
         const tmp = `${target}.part`;
-        await copyFile(source, tmp);
-        await rename(tmp, target);
-        await unlink(source);
+        try {
+          await copyFile(source, tmp);
+          await rename(tmp, target);
+          await unlink(source);
+        } catch (err) {
+          await rm(tmp, { force: true }).catch(() => undefined);
+          throw err;
+        }
       }
       return "move";
     } catch (err) {

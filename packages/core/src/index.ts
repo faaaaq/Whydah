@@ -9,6 +9,7 @@ export { migrate, loadMigrations } from "./db/migrate.js";
 export * from "./lib/ids.js";
 export * from "./lib/crypto.js";
 export * from "./lib/errors.js";
+export * from "./lib/fs-errors.js";
 export * from "./lib/logger.js";
 export * from "./lib/http.js";
 export * from "./lib/events.js";

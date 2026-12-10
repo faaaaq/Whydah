@@ -239,6 +239,8 @@ compose file uses it.
 | [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md) | Living parity matrix vs. Sonarr/Radarr/Prowlarr/Autobrr/qBittorrent/SABnzbd |
 | [deploy/DEPLOY.md](deploy/DEPLOY.md) | Deployment, VPN killswitch, operations |
 | [deploy/HW_TRANSCODING.md](deploy/HW_TRANSCODING.md) | VAAPI/QSV/NVENC device passthrough and verification |
+| [docs/TRANSCODING.md](docs/TRANSCODING.md) | Per-item transcode profiles and automatic pre-import transcoding |
+| [docs/NETWORK_STORAGE.md](docs/NETWORK_STORAGE.md) | NFS/SMB/mergerfs, hardlinks, permissions, symlinks and offline mounts |
 
 ## Reference deployment
 

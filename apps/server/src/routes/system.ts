@@ -96,6 +96,16 @@ export async function systemRoutes(app: FastifyInstance): Promise<void> {
       metadata: c.metadata.health(),
       indexers,
       downloadClients: clients,
+      storage: storage
+        ? {
+            roots: storage.roots.map((root) => ({
+              path: root.path,
+              freeBytes: root.freeBytes,
+              belowMinimum: root.belowMinimum,
+              ...(root.error ? { error: root.error } : {}),
+            })),
+          }
+        : null,
       alerts,
       memory: process.memoryUsage(),
     };

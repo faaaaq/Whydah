@@ -71,7 +71,10 @@ export async function configRoutes(app: FastifyInstance): Promise<void> {
     if (body.category === "anime" && !c.modules.kindEnabled("anime")) {
       throw badRequest("The anime module is not enabled in this deployment");
     }
-    return c.appConfig.saveRootFolder(body);
+    const saved = await c.appConfig.saveRootFolder(body);
+    const capabilities = await c.storage.probeRootCapabilities(body.path.trim());
+    await c.appConfig.saveRootCapabilities(saved.id, capabilities);
+    return { ...saved, capabilities };
   });
   app.delete("/config/root-folders/:id", async (req) => {
     admin(req, "admin");

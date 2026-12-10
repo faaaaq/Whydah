@@ -31,6 +31,7 @@ const JOBS: Record<string, JobCopy> = {
   "watch.state_sync": { label: "Sync watched state", description: "Copies completed plays to other media servers for users with linked accounts." },
   "system.backup": { label: "Back up configuration", description: "Creates a consistent copy of the SQLite database and configuration." },
   "maintenance.cleanup": { label: "Run maintenance cleanup", description: "Prunes old jobs, cache entries, logs and staging files." },
+  "storage.check": { label: "Check storage roots", description: "Verifies that every root folder is reachable and records offline/online transitions." },
   "import.manual": { label: "Import uploaded files", description: "Moves browser-uploaded files into the library through the normal import pipeline." },
 };
 

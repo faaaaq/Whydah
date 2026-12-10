@@ -29,6 +29,8 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
           ...payload,
           maxLookups: 5000,
           monitorNewItems: settings.library.importMonitoring,
+          videoExtensions: settings.scanning.videoExtensions,
+          followSymlinks: settings.scanning.followSymlinks,
           signal: ctx.signal,
           onProgress: () => undefined,
         });
@@ -68,6 +70,8 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
           qualityProfileId: profile?.id ?? "",
           maxLookups: 500,
           monitorNewItems: settings.library.importMonitoring,
+          videoExtensions: settings.scanning.videoExtensions,
+          followSymlinks: settings.scanning.followSymlinks,
           signal: ctx.signal,
           onProgress: (p) => void ctx.setProgress(Math.min(99, (p.folders / Math.max(1, p.folders)) * 90)),
         });
@@ -786,6 +790,16 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
       },
     },
     {
+      type: "storage.check",
+      category: "maintenance",
+      timeoutMs: 60_000,
+      dedupeKey: () => "storage.check",
+      async run() {
+        const roots = await c.storage.checkAvailability();
+        return { checked: roots.length, unavailable: roots.filter((root) => !root.ok).length };
+      },
+    },
+    {
       type: "maintenance.cleanup",
       category: "maintenance",
       timeoutMs: 300_000,
@@ -1231,6 +1245,7 @@ export function registerSchedules(scheduler: Scheduler, modules: Container["modu
     void scheduler.ensure({ jobType: "vpn.port_forward", cron: "17 */6 * * *" });
   }
   void scheduler.ensure({ jobType: "maintenance.cleanup", cron: "17 4 * * *" });
+  void scheduler.ensure({ jobType: "storage.check", cron: "*/15 * * * *" });
   void scheduler.ensure({ jobType: "announcements.poll", cron: "*/2 * * * *" });
   void scheduler.ensure({ jobType: "import_list.sync", cron: "23 * * * *" });
   void scheduler.ensure({ jobType: "request_list.sync", cron: "37 */6 * * *" });
