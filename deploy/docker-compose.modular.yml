@@ -25,6 +25,8 @@ x-whydah-env: &whydah-env
   WHYDAH_TMDB_KEY: ${WHYDAH_TMDB_KEY:-}
   WHYDAH_TVDB_KEY: ${WHYDAH_TVDB_KEY:-}
   WHYDAH_VPN_SIDECAR_URL: ${WHYDAH_VPN_SIDECAR_URL:-}
+  PUID: ${PUID:-1000}
+  PGID: ${PGID:-1000}
   TZ: ${TZ:-UTC}
 
 x-whydah-volumes: &whydah-volumes

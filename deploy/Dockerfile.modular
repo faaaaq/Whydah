@@ -22,7 +22,7 @@ RUN mkdir -p apps/server/dist/node_modules && cd apps/server \
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg ca-certificates tini \
+ && apt-get install -y --no-install-recommends ffmpeg ca-certificates tini util-linux \
  && rm -rf /var/lib/apt/lists/* \
  && (getent group 1000 >/dev/null || groupadd -g 1000 whydah) \
  && (getent passwd 1000 >/dev/null || useradd -u 1000 -g 1000 -m -s /usr/sbin/nologin whydah)
@@ -30,15 +30,17 @@ COPY --from=build /src/apps/server/dist ./server
 COPY --from=build /src/apps/server/package.json ./server/package.json
 COPY --from=build /src/apps/web/dist ./public
 COPY --from=build /src/packages/core/drizzle ./drizzle
+COPY deploy/embedded/entrypoint.sh /app/docker-entrypoint.sh
+RUN chmod 0755 /app/docker-entrypoint.sh
 ENV NODE_ENV=production \
     WHYDAH_DATA_DIR=/config \
     WHYDAH_STATIC_DIR=/app/public \
     WHYDAH_MIGRATIONS_DIR=/app/drizzle \
     WHYDAH_PORT=8787
 RUN mkdir -p /config /downloads /media && chown -R 1000:1000 /config /downloads /media
-USER 1000:1000
 EXPOSE 8787
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:8787/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-ENTRYPOINT ["/usr/bin/tini", "--"]
+# Starts as root so PUID/PGID can be honored, then drops privileges.
+ENTRYPOINT ["/usr/bin/tini", "--", "/app/docker-entrypoint.sh"]
 CMD ["node", "server/index.js", "serve"]

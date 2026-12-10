@@ -76,39 +76,96 @@ Movies · Series · Anime · Discover · Activity · Announcements · Indexers �
 
 Two public images are published under `faaaaq` for `linux/amd64`:
 
-- `faaaaq/whydah:1.2.1` — full image with qBittorrent, SABnzbd, WireGuard, ffmpeg/ffprobe and mkvtoolnix.
-- `faaaaq/whydah-base:1.2.1` — app only; connect your existing download clients. No TUN or `NET_ADMIN` needed.
+- `faaaaq/whydah:1.2.2` — full image with qBittorrent, SABnzbd, WireGuard, ffmpeg/ffprobe and mkvtoolnix.
+- `faaaaq/whydah-base:1.2.2` — app only; connect your existing download clients. No TUN or `NET_ADMIN` needed.
 
 Full image:
 
 ```bash
-docker pull faaaaq/whydah:1.2.1
+docker pull faaaaq/whydah:1.2.2
 mkdir -p ./whydah/config
 docker run -d --name whydah --restart unless-stopped \
   -p 8787:8787 -p 58891:6881 -p 58891:6881/udp \
   -e WHYDAH_SECRET_KEY="$(openssl rand -base64 32)" \
   -e TZ=America/New_York \
+  -e PUID=1000 \
+  -e PGID=1000 \
   -v ./whydah/config:/config \
   -v /path/to/media:/storage \
-  faaaaq/whydah:1.2.1
+  faaaaq/whydah:1.2.2
 ```
 
 Base image:
 
 ```bash
-docker pull faaaaq/whydah-base:1.2.1
+docker pull faaaaq/whydah-base:1.2.2
 docker run -d --name whydah --restart unless-stopped \
   -p 8787:8787 \
   -e WHYDAH_SECRET_KEY="$(openssl rand -base64 32)" \
   -e WHYDAH_MODULES=all \
+  -e PUID=1000 \
+  -e PGID=1000 \
   -v ./whydah/config:/config \
   -v /path/to/media:/storage \
-  faaaaq/whydah-base:1.2.1
+  faaaaq/whydah-base:1.2.2
 ```
 
 Open `http://host:8787`, create the admin account, and choose the feature modules for this instance
 (Anime and Playback tracking are offered during setup). Mount one media path that also contains downloads
 so imports can hardlink; the defaults use `Movies/`, `TV/`, `Anime/` and `downloads/`.
+
+### Permissions (PUID/PGID)
+
+Whydah runs as **`PUID:PGID`** (default `1000:1000`). In the full image qBittorrent (uid **59991**)
+and SABnzbd (uid **59992**) keep internal uids so the VPN scopes stay independent, but both use
+`PGID` as their group. Common PUID values (`99`, `100`, `1000`, `1001`, `1002`, `1026`, …) are
+fine; only `59991`/`59992` are reserved. Files written by the engines stay owned by those internal
+uids with group `PGID` — that is intentional, since the shared group is what makes imports and
+hardlinks work.
+
+**Managed automatically:**
+- `/config` (database, backups, secret, cache, artwork) is chowned to `PUID:PGID`; engine configs
+  are chowned to their internal uids.
+- `/storage/downloads` is created and left writable by both engines.
+- `/storage/Movies`, `/storage/TV` and `/storage/Anime` are created with `PUID:PGID` **only if
+  missing**. Existing folders are never re-chowned or chmodded.
+
+**What you must provide:**
+
+| Path | Requirement |
+|---|---|
+| Library folders (standard or custom roots) | `PUID` needs read + traverse; imports/renames/deletes need **write + traverse** on the folder; in-place metadata edits need **write** on the file |
+| Existing media files | readable by `PUID`; writable if you edit metadata in place |
+| Custom root folders | must exist before you add them; the container only creates the three standard roots |
+
+New files are created `664` and directories `775` (umask `002`), so set `PGID` to a group your host
+user and any other media apps share. A typical setup where media is owned by `1000:1000` and the app
+runs as `1001`:
+
+```env
+PUID=1001
+PGID=1000
+```
+
+If the library is not already writable by that uid/group, fix it once (this changes permissions,
+not ownership):
+
+```bash
+find /path/to/media -type d -exec chmod g+rwx {} +
+find /path/to/media -type f -exec chmod g+rw {} +
+```
+
+`600` files are not readable by a different `PUID`; include them. Alternatively run as the media
+owner (`PUID=$(id -u)`, `PGID=$(id -g)`) or `chown -R PUID:PGID /path/to/media` (metadata-only, but
+can be slow on large libraries).
+
+**Verify:** Settings → Storage → **Permissions (PUID/PGID)** shows the running uid/gid and
+read/write/traverse for every root folder and flags problems. Or test directly (swap in your ids):
+
+```bash
+docker exec -u 1001:1000 whydah sh -c \
+  'touch /storage/Movies/.perm-test && rm /storage/Movies/.perm-test && echo OK'
+```
 
 For a reverse proxy, attach the container to the proxy network instead of publishing `8787`, forward to
 `whydah:8787`, and set `WHYDAH_SECURE_COOKIES=1`. Only the torrent peer port should be public.

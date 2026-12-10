@@ -5,8 +5,12 @@
  * qBittorrent and SABnzbd run unprivileged. Torrent traffic is pinned to the
  * tunnel by uid:
  *
- *   uid 1001 (qBittorrent) → policy route table 51820 → wg0
- *   any other egress from uid 1001 is DROPped by iptables (killswitch)
+ *   uid 59991 (qBittorrent) → policy route table 51820 → wg0
+ *   any other egress from uid 59991 is DROPped by iptables (killswitch)
+ *
+ * The app runs as PUID (default 1000); qBittorrent/SABnzbd keep the high
+ * internal uids 59991/59992 so the scopes stay independent. The supervisor
+ * passes WHYDAH_APP_UID/GID.
  *
  * The app talks to this module over a loopback control API with a token.
  */
@@ -15,10 +19,18 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { randomBytes } from "node:crypto";
+import { QBT_UID, SAB_UID } from "./identity.mjs";
+
+export { QBT_UID };
 
 const exec = promisify(execFile);
 
-export const QBT_UID = 1001;
+function envId(value, fallback) {
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 && id <= 65535 ? id : fallback;
+}
+const APP_UID = envId(process.env.WHYDAH_APP_UID, 1000);
+const APP_GID = envId(process.env.WHYDAH_APP_GID, 1000);
 export const VPN_DIR = "/config/vpn";
 const CONFIG_FILE = join(VPN_DIR, "wg0.conf");
 const ENABLED_FILE = join(VPN_DIR, "enabled");
@@ -27,12 +39,9 @@ const TOKEN_FILE = join(VPN_DIR, "control-token");
 const ROUTE_TABLE = "51820";
 const CHAIN = "WHYDAH_VPN_KS";
 const APP_CHAIN = "WHYDAH_VPN_APP";
-const APP_UID = 1000;
 const APP_PORT = "8787";
 /** Every uid the supervisor can place behind the tunnel. */
-const MANAGED_UIDS = [1000, 1001, 1002];
-/** qBittorrent 1001, SABnzbd 1002, Whydah app 1000. */
-const SAB_UID = 1002;
+const MANAGED_UIDS = [APP_UID, QBT_UID, SAB_UID];
 const QBT_SCOPED_UIDS = [QBT_UID];
 const DOWNLOAD_UIDS = [QBT_UID, SAB_UID];
 const ALL_SCOPED_UIDS = [APP_UID, QBT_UID, SAB_UID];
@@ -379,7 +388,7 @@ export async function publicIp() {
     const out = await exec(
       "/usr/local/bin/node",
       ["-e", "fetch('https://api.ipify.org',{signal:AbortSignal.timeout(7000)}).then(r=>r.text()).then(t=>{process.stdout.write(t)})"],
-      { timeout: 12_000, uid: QBT_UID, gid: QBT_UID },
+      { timeout: 12_000, uid: QBT_UID, gid: APP_GID },
     );
     const ip = out.stdout.trim();
     return /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? ip : null;
@@ -429,7 +438,7 @@ process.stdout.write(JSON.stringify({ status: r.status, json, text: text.slice(0
 `;
   const { stdout } = await exec(process.execPath, ["--input-type=module", "-e", script], {
     uid: QBT_UID,
-    gid: 1000,
+    gid: APP_GID,
     timeout: 45_000,
     env: { ...process.env, AZIRE_TOKEN: token, AZIRE_IPV4: internalIpv4 },
   });

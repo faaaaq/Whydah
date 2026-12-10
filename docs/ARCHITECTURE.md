@@ -36,7 +36,7 @@ Trade-offs (deliberate, per the deployment requirement):
 * VPN protection is built in rather than delegated to a sidecar. A root PID 1
   supervisor creates `wg0`, adds policy routes for selected uids, and installs
   an iptables killswitch; the app and both engines stay unprivileged on
-  separate uids (app 1000, qBittorrent 1001, SABnzbd 1002). Scopes select
+  separate uids (app PUID, default 1000; qBittorrent 59991; SABnzbd 59992). Scopes select
   torrents, Usenet, both engines, or everything (which also routes the app's
   outbound metadata); inbound web access is unaffected. There is no per-engine
   network namespace. The modular deployment
@@ -64,7 +64,7 @@ the packaging changed.
                     │         │ HTTP     │ HTTP         │ SQL       │
                     │  ┌──────▼─────┐ ┌──▼────────┐ ┌──▼─────────┐  │
                     │  │ qBittorrent│ │ SABnzbd   │ │ SQLite     │  │
-                    │  │ uid 1001   │ │ uid 1002  │ │ /config    │  │
+                    │  │ uid 59991  │ │ uid 59992 │ │ /config    │  │
                     │  └──────┬─────┘ └───────────┘ └────────────┘  │
                     │         │ policy route + killswitch           │
                     │  ┌──────▼───────────────────────────────────┐ │
@@ -243,7 +243,7 @@ Deployment properties: bind mounts for config, media and downloads (one media mo
 * Input validation everywhere (zod), path-traversal prevention (all file ops resolve and assert inside configured roots), no shell interpolation (subprocess args as arrays), SSRF guards for user-supplied URLs (block loopback/link-local unless explicitly allowed for local indexers).
 * Rate limiting on auth and webhooks; webhook signature verification (HMAC) option.
 * Audit log for auth, config changes, destructive actions (delete, remove files), VPN toggles.
-* The single container starts as root only so the PID 1 supervisor can create `wg0`, policy routes and iptables rules; it spawns the app, qBittorrent and SABnzbd as unprivileged uids (1000/1001/1002). Capabilities are limited to `NET_ADMIN` plus `/dev/net/tun`; the container is not `privileged`. The VPN control API binds `127.0.0.1:8099` and requires a per-container token.
+* The single container starts as root only so the PID 1 supervisor can create `wg0`, policy routes and iptables rules; it spawns the app as `PUID:PGID` (default `1000:1000`) and qBittorrent/SABnzbd as separate uids (59991/59992) with `PGID` as their group. The app-only images use a small entrypoint that drops root to `PUID:PGID`; neither runs the app as root. Capabilities are limited to `NET_ADMIN` plus `/dev/net/tun`; the container is not `privileged`. The VPN control API binds `127.0.0.1:8099` and requires a per-container token.
 * Background job failures are always visible (jobs table + activity feed + notifications).
 
 ---

@@ -228,7 +228,9 @@ export class ImportService {
     if (!targetPath.startsWith(rootResolved + sep) && targetPath !== rootResolved) {
       throw new WhydahError("path_escape", `Refusing to write outside root folder: ${targetPath}`, { status: 400 });
     }
-    await mkdir(dirname(targetPath), { recursive: true });
+    await mkdir(dirname(targetPath), { recursive: true }).catch((err: unknown) => {
+      throw permissionHint(err, dirname(targetPath)) ?? err;
+    });
 
     const existing = await stat(targetPath).catch(() => null);
     if (existing && !input.isUpgrade) {
@@ -236,18 +238,22 @@ export class ImportService {
     }
     let action: "hardlink" | "copy" | "move";
     try {
-      action = await this.transfer(input.sourcePath, targetPath, input.mode, existing !== null);
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      // Downloads run as a different uid than the app. Linux protected_hardlinks
-      // rejects cross-owner links with EPERM even on the same filesystem, so a
-      // hardlink failure must degrade to a copy just like EXDEV.
-      if (input.mode === "hardlink" && (code === "EXDEV" || code === "EPERM" || code === "EACCES" || code === "EMLINK" || code === "ENOTSUP")) {
-        this.deps.logger.info({ source: input.sourcePath, code }, "hardlink unavailable; copying instead");
-        action = await this.transfer(input.sourcePath, targetPath, "copy", existing !== null);
-      } else {
-        throw err;
+      try {
+        action = await this.transfer(input.sourcePath, targetPath, input.mode, existing !== null);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        // Downloads run as a different uid than the app. Linux protected_hardlinks
+        // rejects cross-owner links with EPERM even on the same filesystem, so a
+        // hardlink failure must degrade to a copy just like EXDEV.
+        if (input.mode === "hardlink" && (code === "EXDEV" || code === "EPERM" || code === "EACCES" || code === "EMLINK" || code === "ENOTSUP")) {
+          this.deps.logger.info({ source: input.sourcePath, code }, "hardlink unavailable; copying instead");
+          action = await this.transfer(input.sourcePath, targetPath, "copy", existing !== null);
+        } else {
+          throw err;
+        }
       }
+    } catch (err) {
+      throw permissionHint(err, dirname(targetPath)) ?? err;
     }
 
     // Bring matching external subtitles along, renamed so Plex/Jellyfin attach
@@ -459,6 +465,22 @@ export class ImportService {
       if (replace) await rm(backup, { force: true }).catch(() => undefined);
     }
   }
+}
+
+/**
+ * Wraps EACCES/EPERM from a library write in an actionable message. The app's
+ * uid/gid are in the text because PUID/PGID is the usual cause.
+ */
+function permissionHint(err: unknown, directory: string): WhydahError | null {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  if (code !== "EACCES" && code !== "EPERM") return null;
+  const uid = typeof process.getuid === "function" ? process.getuid() : "unknown";
+  const gid = typeof process.getgid === "function" ? process.getgid() : "unknown";
+  return new WhydahError(
+    "permission_denied",
+    `Permission denied writing to ${directory}. Whydah is running as uid ${uid}, gid ${gid}; make the folder writable and traversable by that user/group (Settings → Storage → Permissions).`,
+    { status: 500, details: { path: directory, uid, gid, code } },
+  );
 }
 
 /** Authoritative SDR/HDR label from ffprobe colour metadata. */

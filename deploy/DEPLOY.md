@@ -98,6 +98,46 @@ ${STORAGE_PATH}/            mounted at /storage inside the container
 Media and downloads share one bind mount so imports **hardlink** instead of copying. Keep them on
 the same filesystem (the mergerfs pool here) for that to hold.
 
+## UID/GID (PUID/PGID)
+
+The app runs as **`PUID:PGID`** (default `1000:1000`). In the full image qBittorrent (uid `59991`)
+and SABnzbd (uid `59992`) keep separate high uids so the four VPN scopes can target them
+independently, but both use **`PGID`** as their group. This keeps downloads group-writable and lets
+imports hardlink across owners.
+
+- Set `PUID`/`PGID` to the owner/group of your media and config directories. Common values such as
+  `99`, `100`, `1000`, `1001`, `1002` and `1026` are all available.
+- `PUID` **59991** and **59992** are reserved for the embedded engines; the supervisor refuses them.
+- The container chowns app-owned `/config` state and creates `/storage/downloads` plus the three
+  standard roots (`Movies`, `TV`, `Anime`) **if they are missing**, owned by `PUID:PGID`. Existing
+  library folders are never re-chowned or chmodded — media ownership stays yours.
+- In the base image the entrypoint drops root to `PUID:PGID`; it never runs the app as root.
+- New files are `664` and new directories `775` (umask `002`), so `PGID` should be a group your host
+  user and other media apps share. Files written by qBittorrent/SABnzbd keep internal uid
+  59991/59992 and group `PGID`.
+
+**What the app needs:** read + traverse on library folders and files; **write + traverse** on a
+library folder to import, rename or delete inside it; write on a file for in-place metadata edits.
+`600` files are unreadable to a different `PUID`, and `755` folders block imports for a non-owner.
+If the media is already group-writable, setting `PUID` to a different user only requires
+`PGID` to match:
+
+```bash
+find /path/to/media -type d -exec chmod g+rwx {} +
+find /path/to/media -type f -exec chmod g+rw {} +
+```
+
+Verify at any time under **Settings → Storage → Permissions (PUID/PGID)** — it shows the running
+uid/gid and read/write/traverse for every root — or with
+`docker exec -u PUID:PGID whydah sh -c 'touch /storage/Movies/.perm-test && rm /storage/Movies/.perm-test'`
+(substitute your ids). The full matrix and chown examples are in the README → Permissions.
+
+```yaml
+environment:
+  PUID: 1000
+  PGID: 1000
+```
+
 ## Operations
 
 ```bash
@@ -164,8 +204,8 @@ folders to be on the same filesystem; otherwise imports copy or move.
 
 Whydah runs WireGuard **inside its own container**; there is no sidecar. The container starts a
 root supervisor that creates `wg0`, policy-routes selected uids through it, and installs an
-iptables killswitch. The app, qBittorrent and SABnzbd still run unprivileged (uids 1000, 1001 and 1002),
-and the only added capabilities are `NET_ADMIN` plus `/dev/net/tun` (already in
+iptables killswitch. The app, qBittorrent and SABnzbd still run unprivileged (uid PUID plus
+59991/59992), and the only added capabilities are `NET_ADMIN` plus `/dev/net/tun` (already in
 `docker-compose.yml`).
 
 ### Configure it
@@ -175,10 +215,10 @@ and the only added capabilities are `NET_ADMIN` plus `/dev/net/tun` (already in
 2. In Whydah open **Settings → VPN**.
 3. Keep **Provider = Built-in WireGuard (single container)**.
 4. Choose what to protect:
-   - **Torrents (qBittorrent)** — uid 1001 only.
-   - **Usenet (SABnzbd)** — uid 1002 only.
+   - **Torrents (qBittorrent)** — uid 59991 only.
+   - **Usenet (SABnzbd)** — uid 59992 only.
    - **Torrents + Usenet** — both download engines.
-   - **Everything (app + downloads)** — also routes Whydah's metadata/indexer calls (uid 1000).
+   - **Everything (app + downloads)** — also routes Whydah's metadata/indexer calls (uid PUID; default 1000).
      Inbound web access stays on the LAN in every mode; a dedicated app chain allows the UI's
      replies from port 8787.
 5. Paste the whole config (`[Interface]` + `[Peer]`), then **Save & connect**.

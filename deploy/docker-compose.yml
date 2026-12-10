@@ -52,6 +52,9 @@ services:
       WHYDAH_OIDC_DEFAULT_ROLE: ${WHYDAH_OIDC_DEFAULT_ROLE:-}
       WHYDAH_OIDC_ADMIN_GROUP: ${WHYDAH_OIDC_ADMIN_GROUP:-}
       WHYDAH_OIDC_LABEL: ${WHYDAH_OIDC_LABEL:-}
+      # App uid and shared group (engines use internal uids 59991/59992).
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
       TZ: ${TZ:-UTC}
     volumes:
       - ${WHYDAH_CONFIG_DIR:-./data/config}:/config

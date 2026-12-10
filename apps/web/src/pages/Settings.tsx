@@ -1731,6 +1731,10 @@ function StorageSection() {
   const storage = useApi<{ roots: { path: string; freeBytes: number | null; totalBytes: number | null; libraryBytes: number; belowMinimum: boolean }[]; byKind: { kind: string; bytes: number; files: number }[]; totalLibraryBytes: number }>(["storage"], "/storage");
   const forecast = useApi<{ root: string; growthBytesPerDay: number; daysUntilFull: number | null; insufficientHistory: boolean }[]>(["storage-forecast"], "/storage/forecast");
   const duplicates = useApi<{ key: string; files: { path: string; size: number }[] }[]>(["storage-dupes"], "/storage/duplicates");
+  const permissions = useApi<{
+    process: { uid: number | null; gid: number | null; platform: string };
+    roots: { id: string; path: string; category: string; exists: boolean; readable: boolean; writable: boolean; executable: boolean; ownerUid: number | null; ownerGid: number | null; mode: string | null; error?: string }[];
+  }>(["storage-permissions"], "/storage/permissions", { refetchInterval: 60_000 });
   return (
     <div className="grid cols-2" style={{ alignItems: "start" }}>
       <Panel title="Usage">
@@ -1765,6 +1769,40 @@ function StorageSection() {
         )}
         {forecast.data?.some((f) => f.insufficientHistory) && (
           <p className="hint" style={{ marginTop: 8 }}>Forecast needs at least 30 days of library history.</p>
+        )}
+      </Panel>
+      <Panel title="Permissions (PUID/PGID)" className="grid-span-2">
+        {permissions.isLoading ? <Loading /> : !permissions.data ? (
+          <Empty title="Could not check permissions">{(permissions.error as Error)?.message}</Empty>
+        ) : (
+          <>
+            <p className="small muted" style={{ marginBottom: 10 }}>
+              Whydah is running as <strong>uid {permissions.data.process.uid ?? "—"}:gid {permissions.data.process.gid ?? "—"}</strong>.
+              Imports need <strong>write + execute</strong> on the folder; in-place metadata edits need write on the file.
+            </p>
+            <table className="table compact">
+              <thead><tr><th>Root</th><th>Mode</th><th>Owner</th><th>Read</th><th>Write</th><th>Traverse</th></tr></thead>
+              <tbody>
+                {permissions.data.roots.map((r) => (
+                  <tr key={r.id}>
+                    <td className="mono small">{r.path}{r.error ? <span style={{ color: "var(--danger)" }}> — {r.error}</span> : null}</td>
+                    <td className="mono small">{r.mode ?? "—"}</td>
+                    <td className="mono small">{r.ownerUid ?? "—"}:{r.ownerGid ?? "—"}</td>
+                    <td><Badge tone={r.readable ? "ok" : "danger"}>{r.readable ? "yes" : "no"}</Badge></td>
+                    <td><Badge tone={r.writable ? "ok" : "danger"}>{r.writable ? "yes" : "no"}</Badge></td>
+                    <td><Badge tone={r.executable ? "ok" : "danger"}>{r.executable ? "yes" : "no"}</Badge></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {permissions.data.roots.length === 0 && <Empty title="No root folders">Add one under Media Management.</Empty>}
+            {permissions.data.roots.some((r) => !r.readable || !r.writable || !r.executable) && (
+              <p className="hint" style={{ marginTop: 8 }}>
+                Set <code>PUID</code>/<code>PGID</code> to the folder owner/group, or grant that uid/group read, write and traverse.
+                The container never recursively chowns <code>/storage</code>. See README → Permissions for examples.
+              </p>
+            )}
+          </>
         )}
       </Panel>
       <Panel title={`Duplicate candidates (${duplicates.data?.length ?? 0})`} className="grid-span-2">

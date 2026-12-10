@@ -147,6 +147,11 @@ export async function automationRoutes(app: FastifyInstance): Promise<void> {
     return c.storage.overview();
   });
 
+  app.get("/storage/permissions", async (req) => {
+    guard(req);
+    return c.storage.permissions();
+  });
+
   app.get("/storage/forecast", async (req) => {
     guard(req);
     return c.storage.forecast();

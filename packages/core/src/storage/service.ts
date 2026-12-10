@@ -1,4 +1,5 @@
-import { statfs } from "node:fs/promises";
+import { access, stat, statfs } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
 import type { Db } from "../db/index.js";
 import type { EventBus } from "../lib/events.js";
 import type { ConfigService } from "../catalog/config.js";
@@ -59,9 +60,68 @@ export class StorageService {
     };
   }
 
+  /**
+   * Permission self-check for installers: reports the uid/gid the app is
+   * actually running as and whether each root folder can be read, written and
+   * traversed. All three bits matter — an import needs directory write+execute,
+   * and in-place metadata edits need file write.
+   */
+  async permissions(): Promise<{
+    process: { uid: number | null; gid: number | null; platform: string };
+    roots: {
+      id: string;
+      path: string;
+      category: string;
+      exists: boolean;
+      readable: boolean;
+      writable: boolean;
+      executable: boolean;
+      ownerUid: number | null;
+      ownerGid: number | null;
+      mode: string | null;
+      error?: string;
+    }[];
+  }> {
+    const roots = await this.deps.config.rootFolders();
+    const uid = typeof process.getuid === "function" ? process.getuid() : null;
+    const gid = typeof process.getgid === "function" ? process.getgid() : null;
+    const can = async (path: string, mode: number) => access(path, mode).then(() => true).catch(() => false);
+    const rootsInfo = await Promise.all(
+      roots.map(async (root) => {
+        const info = {
+          id: root.id,
+          path: root.path,
+          category: root.category,
+          exists: false,
+          readable: false,
+          writable: false,
+          executable: false,
+          ownerUid: null as number | null,
+          ownerGid: null as number | null,
+          mode: null as string | null,
+        };
+        try {
+          const st = await stat(root.path);
+          info.exists = true;
+          info.ownerUid = Number.isFinite(st.uid) ? st.uid : null;
+          info.ownerGid = Number.isFinite(st.gid) ? st.gid : null;
+          info.mode = (st.mode & 0o777).toString(8).padStart(3, "0");
+          [info.readable, info.writable, info.executable] = await Promise.all([
+            can(root.path, fsConstants.R_OK),
+            can(root.path, fsConstants.W_OK),
+            can(root.path, fsConstants.X_OK),
+          ]);
+        } catch (err) {
+          return { ...info, error: (err as Error).message };
+        }
+        return info;
+      }),
+    );
+    return { process: { uid, gid, platform: process.platform }, roots: rootsInfo };
+  }
+
   /** Files that look like the same episode/movie stored more than once. */
-  async duplicates(): Promise<{ key: string; files: { id: string; path: string; size: number }[] }[]> {
-    const rows = await this.deps.db.raw.all<{ id: string; path: string; size: number; episode_id: string | null; item_id: string | null }>(
+  async duplicates(): Promise<{ key: string; files: { id: string; path: string; size: number }[] }[]> {    const rows = await this.deps.db.raw.all<{ id: string; path: string; size: number; episode_id: string | null; item_id: string | null }>(
       `SELECT id, path, size, episode_id, item_id FROM media_files WHERE status != 'missing' AND item_id IS NOT NULL`,
     );
     const groups = new Map<string, { id: string; path: string; size: number }[]>();

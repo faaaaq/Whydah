@@ -13,21 +13,31 @@
  */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chownSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, chmodSync } from "node:fs";
+import { chownSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, chmodSync } from "node:fs";
 import { join } from "node:path";
-import { initialize as initVpn, startControlServer, controlToken, QBT_UID } from "./vpn.mjs";
+import { resolveIdentity } from "./identity.mjs";
 
 const CONFIG = process.env.WHYDAH_DATA_DIR ?? "/config";
-const APP_UID = 1000;
-const APP_GID = 1000;
-const SAB_UID = 1002;
+let identity;
+try {
+  identity = resolveIdentity();
+} catch (err) {
+  process.stderr.write(`[supervisor] ${err instanceof Error ? err.message : String(err)}\n`);
+  process.exit(1);
+}
+const { appUid: APP_UID, appGid: APP_GID, qbtUid: QBT_UID, sabUid: SAB_UID } = identity;
 const SAB_GID = APP_GID;
+// vpn.mjs is imported after these are resolved and reads them back.
+process.env.WHYDAH_APP_UID = String(APP_UID);
+process.env.WHYDAH_APP_GID = String(APP_GID);
 const STORAGE = process.env.WHYDAH_STORAGE_DIR ?? "/storage";
 const DOWNLOADS = join(STORAGE, "downloads");
 const QBT_PROFILE = join(CONFIG, "qbittorrent");
 const QBT_CONF = join(QBT_PROFILE, "qBittorrent", "config", "qBittorrent.conf");
 const SAB_INI = join(CONFIG, "sabnzbd.ini");
 const SAB_API_KEY_FILE = join(CONFIG, "sab-api-key");
+/** Files/directories under /config that belong to the app (not the engines). */
+const APP_CONFIG_ENTRIES = [".cache", "artwork", "backups", "secret.key"];
 
 function moduleEnabled(id) {
   const requested = (process.env.WHYDAH_MODULES ?? "all").trim().toLowerCase();
@@ -46,6 +56,8 @@ process.umask(0o002);
 let shuttingDown = false;
 const children = new Map();
 const restarts = new Map();
+/** VPN module, imported only when the VPN module is enabled. */
+let vpn = null;
 
 function log(message, extra) {
   process.stdout.write(`${new Date().toISOString()} [supervisor] ${message}${extra ? ` ${JSON.stringify(extra)}` : ""}\n`);
@@ -55,22 +67,68 @@ function ensureDirs() {
   for (const dir of [CONFIG, DOWNLOADS, join(DOWNLOADS, "incomplete"), join(DOWNLOADS, "complete"), join(QBT_PROFILE, "qBittorrent", "config")]) {
     mkdirSync(dir, { recursive: true });
   }
-  // Each engine has its own uid so the VPN scope can target torrents and
-  // Usenet independently. SAB keeps gid 1000 so it can write its config
-  // backups in the group-writable /config directory.
-  chownTree(QBT_PROFILE, QBT_UID, QBT_UID);
+  // Each engine keeps its own uid so the VPN scope can target torrents and
+  // Usenet independently; both share PGID so the app can hardlink their files
+  // and SAB can write config backups in the group-writable /config directory.
+  chownTree(QBT_PROFILE, QBT_UID, APP_GID);
   mkdirSync(join(DOWNLOADS, "incomplete"), { recursive: true });
   try {
-    chownSync(DOWNLOADS, 1000, 1000);
+    chownSync(DOWNLOADS, APP_UID, APP_GID);
     for (const entry of ["incomplete", "complete"]) {
       const dir = join(DOWNLOADS, entry);
-      chownTree(dir, 1000, 1000);
-      // qBittorrent (1001) and SABnzbd (1002) write here under different uids.
+      chownTree(dir, APP_UID, APP_GID);
+      // qBittorrent (59991) and SABnzbd (59992) write here under different uids.
       chmodSync(dir, 0o777);
     }
     chmodSync(DOWNLOADS, 0o777);
   } catch {
     /* storage may be a read-only or shared mount; qbt writes via its own perms */
+  }
+}
+
+/**
+ * Hands the app's own /config state to PUID:PGID. Engine directories and the
+ * root-only VPN directory are deliberately left alone.
+ */
+function ensureAppOwnership() {
+  try {
+    chownSync(CONFIG, APP_UID, APP_GID);
+    chmodSync(CONFIG, 0o775);
+    for (const entry of readdirSync(CONFIG)) {
+      if (entry === "whydah.db" || entry.startsWith("whydah.db-") || APP_CONFIG_ENTRIES.includes(entry)) {
+        chownTree(join(CONFIG, entry), APP_UID, APP_GID);
+      }
+    }
+  } catch {
+    /* a read-only config mount still runs if ownership already matches */
+  }
+}
+
+/**
+ * Creates the standard root folders on a fresh mount and gives them to the app.
+ * Existing host folders are never re-chowned or chmodded.
+ */
+function ensureStorageRoots() {
+  const storageExisted = existsSync(STORAGE);
+  for (const name of ["Movies", "TV", "Anime"]) {
+    const dir = join(STORAGE, name);
+    if (existsSync(dir)) continue;
+    try {
+      mkdirSync(dir, { recursive: true });
+      chownSync(dir, APP_UID, APP_GID);
+      chmodSync(dir, 0o775);
+      log(`created standard root ${dir}`, { uid: APP_UID, gid: APP_GID });
+    } catch {
+      /* read-only or unsupported mount */
+    }
+  }
+  if (!storageExisted) {
+    try {
+      chownSync(STORAGE, APP_UID, APP_GID);
+      chmodSync(STORAGE, 0o775);
+    } catch {
+      /* read-only mount */
+    }
   }
 }
 
@@ -221,7 +279,7 @@ function launch(name) {
         ? {
             WHYDAH_VPN_EMBEDDED: "1",
             WHYDAH_VPN_CONTROL_URL: "http://127.0.0.1:8099",
-            WHYDAH_VPN_CONTROL_TOKEN: controlToken(),
+            WHYDAH_VPN_CONTROL_TOKEN: vpn.controlToken(),
           }
         : { WHYDAH_VPN_EMBEDDED: "0" }),
     },
@@ -280,12 +338,15 @@ if (EMBEDDED_ENABLED) {
   for (const file of [SAB_API_KEY_FILE, SAB_INI, `${SAB_INI}.bak`]) chmodTo(file, 0o640);
   chownTree(join(CONFIG, "admin"), SAB_UID, SAB_GID);
   chownTree(join(CONFIG, "logs"), SAB_UID, SAB_GID);
-  chownTree(QBT_PROFILE, QBT_UID, QBT_UID);
+  chownTree(QBT_PROFILE, QBT_UID, APP_GID);
 }
+ensureAppOwnership();
+ensureStorageRoots();
 
 function chownTree(path, uid, gid) {
   try {
     chownSync(path, uid, gid);
+    if (!statSync(path).isDirectory()) return;
     for (const entry of readdirSync(path, { withFileTypes: true })) {
       const child = join(path, entry.name);
       if (entry.isDirectory()) chownTree(child, uid, gid);
@@ -298,8 +359,9 @@ function chownTree(path, uid, gid) {
 
 if (VPN_ENABLED) {
   log("initializing VPN subsystem");
-  await initVpn();
-  await startControlServer();
+  vpn = await import("./vpn.mjs");
+  await vpn.initialize();
+  await vpn.startControlServer();
 }
 
 log(EMBEDDED_ENABLED ? "starting engines and application" : "starting application");

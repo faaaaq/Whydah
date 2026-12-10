@@ -8,7 +8,7 @@
 #
 # Build the full image by default; use `--target base` for the slim profile.
 # ─────────────────────────────────────────────────────────────────────────────
-ARG WHYDAH_VERSION=1.2.1
+ARG WHYDAH_VERSION=1.2.2
 
 FROM node:24-bookworm-slim AS build
 WORKDIR /src
@@ -56,7 +56,7 @@ WORKDIR /app
 RUN apt-get update \
  && AMD_VAAPI=""; if [ "$WHYDAH_AMD_VAAPI" = "1" ]; then AMD_VAAPI="mesa-va-drivers"; fi; \
     apt-get install -y --no-install-recommends \
-     7zip mkvtoolnix ca-certificates tini \
+     7zip mkvtoolnix ca-certificates tini util-linux \
      libva2 libva-drm2 libvpl2 libmfx1 intel-media-va-driver vainfo \
      $AMD_VAAPI \
  && rm -rf /var/lib/apt/lists/* \
@@ -73,6 +73,8 @@ COPY --from=build /src/apps/server/dist ./server
 COPY --from=build /src/apps/server/package.json ./server/package.json
 COPY --from=build /src/apps/web/dist ./public
 COPY --from=build /src/packages/core/drizzle ./drizzle
+COPY deploy/embedded/entrypoint.sh /app/docker-entrypoint.sh
+RUN chmod 0755 /app/docker-entrypoint.sh
 ENV NODE_ENV=production \
     WHYDAH_DATA_DIR=/config \
     WHYDAH_STORAGE_DIR=/storage \
@@ -90,8 +92,9 @@ RUN mkdir -p /config /storage/downloads /storage/Movies /storage/TV \
 EXPOSE 8787
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:8787/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-USER 1000:1000
-ENTRYPOINT ["/usr/bin/tini", "--"]
+# Start as root only so the entrypoint can honor PUID/PGID; it drops to the
+# requested uid/gid before starting the app (default 1000:1000).
+ENTRYPOINT ["/usr/bin/tini", "--", "/app/docker-entrypoint.sh"]
 CMD ["node", "/app/server/index.js", "serve"]
 
 # ── Full runtime: embedded engines + VPN supervisor. ─────────────────────────
@@ -101,15 +104,19 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       qbittorrent-nox sabnzbdplus wireguard-tools iptables iproute2 \
  && rm -rf /var/lib/apt/lists/* \
- && (getent group 1001 >/dev/null || groupadd -g 1001 qbt) \
- && (getent passwd 1001 >/dev/null || useradd -u 1001 -g 1001 -m -s /usr/sbin/nologin qbt) \
- && (getent passwd 1002 >/dev/null || useradd -u 1002 -g 1000 -m -s /usr/sbin/nologin sab)
+ && (getent group 59991 >/dev/null || groupadd -g 59991 qbt) \
+ && (getent passwd 59991 >/dev/null || useradd -u 59991 -g 59991 -m -s /usr/sbin/nologin qbt) \
+ && (getent group 59992 >/dev/null || groupadd -g 59992 sab) \
+ && (getent passwd 59992 >/dev/null || useradd -u 59992 -g 59992 -m -s /usr/sbin/nologin sab)
 COPY deploy/embedded/supervisor.mjs ./supervisor.mjs
 COPY deploy/embedded/vpn.mjs ./vpn.mjs
+COPY deploy/embedded/identity.mjs ./identity.mjs
 ENV WHYDAH_MODULES=all \
     WHYDAH_SEED_DEFAULTS=1
 RUN mkdir -p /storage/Anime && chown -R 1000:1000 /storage/Anime
 EXPOSE 6881 6881/udp
 # The container starts as root so the VPN supervisor can manage wg0 and the
-# firewall; the app, qBittorrent and SABnzbd are spawned as unprivileged uids.
+# firewall; the supervisor spawns the app as PUID:PGID (default 1000:1000) and
+# the engines as 59991/59992 with PGID as their group.
+ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["node", "/app/supervisor.mjs"]
