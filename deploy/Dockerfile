@@ -74,7 +74,7 @@ COPY --from=build /src/apps/server/package.json ./server/package.json
 COPY --from=build /src/apps/web/dist ./public
 COPY --from=build /src/packages/core/drizzle ./drizzle
 COPY deploy/embedded/entrypoint.sh /app/docker-entrypoint.sh
-RUN chmod 0755 /app/docker-entrypoint.sh
+RUN sed -i 's/\r$//' /app/docker-entrypoint.sh && chmod 0755 /app/docker-entrypoint.sh
 ENV NODE_ENV=production \
     WHYDAH_DATA_DIR=/config \
     WHYDAH_STORAGE_DIR=/storage \

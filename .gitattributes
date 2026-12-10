@@ -1,0 +1,4 @@
+# Shell entrypoints must be LF even when the repo is checked out on Windows.
+*.sh text eol=lf
+*.mjs text eol=lf
+*.sql text eol=lf
