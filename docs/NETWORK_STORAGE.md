@@ -93,3 +93,15 @@ same filesystem must be mounted at both paths for hardlinks.
 | Library suddenly shows everything missing | Root mount dropped; check Health and the storage job activity, then re-run reconciliation |
 | Symlinked files ignored | Enable follow-symlinks, or replace links with real paths |
 | Database errors / locks | Move `/config` off the network share |
+
+## Browser uploads through a reverse proxy
+
+Manual imports from the browser are sent in **32 MB chunks** so they pass Cloudflare's per-request
+body limit, then assembled into one staging file before the import job runs.
+
+- Nginx Proxy Manager defaults to a **1 MB** `client_max_body_size`, which rejects almost every video.
+  Add `client_max_body_size 60g;` to `/data/nginx/custom/server_proxy.conf` in the NPM container and
+  reload Nginx, or set the equivalent limit in your proxy.
+- Cloudflare still caps each request (100 MB on common plans); the 32 MB chunks remain below it.
+- Uploads go to `/storage/downloads/.whydah-uploads/<token>` and are moved into the library by the
+  import job. A failed upload is cleaned up; a completed one is deleted after import.
