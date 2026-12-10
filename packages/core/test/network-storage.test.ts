@@ -17,6 +17,7 @@ describe("network storage helpers", () => {
     expect(caps.executable).toBe(true);
     expect(caps.rename).toBe(true);
     expect(caps.hardlink).toBe(true);
+    if (process.platform !== "win32") expect(caps.symlink).toBe(true);
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -25,6 +26,29 @@ describe("network storage helpers", () => {
     const caps = await service.probeRootCapabilities(join(tmpdir(), `missing-${Date.now()}`));
     expect(caps.exists).toBe(false);
     expect(caps.error).toBeTruthy();
+  });
+
+  it("records offline and recovery transitions for a root", async () => {
+    const base = mkdtempSync(join(tmpdir(), "whydah-availability-"));
+    const root = join(base, "library");
+    const activity: unknown[][] = [];
+    const saved: unknown[] = [];
+    const config = {
+      rootFolders: async () => [{ id: "root", path: root, category: "mixed", capabilities: null }],
+      saveRootCapabilities: async (_id: string, capabilities: unknown) => { saved.push(capabilities); },
+    };
+    const db = { raw: { run: async (_sql: string, params: unknown[]) => { activity.push(params); } } };
+    const service = new StorageService({ db: db as never, config: config as never });
+    expect((await service.checkAvailability())[0]?.ok).toBe(false);
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(root);
+    expect((await service.checkAvailability())[0]?.ok).toBe(true);
+    expect(activity.map((row) => String(row[2]))).toEqual([
+      `Storage unavailable: ${root}`,
+      `Storage available again: ${root}`,
+    ]);
+    expect(saved).toHaveLength(1);
+    rmSync(base, { recursive: true, force: true });
   });
 
   it("classifies network filesystem errors as transient", () => {

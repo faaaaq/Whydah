@@ -61,6 +61,7 @@ export class StorageService {
         const first = join(dir, "a");
         const second = join(dir, "b");
         const third = join(dir, "c");
+        const linkPath = join(dir, "d");
         await writeFile(first, "whydah");
         try {
           await link(first, second);
@@ -75,7 +76,7 @@ export class StorageService {
           result.rename = false;
         }
         try {
-          await symlink(third, second);
+          await symlink(third, linkPath);
           result.symlink = true;
         } catch {
           result.symlink = false;
@@ -104,6 +105,10 @@ export class StorageService {
         error = (err as Error).message;
       }
       const previous = this.lastAvailability.get(root.path);
+      if (ok && (!root.capabilities || previous === false)) {
+        const capabilities = await this.probeRootCapabilities(root.path);
+        await this.deps.config.saveRootCapabilities(root.id, capabilities);
+      }
       if (!ok && previous !== false) {
         await this.deps.db.raw.run(
           `INSERT INTO activity (id, at, level, category, title, message) VALUES (?, ?, 'error', 'storage', ?, ?)`,
