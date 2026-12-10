@@ -467,6 +467,26 @@ export class AcquisitionService {
     return new Set(rows.map((r) => r.title.trim().toLowerCase()));
   }
 
+  /**
+   * Whether an episode already has an active (or completed but not yet
+   * imported) grab. Announcements can arrive in bursts for the same episode
+   * with different release names, so title dedupe alone would grab all of them.
+   */
+  async hasActiveEpisode(itemId: string, episodeIds: string[]): Promise<boolean> {
+    if (episodeIds.length === 0) return false;
+    const placeholders = episodeIds.map(() => "?").join(", ");
+    const row = await this.deps.db.raw.get<{ id: string }>(
+      `SELECT d.id FROM downloads d
+         JOIN grabs g ON g.id = d.grab_id
+         JOIN release_decisions rd ON rd.id = g.decision_id
+        WHERE rd.item_id = ? AND rd.episode_id IN (${placeholders})
+          AND d.status IN ('queued','downloading','completed','paused','stalled','moving')
+        LIMIT 1`,
+      [itemId, ...episodeIds],
+    );
+    return !!row;
+  }
+
   private async activity(level: string, category: string, title: string, message: string, itemId?: string, grabId?: string): Promise<void> {
     await this.deps.db.raw.run(
       `INSERT INTO activity (id, at, level, category, title, message, item_id, grab_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,

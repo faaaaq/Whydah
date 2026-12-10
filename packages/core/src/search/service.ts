@@ -1,14 +1,17 @@
 import type { Db } from "../db/index.js";
 import type { Logger } from "../lib/logger.js";
 import type { ConfigService } from "../catalog/config.js";
-import type { CatalogService, LibraryItem } from "../catalog/items.js";
+import type { CatalogService, EpisodeRow, LibraryItem } from "../catalog/items.js";
 import type { IndexerService } from "../indexers/service.js";
 import type { MetadataService } from "../metadata/service.js";
 import type { SettingsStore } from "../lib/settings.js";
 import type { IndexerResult } from "../indexers/types.js";
 import { evaluateRelease, type EvaluationResult } from "../evaluation/engine.js";
+import type { EpisodeTarget } from "../evaluation/matcher.js";
 import { toParsedRelease } from "../indexers/release.js";
 import { resolveQuality } from "../quality/definitions.js";
+import type { CustomFormat } from "../quality/customFormats.js";
+import type { QualityProfile } from "../quality/profiles.js";
 import type { ParsedRelease } from "../release/types.js";
 import { isEpisodicKind, usesAbsoluteNumbering, usesAnimeAudioPolicy } from "../modules/kinds.js";
 
@@ -24,6 +27,29 @@ export interface SearchResponse {
   hits: SearchHit[];
   errors: { indexer: string; error: string }[];
   searchedAt: number;
+}
+
+type ReleaseProfileRules = {
+  requiredTerms?: string[];
+  ignoredTerms?: string[];
+  preferredGroups?: string[];
+  blockedGroups?: string[];
+  audioPolicy?: import("../evaluation/audioPolicy.js").AudioPolicy;
+  allowUnverifiedAudio?: boolean;
+  preferredSources?: string[];
+  preferredCodecs?: string[];
+} | null;
+
+/** A release from an announcement evaluated against one library item. */
+export interface AnnouncedReleaseEvaluation {
+  item: LibraryItem;
+  evaluation: EvaluationResult;
+  /** Episode target the release was evaluated against (series/anime only). */
+  target: EpisodeTarget | null;
+  episodeIds: string[];
+  season?: number;
+  /** Human label such as "S06E08" or "complete series". */
+  label: string;
 }
 
 /** Newest aired missing episode → its whole season's missing episode list. */
@@ -78,19 +104,8 @@ export class SearchService {
     } = {},
   ): Promise<SearchResponse> {
     const item = await this.deps.catalog.get(itemId);
-    const profiles = await this.deps.config.qualityProfiles();
-    const profile = profiles.find((p) => p.id === item.qualityProfileId) ?? profiles.find((p) => p.items.length === 0);
-    const formats = await this.deps.config.customFormats();
-    let releaseProfile = await this.releaseProfileFor(item);
+    const { profile, formats, releaseProfile } = await this.evaluationSetup(item);
     const kind = item.kind;
-    if (usesAnimeAudioPolicy(kind) && this.deps.settings && (!releaseProfile?.audioPolicy || releaseProfile.audioPolicy === "any")) {
-      const settings = await this.deps.settings.load();
-      releaseProfile = {
-        ...(releaseProfile ?? {}),
-        audioPolicy: settings.anime.audioPolicy,
-        allowUnverifiedAudio: settings.anime.allowUnverifiedAudio,
-      };
-    }
 
     let episodes:
       | {
@@ -222,6 +237,153 @@ export class SearchService {
   }
 
   /**
+   * Evaluates an announced release against the monitored-missing target the
+   * release describes (episode, season pack or complete series). The same
+   * quality profile, custom formats and release profile as a normal search are
+   * applied, so announcements can never bypass library rules.
+   */
+  async evaluateAnnouncedRelease(itemId: string, release: ParsedRelease): Promise<AnnouncedReleaseEvaluation | null> {
+    const item = await this.deps.catalog.get(itemId);
+    if (!item.monitored) return null;
+    const target = await this.announcedTarget(item, release);
+    if (!target) return null;
+    const { profile, formats, releaseProfile } = await this.evaluationSetup(item);
+    const knownTitles = await this.knownTitles(item);
+    const evaluation = evaluateRelease({
+      candidate: {
+        release,
+        indexerId: release.indexerId,
+        ageDays: release.publishDate ? (Date.now() - release.publishDate) / 86_400_000 : 0,
+      },
+      mediaType: item.kind,
+      title: { titles: knownTitles, year: item.year },
+      episodes: target.episodes ?? undefined,
+      profile: profile ?? {
+        id: "none",
+        name: "Any",
+        items: [],
+        cutoffQualityId: null,
+        upgradeAllowed: false,
+        minSizeMb: null,
+        maxSizeMb: null,
+        customFormatScores: {},
+      },
+      customFormats: formats,
+      releaseProfile,
+      options: { allowUnverifiedAudio: releaseProfile?.allowUnverifiedAudio },
+    });
+    return {
+      item,
+      evaluation,
+      target: target.episodes,
+      episodeIds: target.episodeIds,
+      season: target.season,
+      label: target.label,
+    };
+  }
+
+  /**
+   * The target implied by an announcement itself. Only monitored, aired and
+   * missing episodes qualify, so an announcement for an episode already on disk
+   * (or not monitored) is ignored instead of being grabbed as a duplicate.
+   */
+  private async announcedTarget(
+    item: LibraryItem,
+    release: ParsedRelease,
+  ): Promise<{ episodes: EpisodeTarget | null; episodeIds: string[]; season?: number; label: string } | null> {
+    if (item.kind === "movie") {
+      if (release.mediaType !== "movie") return null;
+      const existing = await this.deps.db.raw.get<{ path: string }>(
+        `SELECT path FROM media_files WHERE item_id = ? AND status != 'missing' LIMIT 1`,
+        [item.id],
+      );
+      if (existing) return null;
+      return { episodes: null, episodeIds: [], label: item.title };
+    }
+
+    const all = await this.deps.catalog.episodes(item.id);
+    if (all.length === 0) return null;
+    const now = Date.now();
+    const missing = all.filter((e) => e.monitored && !e.hasFile && (e.airDate === null || e.airDate <= now));
+    if (missing.length === 0) return null;
+
+    if (release.isCompleteSeries || release.isBatch || release.isSeasonPack) {
+      const season = release.isCompleteSeries ? undefined : release.season;
+      if (season === undefined && !release.isCompleteSeries) return null;
+      const scopeAll = season === undefined ? all : all.filter((e) => e.seasonNumber === season);
+      const scopeMissing = season === undefined ? missing : missing.filter((e) => e.seasonNumber === season);
+      if (scopeMissing.length === 0) return null;
+      const target: EpisodeTarget = {
+        season: season ?? scopeMissing[0]!.seasonNumber,
+        episodes: scopeMissing.map((e) => e.episodeNumber),
+        seasonPackAllowed: !release.isCompleteSeries && scopeMissing.length === scopeAll.length,
+        completeSeriesAllowed: release.isCompleteSeries && missing.length === all.length,
+      };
+      if (usesAbsoluteNumbering(item.kind)) {
+        target.absoluteNumbers = await this.deps.catalog.absoluteMap(item.id);
+        target.seasonOffsets = await this.deps.catalog.seasonOffsets(item.id);
+      }
+      return {
+        episodes: target,
+        episodeIds: scopeMissing.map((e) => e.id),
+        season: target.season,
+        label: release.isCompleteSeries ? "complete series" : `S${String(season).padStart(2, "0")} pack`,
+      };
+    }
+
+    const matched: EpisodeRow[] = [];
+    for (const episode of release.episodes) {
+      let row: EpisodeRow | undefined;
+      if (release.season !== undefined) {
+        row = missing.find((e) => e.seasonNumber === release.season && e.episodeNumber === episode);
+      }
+      if (!row) row = missing.find((e) => e.absoluteNumber === episode);
+      // Unmarked single-episode releases ("Show 03") usually belong to season 1.
+      if (!row) row = missing.find((e) => e.seasonNumber === 1 && e.episodeNumber === episode);
+      if (row && !matched.some((e) => e.id === row!.id)) matched.push(row);
+    }
+    if (matched.length === 0) return null;
+    const season = matched[0]!.seasonNumber;
+    const target: EpisodeTarget = {
+      season,
+      episodes: matched.filter((e) => e.seasonNumber === season).map((e) => e.episodeNumber),
+      seasonPackAllowed: false,
+      completeSeriesAllowed: false,
+    };
+    if (usesAbsoluteNumbering(item.kind)) {
+      target.absoluteNumbers = await this.deps.catalog.absoluteMap(item.id);
+      target.seasonOffsets = await this.deps.catalog.seasonOffsets(item.id);
+    }
+    return {
+      episodes: target,
+      episodeIds: matched.map((e) => e.id),
+      season,
+      label: `S${String(season).padStart(2, "0")}E${target.episodes.map((e) => String(e).padStart(2, "0")).join(", E")}`,
+    };
+  }
+
+  /** Profiles, formats and release rules shared by searches and announcements. */
+  private async evaluationSetup(item: LibraryItem): Promise<{
+    profile: QualityProfile | undefined;
+    formats: CustomFormat[];
+    releaseProfile: ReleaseProfileRules;
+  }> {
+    const profiles = await this.deps.config.qualityProfiles();
+    const profile = profiles.find((p) => p.id === item.qualityProfileId) ?? profiles.find((p) => p.items.length === 0);
+    const formats = await this.deps.config.customFormats();
+    let releaseProfile = await this.releaseProfileFor(item);
+    if (usesAnimeAudioPolicy(item.kind) && this.deps.settings && (!releaseProfile?.audioPolicy || releaseProfile.audioPolicy === "any")) {
+      const settings = await this.deps.settings.load();
+      releaseProfile = {
+        ...(releaseProfile ?? {}),
+        audioPolicy: settings.anime.audioPolicy,
+        allowUnverifiedAudio: settings.anime.allowUnverifiedAudio,
+      };
+    }
+    return { profile, formats, releaseProfile };
+  }
+
+  /**
    * Library title plus provider aliases (romanizations, original titles).
    * Fetched through the metadata service, so it is cached and deduplicated;
    * this is what lets "Sousou no Frieren" releases match a library entry
@@ -244,16 +406,7 @@ export class SearchService {
     return [...titles];
   }
 
-  private async releaseProfileFor(item: LibraryItem): Promise<{
-    requiredTerms?: string[];
-    ignoredTerms?: string[];
-    preferredGroups?: string[];
-    blockedGroups?: string[];
-    audioPolicy?: import("../evaluation/audioPolicy.js").AudioPolicy;
-    allowUnverifiedAudio?: boolean;
-    preferredSources?: string[];
-    preferredCodecs?: string[];
-  } | null> {
+  private async releaseProfileFor(item: LibraryItem): Promise<ReleaseProfileRules> {
     if (!item.releaseProfileId) return null;
     const row = await this.deps.db.raw.get<Record<string, unknown>>(`SELECT * FROM release_profiles WHERE id = ?`, [item.releaseProfileId]);
     if (!row) return null;

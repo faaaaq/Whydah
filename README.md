@@ -49,8 +49,11 @@ Movies · Series · Anime · Discover · Activity · Announcements · Indexers �
   search, session-aware `.torrent` downloads, title resolution for IRC), Torznab/Newznab support,
   and a Torznab endpoint other apps can consume — no Jackett or Prowlarr needed.
 - **Built-in announce client (Autobrr replacement)**: tracker IRC sources configured by picking a
-  tracker preset (server, TLS, channel and announce format are pre-filled — IPTorrents needs no
-  account), plus RSS polling, nested filters, cooldowns, standalone grabs and a live feed.
+  tracker preset (server, TLS, channel and announce format are pre-filled - IPTorrents needs no
+  account), plus RSS polling, nested filters, cooldowns, standalone grabs and a live feed. The
+  **acquire** action matches an announce to a monitored missing movie/episode, evaluates it with that
+  item's quality and release profiles, and grabs immediately (or queues a scoped search as fallback)
+  instead of waiting for the next scheduled library search.
 - **Integrated clients**: qBittorrent, Transmission, SABnzbd and NZBGet behind adapters. Torrents has a qBittorrent-style
   workspace (status/category filters, sortable swarm/speed/ratio table, queue controls, bulk actions,
   file/tracker/peer details) and an editable seeding-rule engine for ratio/time/uploaded limits,

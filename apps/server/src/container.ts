@@ -272,7 +272,10 @@ export async function createContainer(config: ServerConfig): Promise<Container> 
     defaultCategory: async () => (await settings.load()).downloads.category,
   });
   const announcements = new AnnouncementService({
-    db, logger, secrets, events, indexers, acquisition,
+    db, logger, secrets, events, indexers, acquisition, search,
+    requestSearch: async (itemId, opts) => {
+      await jobs.enqueue("search.item", { payload: { itemId, ...opts }, category: "user" });
+    },
     notify: (title, message) => notifications.notifyTrigger("announcement", { title, message }),
   });
   const automation = new AutomationEngine({

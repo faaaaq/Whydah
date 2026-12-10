@@ -6,6 +6,8 @@ import type { IndexerService } from "../indexers/service.js";
 import type { IndexerResult } from "../indexers/types.js";
 import { toParsedRelease } from "../indexers/release.js";
 import type { AcquisitionService } from "../orchestration/acquisition.js";
+import type { AnnouncedReleaseEvaluation, SearchService } from "../search/service.js";
+import { matchTitle } from "../evaluation/matcher.js";
 import { parseReleaseName } from "../release/parser.js";
 import type { ParsedRelease } from "../release/types.js";
 import { ulid } from "../lib/ids.js";
@@ -59,7 +61,7 @@ export interface AnnounceSourceRecord {
 }
 
 export interface AnnouncementAction {
-  type: "grab" | "notify" | "assign";
+  type: "grab" | "notify" | "assign" | "acquire";
   clientId?: string;
   itemId?: string;
 }
@@ -82,6 +84,7 @@ export class AnnouncementService {
   private readonly reconnectAttempts = new Map<string, number>();
   private readonly lastAction = new Map<string, number>();
   private readonly seen = new Map<string, number>();
+  private readonly searchFallback = new Map<string, number>();
   private stopping = false;
   private started = false;
 
@@ -93,6 +96,13 @@ export class AnnouncementService {
       events?: EventBus;
       indexers: IndexerService;
       acquisition: AcquisitionService;
+      /** The normal search evaluator, reused so announcements honor profiles. */
+      search?: SearchService;
+      /** Enqueues a scoped search when an announcement cannot be grabbed directly. */
+      requestSearch?: (
+        itemId: string,
+        opts: { season?: number; episode?: number; scope?: "auto" | "series" | "season" | "episode" },
+      ) => Promise<void>;
       notify?: (title: string, message: string) => Promise<void>;
     },
   ) {}
@@ -568,13 +578,19 @@ export class AnnouncementService {
         entries.push({ filter: filter.name, release: release.title, evaluation, dryRun: true });
         continue;
       }
-      if (this.inCooldown(filter)) {
+      if (filter.action.type !== "acquire" && this.inCooldown(filter)) {
         await this.record(source, release, guid, filter, evaluation, false, `Cooldown active (${filter.cooldownSec}s)`, "cooldown");
         continue;
       }
       if (filter.action.type === "notify") {
         await this.deps.notify?.(`Announcement matched: ${filter.name}`, release.title);
         await this.record(source, release, guid, filter, evaluation, false, "Notification sent", "notified");
+        continue;
+      }
+      if (filter.action.type === "acquire") {
+        const outcome = await this.acquireForLibrary(source, release, guid, filter, evaluation);
+        if (outcome.grabbed) grabbed++;
+        entries.push({ filter: filter.name, release: release.title, evaluation, ...outcome });
         continue;
       }
       try {
@@ -605,6 +621,150 @@ export class AnnouncementService {
     }
     void parsed;
     return { matched, grabbed, entries };
+  }
+
+  /**
+   * Library-aware announcement action. Matches the announced release to a
+   * monitored missing item, evaluates it with that item's quality and release
+   * profiles, then either grabs the exact release or queues a scoped search as
+   * a fallback. This is what turns an IRC announce into an immediate grab
+   * instead of waiting for the next scheduled library search.
+   */
+  private async acquireForLibrary(
+    source: AnnounceSourceRecord,
+    release: ParsedRelease,
+    guid: string,
+    filter: FilterRow,
+    evaluation: FilterResult,
+  ): Promise<{ grabbed: boolean; status: string; reason: string }> {
+    const record = async (grabbed: boolean, reason: string, status: string) => {
+      await this.record(source, release, guid, filter, evaluation, grabbed, reason, status);
+      return { grabbed, status, reason };
+    };
+    if (!this.deps.search) {
+      return record(false, "Library-aware acquisition is not configured", "failed");
+    }
+
+    const items = await this.deps.db.raw.all<{ id: string; title: string; year: number | null }>(
+      `SELECT id, title, year FROM library_items WHERE monitored = 1`,
+    );
+    // Announcement titles are matched conservatively: exact/normalized titles
+    // and romanization variants qualify, loose word overlap does not.
+    const matched = items
+      .map((item) => ({
+        item,
+        match: matchTitle(release.cleanTitle, { titles: [item.title], year: item.year }, release.year),
+      }))
+      .filter((entry) => entry.match.matched && entry.match.score >= 85)
+      .sort((a, b) => b.match.score - a.match.score);
+    if (matched.length === 0) {
+      return record(false, "No monitored library item matches this release", "unmatched");
+    }
+
+    const evaluations: AnnouncedReleaseEvaluation[] = [];
+    for (const { item } of matched) {
+      try {
+        const result = await this.deps.search.evaluateAnnouncedRelease(item.id, release);
+        if (result) evaluations.push(result);
+      } catch (err) {
+        this.deps.logger.warn({ err, itemId: item.id, release: release.title }, "announcement evaluation failed");
+      }
+    }
+    if (evaluations.length === 0) {
+      return record(
+        false,
+        `Matched "${matched[0]!.item.title}" but it has no monitored missing episode for this release`,
+        "unmatched",
+      );
+    }
+
+    const accepted = evaluations
+      .filter((entry) => entry.evaluation.accepted)
+      .sort((a, b) => b.evaluation.score - a.evaluation.score)[0];
+    if (accepted) {
+      const label = `${accepted.item.title} ${accepted.label}`.trim();
+      try {
+        if (
+          accepted.episodeIds.length > 0 &&
+          (await this.deps.acquisition.hasActiveEpisode(accepted.item.id, accepted.episodeIds))
+        ) {
+          return record(false, `${label} is already downloading`, "skipped");
+        }
+        if (accepted.episodeIds.length === 0) {
+          const active = await this.deps.acquisition.activeReleaseTitles(accepted.item.id);
+          if (active.size > 0) return record(false, `${label} is already downloading`, "skipped");
+        }
+        const resolved = await this.resolveRelease(release, filter);
+        if (!resolved) {
+          const queued = await this.requestFallbackSearch(accepted);
+          return record(
+            false,
+            queued
+              ? `Accepted for "${accepted.item.title}" but no download link could be resolved; queued a targeted search`
+              : `Accepted for "${accepted.item.title}" but no download link could be resolved`,
+            queued ? "searched" : "failed",
+          );
+        }
+        await this.deps.acquisition.grabParsed(accepted.item.id, resolved, "announcement", {
+          episodeIds: accepted.episodeIds,
+          season: accepted.season,
+          score: accepted.evaluation.score,
+          evaluationReasons: accepted.evaluation.reasons,
+        });
+        this.lastAction.set(filter.id, Date.now());
+        return record(true, `Grabbed for "${accepted.item.title}" (${accepted.label})`, "grabbed");
+      } catch (err) {
+        const queued = await this.requestFallbackSearch(accepted);
+        return record(
+          false,
+          `Grab failed for "${accepted.item.title}": ${(err as Error).message}${queued ? "; queued a targeted search" : ""}`,
+          queued ? "searched" : "failed",
+        );
+      }
+    }
+
+    const best = evaluations.sort((a, b) => b.evaluation.score - a.evaluation.score)[0]!;
+    const queued = await this.requestFallbackSearch(best);
+    const summary = best.evaluation.summary || best.evaluation.reasons.find((r) => r.status === "fail")?.detail || "rejected";
+    return record(
+      false,
+      `Rejected for "${best.item.title}" (${best.label}): ${summary}${queued ? "; queued a targeted search" : ""}`,
+      queued ? "searched" : "rejected",
+    );
+  }
+
+  /**
+   * Queues a normal scoped search when an announcement matched a missing item
+   * but could not be grabbed (wrong quality, unresolved link, etc.). Deduped
+   * per item/episode so a burst of announces does not spam the queue.
+   */
+  private async requestFallbackSearch(entry: {
+    item: { id: string };
+    season?: number;
+    target: { episodes: number[]; seasonPackAllowed?: boolean; completeSeriesAllowed?: boolean } | null;
+  }): Promise<boolean> {
+    if (!this.deps.requestSearch) return false;
+    const complete = !!entry.target?.completeSeriesAllowed;
+    const pack = !!entry.target && (entry.target.seasonPackAllowed || complete);
+    const episode = pack ? undefined : entry.target?.episodes[0];
+    const scope: "auto" | "series" | "season" | "episode" =
+      complete ? "series" : episode !== undefined ? "episode" : entry.season !== undefined ? "season" : "auto";
+    const key = `${entry.item.id}:${scope}:${entry.season ?? "all"}:${episode ?? "all"}`;
+    const now = Date.now();
+    const last = this.searchFallback.get(key);
+    if (last && now - last < 10 * 60_000) return false;
+    try {
+      await this.deps.requestSearch(entry.item.id, { season: entry.season, episode, scope });
+      this.searchFallback.set(key, now);
+      if (this.searchFallback.size > 1000) {
+        const cutoff = now - 6 * 3600_000;
+        for (const [fallbackKey, at] of this.searchFallback) if (at < cutoff) this.searchFallback.delete(fallbackKey);
+      }
+      return true;
+    } catch (err) {
+      this.deps.logger.warn({ err, itemId: entry.item.id }, "could not queue announcement fallback search");
+      return false;
+    }
   }
 
   /**

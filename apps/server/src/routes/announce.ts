@@ -92,7 +92,7 @@ export async function announceRoutes(app: FastifyInstance): Promise<void> {
         enabled: z.boolean().optional(),
         sourceIds: z.array(z.string()).default([]),
         filter: filterNode,
-        action: z.object({ type: z.enum(["grab", "notify", "assign"]), clientId: z.string().optional(), itemId: z.string().optional() }),
+        action: z.object({ type: z.enum(["grab", "notify", "assign", "acquire"]), clientId: z.string().optional(), itemId: z.string().optional() }),
         clientId: z.string().nullable().optional(),
         cooldownSec: z.number().default(600),
         priority: z.number().default(10),

@@ -9,6 +9,7 @@ data/
 *.db-shm
 coverage/
 .vite/
+*.tsbuildinfo
 
 # Local investigation dumps
 /act.json

@@ -133,7 +133,7 @@ export function AnnouncementsPage() {
                         <Badge>{f.action?.type ?? "notify"}</Badge>
                         <Badge>{f.sourceIds.length === 0 ? "all sources" : `${f.sourceIds.length} source${f.sourceIds.length === 1 ? "" : "s"}`}</Badge>
                       </div>
-                      <span className="small dim">cooldown {Math.round(f.cooldownSec / 60)} min{f.action?.itemId ? " · grabs into an item" : f.action?.type === "grab" ? " · grabs standalone" : ""}</span>
+                      <span className="small dim">cooldown {Math.round(f.cooldownSec / 60)} min{f.action?.itemId ? " · grabs into an item" : f.action?.type === "grab" ? " · grabs standalone" : f.action?.type === "acquire" ? " · matches monitored library items through quality profiles" : ""}</span>
                     </div>
                     <button className="btn sm" onClick={() => toggleFilter.mutate(f)}>{f.enabled ? "Disable" : "Enable"}</button>
                     <button className="btn sm ghost" onClick={() => { setEditFilter(f); setFilterModal(true); }}>Edit</button>
@@ -362,7 +362,15 @@ function FilterModal({ filter, onClose }: { filter: FilterRow | null; onClose: (
   const [name, setName] = useState(filter?.name ?? "");
   const [presetKey, setPresetKey] = useState("anime-dual-1080");
   const [sourceIds, setSourceIds] = useState<string[]>(filter?.sourceIds ?? []);
-  const [action, setAction] = useState<"notify" | "grab" | "item">(filter?.action?.type === "grab" && filter.action.itemId ? "item" : filter?.action?.type === "grab" ? "grab" : "notify");
+  const [action, setAction] = useState<"notify" | "acquire" | "grab" | "item">(
+    filter?.action?.type === "acquire"
+      ? "acquire"
+      : filter?.action?.type === "grab" && filter.action.itemId
+        ? "item"
+        : filter?.action?.type === "grab"
+          ? "grab"
+          : "notify",
+  );
   const [itemId, setItemId] = useState(filter?.action?.itemId ?? "");
   const [clientId, setClientId] = useState(filter?.clientId ?? filter?.action?.clientId ?? "");
   const [dryRun, setDryRun] = useState(filter?.dryRun ?? true);
@@ -387,7 +395,7 @@ function FilterModal({ filter, onClose }: { filter: FilterRow | null; onClose: (
           enabled: filter ? filter.enabled : true,
           sourceIds,
           filter: filterTree,
-          action: { type: action === "notify" ? "notify" : "grab", itemId: action === "item" ? itemId : undefined, clientId: clientId || undefined },
+          action: { type: action === "notify" ? "notify" : action === "acquire" ? "acquire" : "grab", itemId: action === "item" ? itemId : undefined, clientId: clientId || undefined },
           clientId: clientId || null,
           cooldownSec: filter?.cooldownSec ?? 600,
           dryRun,
@@ -435,6 +443,7 @@ function FilterModal({ filter, onClose }: { filter: FilterRow | null; onClose: (
           <label>Action</label>
           <select className="select" value={action} onChange={(e) => setAction(e.target.value as typeof action)}>
             <option value="notify">Notify only</option>
+            <option value="acquire">Match monitored library (honors quality profiles)</option>
             <option value="grab">Grab standalone (Autobrr-style)</option>
             <option value="item">Grab into a library item</option>
           </select>

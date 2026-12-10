@@ -68,7 +68,7 @@ engine-backed rows are verified at the adapter/API level and require a live clie
 | IRC sources | IV | IV | IV | IRC | IV | IV | Tracker presets auto-fill server/TLS/channel; IPT verified live |
 | RSS / Torznab / Newznab feed pollers | IV | IV | IV | Indexers | IV | IV | Sources configured independently of filters |
 | Nested AND/OR filter engine + presets | IV | IV | IV | — | IV | IV |  |
-| Actions: grab/notify/assign, cooldown, dedupe | IV | IV | IV | — | IV | IV | Standalone grabs resolve via tracker session |
+| Actions: grab/notify/assign/acquire, cooldown, dedupe | IV | IV | IV | — | IV | IV | Acquire matches monitored missing items and evaluates quality/release profiles before grabbing; standalone grabs resolve via tracker session |
 | Live feed + simulation mode | IV | IV | IV | — | IV | IV | Line tester parses sample announces |
 
 ## F. Torrent client (qBittorrent parity)
