@@ -742,11 +742,12 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
         [id],
       ),
     ]);
-    const byEpisode = new Map<string, { media: MediaSummary | null; pending: { id: string; path: string } | null }>();
+    const byEpisode = new Map<string, { media: MediaSummary | null; sizeBytes: number | null; pending: { id: string; path: string } | null }>();
     for (const file of files) {
       if (byEpisode.has(file.episode_id)) continue;
       byEpisode.set(file.episode_id, {
         media: file.analysis_id ? summarizeMedia(file) : null,
+        sizeBytes: file.size,
         pending: file.analysis_id ? null : { id: file.media_file_id, path: file.path },
       });
     }
@@ -760,6 +761,7 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
       return {
         ...episode,
         mediaInfo: entry?.media ?? null,
+        fileSizeBytes: entry?.sizeBytes ?? null,
         mediaPending: !!pendingPath && !failedAnalysis.has(`analyze:${pendingPath}`),
       };
     });

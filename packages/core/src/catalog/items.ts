@@ -603,13 +603,20 @@ export class CatalogService {
 
   // ── Versions (movies) ───────────────────────────────────────────────────
 
-  async versions(itemId: string): Promise<(ItemVersion & { hasFile: boolean; filePath: string | null })[]> {
+  async versions(itemId: string): Promise<(ItemVersion & { hasFile: boolean; filePath: string | null; size: number | null })[]> {
     const rows = await this.db.raw.all<Record<string, unknown>>(
-      `SELECT v.*, (SELECT f.path FROM media_files f WHERE f.version_id = v.id AND f.status != 'missing' LIMIT 1) AS file_path
+      `SELECT v.*,
+         (SELECT f.path FROM media_files f WHERE f.version_id = v.id AND f.status != 'missing' ORDER BY f.size DESC LIMIT 1) AS file_path,
+         (SELECT f.size FROM media_files f WHERE f.version_id = v.id AND f.status != 'missing' ORDER BY f.size DESC LIMIT 1) AS file_size
        FROM item_versions v WHERE v.item_id = ? ORDER BY v.created_at`,
       [itemId],
     );
-    return rows.map((r) => ({ ...this.mapVersion(r), hasFile: !!r.file_path, filePath: (r.file_path as string) ?? null }));
+    return rows.map((r) => ({
+      ...this.mapVersion(r),
+      hasFile: !!r.file_path,
+      filePath: (r.file_path as string) ?? null,
+      size: r.file_size !== null && r.file_size !== undefined ? Number(r.file_size) : null,
+    }));
   }
 
   async addVersion(itemId: string, input: { name: string; qualityProfileId?: string | null; monitored?: boolean }): Promise<ItemVersion> {

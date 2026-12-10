@@ -45,7 +45,7 @@ interface FranchiseResponse {
 
 interface ItemDetail {
   item: LibraryItem;
-  versions: { id: string; name: string; hasFile: boolean; filePath: string | null; quality: string | null; isPreferred: boolean; monitored: boolean }[];
+  versions: { id: string; name: string; hasFile: boolean; filePath: string | null; size: number | null; quality: string | null; isPreferred: boolean; monitored: boolean }[];
   seasons: { seasonNumber: number; monitored: boolean; episodeCount: number; fileCount: number }[];
   files: { id: string; path: string | null; size: number; status: string; parsed_season: number | null; parsed_episode: number | null; parsed_absolute: number | null }[];
   mediaInfo: MediaSummary | null;
@@ -63,6 +63,7 @@ interface Episode {
   airDate: number | null;
   mappingSource: string;
   mediaInfo: MediaSummary | null;
+  fileSizeBytes: number | null;
   mediaPending?: boolean;
 }
 
@@ -168,6 +169,8 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
   const fanart = item.images.find((i) => i.type === "fanart")?.url;
   const transcodeProfileName = transcodeProfiles.data?.find((profile) => profile.id === item.transcodeProfileId)?.name;
   const transcodeFileCount = files.length;
+  const activeFiles = files.filter((file) => file.status !== "missing");
+  const totalSizeBytes = activeFiles.reduce((sum, file) => sum + (file.size ?? 0), 0);
 
   return (
     <>
@@ -304,6 +307,12 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
           {canManage ? (
             <dl className="kv" style={{ width: 240, flex: "none" }}>
               <dt>Added</dt><dd>{formatDate(item.addedAt)}</dd>
+              <dt>On disk</dt>
+              <dd className="num">
+                {activeFiles.length === 0
+                  ? "—"
+                  : <>{formatBytes(totalSizeBytes)} <span className="dim small">· {activeFiles.length} file{activeFiles.length === 1 ? "" : "s"}</span></>}
+              </dd>
               {(item.expiresAt || item.cleanupDays) && (
                 <>
                   <dt>Cleanup</dt>
@@ -330,7 +339,9 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
               )}
           </dl>
           ) : (
-            kind === "movie" ? <MediaFacts media={detail.data.mediaInfo} pending={detail.data.analysisPending} /> : <SeriesFacts seasons={seasons} />
+            kind === "movie"
+              ? <MediaFacts media={detail.data.mediaInfo} pending={detail.data.analysisPending} />
+              : <SeriesFacts seasons={seasons} sizeBytes={totalSizeBytes} fileCount={activeFiles.length} />
           )}
         </div>
       </div>
@@ -590,7 +601,7 @@ function FranchiseSection({ data, canManage, canRequest }: { data?: FranchiseRes
   );
 }
 
-function SeriesFacts({ seasons }: { seasons: ItemDetail["seasons"] }) {
+function SeriesFacts({ seasons, sizeBytes, fileCount }: { seasons: ItemDetail["seasons"]; sizeBytes: number; fileCount: number }) {
   const regular = seasons.filter((season) => season.seasonNumber > 0);
   const total = regular.reduce((sum, season) => sum + season.episodeCount, 0);
   const onDisk = regular.reduce((sum, season) => sum + season.fileCount, 0);
@@ -598,6 +609,7 @@ function SeriesFacts({ seasons }: { seasons: ItemDetail["seasons"] }) {
     <dl className="kv" style={{ width: 240, flex: "none" }}>
       <dt>Seasons</dt><dd>{regular.length}</dd>
       <dt>Episodes</dt><dd>{onDisk} of {total} on disk</dd>
+      <dt>On disk</dt><dd className="num">{fileCount === 0 ? "—" : <>{formatBytes(sizeBytes)} <span className="dim small">· {fileCount} file{fileCount === 1 ? "" : "s"}</span></>}</dd>
       {seasons.some((season) => season.seasonNumber === 0) && <><dt>Specials</dt><dd>{seasons.find((season) => season.seasonNumber === 0)?.fileCount ?? 0} on disk</dd></>}
     </dl>
   );
@@ -752,12 +764,13 @@ function VersionsPanel({ itemId, versions }: { itemId: string; versions: ItemDet
         <Empty title="Single-version movie">Add editions (theatrical, director's cut, 4K HDR…) to track them independently.</Empty>
       ) : (
         <table className="table">
-          <thead><tr><th>Version</th><th>Quality</th><th>Status</th><th>Preferred</th><th>Monitored</th><th></th></tr></thead>
+          <thead><tr><th>Version</th><th>Quality</th><th className="right">Size</th><th>Status</th><th>Preferred</th><th>Monitored</th><th></th></tr></thead>
           <tbody>
             {versions.map((v) => (
               <tr key={v.id}>
                 <td style={{ fontWeight: 500 }}>{v.name}</td>
                 <td>{v.quality ? <Badge>{v.quality}</Badge> : "—"}</td>
+                <td className="right num">{v.size != null ? formatBytes(v.size) : "—"}</td>
                 <td>{v.hasFile ? <Badge tone="ok"><IconCheck size={11} /> present</Badge> : <Badge tone="warn">missing</Badge>}</td>
                 <td>{v.isPreferred ? <Badge tone="accent">preferred</Badge> : <button className="btn sm ghost" onClick={() => patch.mutate({ id: v.id, body: { isPreferred: true } })}>Make preferred</button>}</td>
                 <td><input type="checkbox" checked={v.monitored} onChange={(e) => patch.mutate({ id: v.id, body: { monitored: e.target.checked } })} /></td>
@@ -902,6 +915,7 @@ function SeasonsPanel({
                 {kind === "anime" && <th>Absolute</th>}
                 {!readOnly && <th>Mapping</th>}
                 <th>Media</th>
+                <th className="right">Size</th>
                 <th>File</th>
                 {!readOnly && <th>Monitored</th>}
                 {!readOnly && <th></th>}
@@ -932,6 +946,9 @@ function SeasonsPanel({
                   )}
                   {!readOnly && <td><Badge tone={e.mappingSource === "user" ? "accent" : undefined}>{e.mappingSource}</Badge></td>}
                   <td className="small">{e.mediaPending ? <span className="dim">Analyzing…</span> : mediaLabel(e.mediaInfo)}</td>
+                  <td className="right num">
+                    {(e.mediaInfo?.sizeBytes ?? e.fileSizeBytes) != null ? formatBytes(e.mediaInfo?.sizeBytes ?? e.fileSizeBytes) : "—"}
+                  </td>
                   <td>{e.hasFile ? <Badge tone="ok">present</Badge> : <span className="dim small">missing</span>}</td>
                   {!readOnly && <td><input type="checkbox" checked={e.monitored} onChange={(ev) => setEpisode.mutate({ season: e.seasonNumber, episode: e.episodeNumber, monitored: ev.target.checked })} /></td>}
                   {!readOnly && (
