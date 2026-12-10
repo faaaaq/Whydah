@@ -981,6 +981,89 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
     return { jobId, path: source };
   });
 
+  // Bulk whole-item transcode for the library selection bar. Every selected
+  // item uses its own profile; items without one (or without files) are skipped.
+  app.post("/library/transcode", async (req) => {
+    guard(req, "user");
+    const body = parse(z.object({ ids: z.array(z.string().min(1)).max(10_000) }), req.body);
+    const ids = [...new Set(body.ids)];
+    const empty = { items: ids.length, queued: 0, alreadyQueued: 0, skippedNoProfile: 0, skippedNoFiles: 0, files: 0 };
+    if (ids.length === 0) return empty;
+    const settings = await c.settings.load();
+    const videoExtensions = settings.scanning.videoExtensions;
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += 400) chunks.push(ids.slice(i, i + 400));
+    const items: { id: string; title: string; transcode_profile_id: string | null }[] = [];
+    const filesByItem = new Map<string, { id: string; path: string }[]>();
+    for (const chunk of chunks) {
+      const placeholders = chunk.map(() => "?").join(",");
+      items.push(
+        ...(await c.db.raw.all<{ id: string; title: string; transcode_profile_id: string | null }>(
+          `SELECT id, title, transcode_profile_id FROM library_items WHERE id IN (${placeholders})`,
+          chunk,
+        )),
+      );
+      const fileRows = await c.db.raw.all<{ id: string; item_id: string; path: string }>(
+        `SELECT id, item_id, path FROM media_files WHERE item_id IN (${placeholders}) AND status != 'missing'`,
+        chunk,
+      );
+      for (const row of fileRows) {
+        const list = filesByItem.get(row.item_id) ?? [];
+        list.push({ id: row.id, path: row.path });
+        filesByItem.set(row.item_id, list);
+      }
+    }
+    let queued = 0;
+    let alreadyQueued = 0;
+    let skippedNoProfile = 0;
+    let skippedNoFiles = 0;
+    let files = 0;
+    for (const item of items) {
+      if (!item.transcode_profile_id) {
+        skippedNoProfile += 1;
+        continue;
+      }
+      const selected = (filesByItem.get(item.id) ?? []).filter((file) =>
+        videoExtensions.some((ext) => file.path.toLowerCase().endsWith(ext.toLowerCase())),
+      );
+      if (selected.length === 0) {
+        skippedNoFiles += 1;
+        continue;
+      }
+      const jobId = await c.jobs.enqueue("transcode.item", {
+        payload: { itemId: item.id, fileIds: selected.map((file) => file.id), scopeLabel: "all files" },
+        category: "user",
+      });
+      if (jobId) {
+        queued += 1;
+        files += selected.length;
+      } else {
+        alreadyQueued += 1;
+      }
+    }
+    if (queued > 0) {
+      await c.db.raw.run(
+        `INSERT INTO activity (id, at, level, category, title, message) VALUES (?, ?, 'info', 'library', ?, ?)`,
+        [
+          ulid(),
+          Date.now(),
+          "Transcode queued for selected items",
+          `${queued} item${queued === 1 ? "" : "s"} · ${files} file${files === 1 ? "" : "s"} queued${
+            skippedNoProfile ? ` · ${skippedNoProfile} without a profile skipped` : ""
+          }${skippedNoFiles ? ` · ${skippedNoFiles} without files skipped` : ""}`,
+        ],
+      );
+    }
+    await c.auth.audit(req.auth!.userId, "library.bulk_transcode", `${ids.length} items`, {
+      queued,
+      alreadyQueued,
+      skippedNoProfile,
+      skippedNoFiles,
+      files,
+    });
+    return { items: items.length, queued, alreadyQueued, skippedNoProfile, skippedNoFiles, files };
+  });
+
   // Re-encode existing files for one item. `scope` selects the whole item
   // (movie/show), one season, or one episode. Each file is replaced only after
   // its transcode succeeds.

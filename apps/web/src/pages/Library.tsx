@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, useApi, useMutate, type LibraryItem } from "../api.js";
 import { navigate } from "../App.js";
-import { IconGrid, IconList, IconPlus, IconRefresh, IconSearch } from "../components/icons.js";
+import { IconGrid, IconList, IconPlus, IconRefresh, IconSearch, IconZap } from "../components/icons.js";
 import { Badge, ConfirmDialog, Empty, Loading, PageHead, StatusDot, useDebounced, useToast } from "../components/ui.js";
 import { isOneOf, usePersistedState } from "../usePersistedState.js";
 import { AddItemModal } from "./AddItem.js";
@@ -60,6 +60,7 @@ export function LibraryPage({ kind, canManage = true }: { kind: Kind; canManage?
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [pendingAll, setPendingAll] = useState<"monitor" | "unmonitor" | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [confirmBulkTranscode, setConfirmBulkTranscode] = useState(false);
   const lastIndex = useRef<number | null>(null);
   const debounced = useDebounced(search);
   const toast = useToast();
@@ -130,11 +131,39 @@ export function LibraryPage({ kind, canManage = true }: { kind: Kind; canManage?
     },
   );
 
+  const bulkTranscode = useMutate(
+    async () =>
+      api<{ items: number; queued: number; alreadyQueued: number; skippedNoProfile: number; skippedNoFiles: number; files: number }>(
+        "/library/transcode",
+        { method: "POST", body: { ids: [...selected] } },
+      ),
+    {
+      invalidate: [["library"], ["activity"]],
+      onSuccess: (r) => {
+        const parts = [
+          r.queued ? `${r.queued} item${r.queued === 1 ? "" : "s"} queued` : "",
+          r.alreadyQueued ? `${r.alreadyQueued} already queued` : "",
+          r.skippedNoProfile ? `${r.skippedNoProfile} without a profile skipped` : "",
+          r.skippedNoFiles ? `${r.skippedNoFiles} without files skipped` : "",
+        ].filter(Boolean);
+        toast(r.queued > 0 ? "ok" : "info", parts.join(" · ") || "Nothing to transcode");
+        setConfirmBulkTranscode(false);
+        if (r.queued > 0) {
+          setSelected(new Set());
+          lastIndex.current = null;
+        }
+      },
+      onError: (e) => toast("error", e.message),
+    },
+  );
+
   const items = useMemo(() => {
     const list = query.data?.items ?? [];
     if (filter === "missing") return list.filter((i) => (i.missingCount ?? 0) > 0 || (kind === "movie" && !i.fileCount));
     return list;
   }, [query.data, filter, kind]);
+  const selectedItems = useMemo(() => items.filter((item) => selected.has(item.id)), [items, selected]);
+  const selectedWithProfile = selectedItems.filter((item) => item.transcodeProfileId).length;
 
   const alphabetical = sort === "title";
   const groups = useMemo(() => {
@@ -271,6 +300,18 @@ export function LibraryPage({ kind, canManage = true }: { kind: Kind; canManage?
               <strong>{selected.size} selected</strong>
               <button className="btn sm" onClick={() => bulkEdit.mutate({ monitored: true })}>Monitor</button>
               <button className="btn sm" onClick={() => bulkEdit.mutate({ monitored: false })}>Unmonitor</button>
+              <button
+                className="btn sm"
+                disabled={selectedWithProfile === 0 || bulkTranscode.isPending}
+                title={
+                  selectedWithProfile === 0
+                    ? "None of the selected items have a transcode profile"
+                    : `Transcode all existing files for ${selectedWithProfile} selected item${selectedWithProfile === 1 ? "" : "s"}`
+                }
+                onClick={() => setConfirmBulkTranscode(true)}
+              >
+                <IconZap size={12} /> Transcode
+              </button>
               {kind !== "movie" && (
                 <select
                   className="select"
@@ -481,6 +522,30 @@ export function LibraryPage({ kind, canManage = true }: { kind: Kind; canManage?
           }
           onConfirm={() => setAllMonitoring.mutate(pendingAll === "monitor")}
           onCancel={() => setPendingAll(null)}
+        />
+      )}
+      {confirmBulkTranscode && (
+        <ConfirmDialog
+          title="Transcode selected items"
+          confirmLabel={`Transcode ${selectedWithProfile} item${selectedWithProfile === 1 ? "" : "s"}`}
+          message={
+            <>
+              <p>
+                Queue existing-file transcoding for <strong>{selectedWithProfile}</strong> selected item
+                {selectedWithProfile === 1 ? "" : "s"} that have a transcode profile. Each item uses its own profile
+                and transcodes all of its existing files (whole movies/shows).
+              </p>
+              <p style={{ marginTop: 8 }}>
+                {selected.size - selectedWithProfile > 0
+                  ? `${selected.size - selectedWithProfile} selected item${selected.size - selectedWithProfile === 1 ? "" : "s"} without a profile will be skipped. `
+                  : ""}
+                Files are replaced only after a successful transcode; failures keep the original. Hardlinked seeding
+                copies are not modified. This can take a long time.
+              </p>
+            </>
+          }
+          onConfirm={() => bulkTranscode.mutate(undefined)}
+          onCancel={() => setConfirmBulkTranscode(false)}
         />
       )}
       {searchOpen && (
