@@ -1440,14 +1440,29 @@ function ManualImportModal({
       }
       if (files.length === 0) throw new Error("Choose files or a folder to upload");
       const token = makeToken();
-      for (let i = 0; i < files.length; i++) {
-        const entry = files[i]!;
-        setUploadState({ index: i + 1, total: files.length, percent: 0 });
-        await apiUpload(
-          `/files/uploads/${token}?path=${encodeURIComponent(entry.rel)}`,
-          entry.file,
-          (loaded, total) => setUploadState({ index: i + 1, total: files.length, percent: total ? loaded / total : 0 }),
-        );
+      const chunkSize = 32 * 1024 * 1024;
+      try {
+        for (let i = 0; i < files.length; i++) {
+          const entry = files[i]!;
+          const chunks = Math.max(1, Math.ceil(entry.file.size / chunkSize));
+          for (let index = 0; index < chunks; index++) {
+            const start = index * chunkSize;
+            const blob = entry.file.slice(start, Math.min(entry.file.size, start + chunkSize));
+            setUploadState({ index: i + 1, total: files.length, percent: entry.file.size ? start / entry.file.size : 0 });
+            await apiUpload(
+              `/files/uploads/${token}/chunk?path=${encodeURIComponent(entry.rel)}&index=${index}&total=${chunks}`,
+              blob,
+              (loaded) => setUploadState({
+                index: i + 1,
+                total: files.length,
+                percent: entry.file.size ? Math.min(1, (start + loaded) / entry.file.size) : 0,
+              }),
+            );
+          }
+        }
+      } catch (err) {
+        await api(`/files/uploads/${token}`, { method: "DELETE" }).catch(() => undefined);
+        throw err;
       }
       setUploadState(null);
       return api<{ jobId: string }>(`/library/${itemId}/manual-import`, {

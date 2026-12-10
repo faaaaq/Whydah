@@ -38,11 +38,11 @@ async function setup() {
   session = { cookie: cookieHeader.split(";")[0]!, csrf: body.csrfToken };
 }
 
-function call(method: "GET" | "POST" | "PATCH" | "DELETE" | "PUT", url: string, payload?: unknown) {
+function call(method: "GET" | "POST" | "PATCH" | "DELETE" | "PUT", url: string, payload?: unknown, extraHeaders: Record<string, string> = {}) {
   return app.inject({
     method,
     url: `/api/v1${url}`,
-    headers: { cookie: session.cookie, "x-whydah-csrf": session.csrf },
+    headers: { cookie: session.cookie, "x-whydah-csrf": session.csrf, ...extraHeaders },
     payload: payload as never,
   });
 }
@@ -88,6 +88,27 @@ describe("API", () => {
     expect(evalPrivate.json().satisfied).toBe(false);
     const evalPrivateTime = await call("POST", "/seeding/evaluate", { infoHash: "b", ratio: 0.5, seedingTimeHours: 50, isPrivate: true });
     expect(evalPrivateTime.json().satisfied).toBe(true);
+  });
+
+  it("accepts chunked manual-import uploads", async () => {
+    const storage = mkdtempSync(join(tmpdir(), "whydah-upload-"));
+    const previous = process.env.WHYDAH_STORAGE_DIR;
+    process.env.WHYDAH_STORAGE_DIR = storage;
+    try {
+      const token = "chunktest123";
+      const path = "Show.S01E01.mkv";
+      const first = await call("PUT", `/files/uploads/${token}/chunk?path=${encodeURIComponent(path)}&index=0&total=2`, Buffer.from("hello "), { "content-type": "application/octet-stream" });
+      expect(first.statusCode, first.body).toBe(200);
+      expect(first.json().complete).toBe(false);
+      const second = await call("PUT", `/files/uploads/${token}/chunk?path=${encodeURIComponent(path)}&index=1&total=2`, Buffer.from("world"), { "content-type": "application/octet-stream" });
+      expect(second.statusCode).toBe(200);
+      expect(second.json().complete).toBe(true);
+      expect(await import("node:fs/promises").then(({ readFile }) => readFile(second.json().path, "utf8"))).toBe("hello world");
+    } finally {
+      if (previous === undefined) delete process.env.WHYDAH_STORAGE_DIR;
+      else process.env.WHYDAH_STORAGE_DIR = previous;
+      await import("node:fs/promises").then(({ rm }) => rm(storage, { recursive: true, force: true }));
+    }
   });
 
   it("probes root folder capabilities when saved", async () => {

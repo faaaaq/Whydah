@@ -6,7 +6,7 @@ import { guard, parse } from "../http.js";
 export async function systemRoutes(app: FastifyInstance): Promise<void> {
   const c = (app as unknown as { container: import("../container.js").Container }).container;
 
-  app.get("/system/version", async () => ({ version: process.env.WHYDAH_VERSION ?? "1.2.1", node: process.version, driver: c.db.driver }));
+  app.get("/system/version", async () => ({ version: process.env.WHYDAH_VERSION ?? "1.2.7", node: process.version, driver: c.db.driver }));
 
   /** Dashboard aggregate: one request for the widgets. */
   app.get("/dashboard", async (req) => {

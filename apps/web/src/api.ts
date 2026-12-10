@@ -52,7 +52,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
 /** Raw streaming upload with progress (browser → staging area). */
 export function apiUpload<T = unknown>(
   path: string,
-  file: File,
+  file: Blob,
   onProgress?: (loaded: number, total: number) => void,
 ): Promise<T> {
   return new Promise((resolve, reject) => {

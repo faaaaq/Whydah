@@ -1,4 +1,4 @@
-import { sep } from "node:path";
+import { join, sep } from "node:path";
 
 /** Directories never exposed to the file browser or manual import. */
 const BLOCKED = ["/config", "/proc", "/sys", "/dev", "/etc", "/root", "/var/lib"];
@@ -16,12 +16,11 @@ export function assertReadablePath(path: string): void {
 
 /** Staging area for browser-uploaded media awaiting a manual import. */
 export function uploadRoot(): string {
-  const storage = process.env.WHYDAH_STORAGE_DIR ?? "/storage";
-  return `${storage.replace(/\/$/, "")}/downloads/.whydah-uploads`;
+  return join(process.env.WHYDAH_STORAGE_DIR ?? "/storage", "downloads", ".whydah-uploads");
 }
 
 export function uploadPath(token: string): string {
-  return `${uploadRoot()}/${token}`;
+  return join(uploadRoot(), token);
 }
 
 export const UPLOAD_TOKEN = /^[A-Za-z0-9_-]{8,64}$/;
