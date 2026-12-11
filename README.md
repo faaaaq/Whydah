@@ -18,7 +18,7 @@ Movies · Series · Anime · Discover · Activity · Announcements · Indexers �
 - **Library UX built for large collections**: Movies/TV Shows/Anime load as one page with an A–Z
   index (articles like "The" are ignored for sorting), release/airing filters, one-click Monitor
   all / Unmonitor all for the whole library, a Select mode where clicking anywhere picks an item,
-  Shift-click range selection, and bulk monitor/quality/root-folder edits. TV Shows and Anime also
+  Shift-click range selection, and bulk monitor/quality/release-preference/root-folder edits. TV Shows and Anime also
   have bulk episode scopes: all episodes, future episodes only, or current season + future. Each
   library page remembers its own view mode, filters and sort order. Removing a title offers
   **keep files** or **remove + delete files**, which recursively removes the item’s folder(s),
