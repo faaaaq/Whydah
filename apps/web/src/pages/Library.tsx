@@ -65,6 +65,7 @@ export function LibraryPage({ kind, canManage = true }: { kind: Kind; canManage?
   const debounced = useDebounced(search);
   const toast = useToast();
   const profiles = useApi<{ id: string; name: string }[]>(["quality-profiles"], canManage ? "/config/quality-profiles" : null);
+  const releaseProfiles = useApi<{ id: string; name: string }[]>(["release-profiles"], canManage ? "/config/release-profiles" : null);
   const roots = useApi<{ id: string; path: string; category: string }[]>(["root-folders"], canManage ? "/config/root-folders" : null);
 
   // The library pages are intentionally single-page: the alphabet rail needs
@@ -86,6 +87,7 @@ export function LibraryPage({ kind, canManage = true }: { kind: Kind; canManage?
       monitored?: boolean;
       episodeMonitoring?: EpisodeMonitoringMode;
       qualityProfileId?: string;
+      releaseProfileId?: string | null;
       rootFolderId?: string;
     }) =>
       api<{ updated: number; episodes?: number }>("/library/bulk", { method: "PATCH", body: { ids: [...selected], ...patch } }),
@@ -336,6 +338,21 @@ export function LibraryPage({ kind, canManage = true }: { kind: Kind; canManage?
               >
                 <option value="">Quality profile…</option>
                 {(profiles.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              <select
+                className="select"
+                style={{ width: 190 }}
+                value=""
+                disabled={releaseProfiles.isLoading}
+                title="Preferred groups, codecs and sources; blocked and required terms still apply."
+                onChange={(e) => {
+                  if (!e.target.value) return;
+                  bulkEdit.mutate({ releaseProfileId: e.target.value === "__none" ? null : e.target.value });
+                }}
+              >
+                <option value="">Release preferences…</option>
+                <option value="__none">None (quality profile only)</option>
+                {(releaseProfiles.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
               <select
                 className="select"

@@ -271,10 +271,17 @@ describe("catalog", () => {
       monitored: true,
     });
 
-    const bulk = await catalog.updateMany([airing.item.id, ended.item.id], { monitored: true, qualityProfileId: "other" });
+    const bulk = await catalog.updateMany([airing.item.id, ended.item.id], {
+      monitored: true,
+      qualityProfileId: "other",
+      releaseProfileId: "no-h265",
+    });
     expect(bulk.updated).toBe(2);
     expect((await catalog.get(airing.item.id)).monitored).toBe(true);
     expect((await catalog.get(ended.item.id)).qualityProfileId).toBe("other");
+    expect((await catalog.get(ended.item.id)).releaseProfileId).toBe("no-h265");
+    await catalog.updateMany([ended.item.id], { releaseProfileId: null });
+    expect((await catalog.get(ended.item.id)).releaseProfileId).toBeNull();
 
     const result = await catalog.applyMonitoringPolicy("airing");
     expect(result).toEqual({ total: 4, monitored: 1, unmonitored: 3 });

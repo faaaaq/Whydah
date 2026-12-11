@@ -601,6 +601,7 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
       monitored: body.monitored,
       episodeMonitoring: body.episodeMonitoring,
       qualityProfileId: body.qualityProfileId,
+      releaseProfileId: body.releaseProfileId,
       rootFolderId: body.rootFolderId,
     });
     return result;
