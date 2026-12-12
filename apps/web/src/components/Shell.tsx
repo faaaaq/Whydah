@@ -72,7 +72,7 @@ function navGroups(kinds: LibraryKindDescriptor[]): { group: string | null; entr
             (r.name === "library" || r.name === "item") && r.kind === kind.id,
         })),
         { label: "Discover", path: "/discover", icon: <IconCompass />, match: (r) => r.name === "discover" },
-        { label: "Requests", path: "/requests", icon: <IconBroadcast />, match: (r) => r.name === "requests" },
+        { label: "Requests", path: "/requests", icon: <IconBroadcast />, match: (r) => r.name === "requests", module: "requests" },
       ],
     },
     {

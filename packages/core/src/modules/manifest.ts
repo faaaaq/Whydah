@@ -12,7 +12,7 @@
  * The manifest is pure data so both the server and tooling can consume it.
  */
 
-export type ModuleId = "core" | "embedded-engines" | "vpn" | "anime" | "playback";
+export type ModuleId = "core" | "embedded-engines" | "vpn" | "anime" | "playback" | "requests";
 
 export type ModuleKind = "core" | "feature" | "deployment";
 
@@ -69,6 +69,15 @@ export const MODULE_MANIFEST: readonly ModuleManifest[] = [
     dependsOn: ["core"],
     defaultEnabled: true,
   },
+  {
+    id: "requests",
+    name: "Requests",
+    description:
+      "Non-admin request intake and approval, request lists, watched-request cleanup and request notifications.",
+    kind: "feature",
+    dependsOn: ["core"],
+    defaultEnabled: true,
+  },
 ] as const;
 
 export const MODULE_IDS = MODULE_MANIFEST.map((module) => module.id);
@@ -92,5 +101,6 @@ export function moduleAvailability(env: Record<string, string | undefined> = {})
       !!env.WHYDAH_VPN_CONTROL_TOKEN,
     anime: true,
     playback: true,
+    requests: true,
   };
 }

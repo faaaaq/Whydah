@@ -2291,6 +2291,7 @@ function MediaServerUserMapModal({ server, onClose }: { server: MediaServerRow; 
 
 function ImportListsSection() {
   const toast = useToast();
+  const requestsEnabled = useModuleEnabled("requests");
   const lists = useApi<{ id: string; name: string; kind: string; enabled: boolean; autoMonitor: boolean; syncIntervalMin: number; lastSyncAt: number | null; settings: { rootFolderId?: string; qualityProfileId?: string } }[]>(["import-lists"], "/config/import-lists");
   const roots = useApi<{ id: string; path: string; category: string }[]>(["root-folders"], "/config/root-folders");
   const profiles = useApi<{ id: string; name: string }[]>(["quality-profiles"], "/config/quality-profiles");
@@ -2371,7 +2372,7 @@ function ImportListsSection() {
           </div>
         </Modal>
       )}
-      <RequestListProvidersPanel />
+      {requestsEnabled && <RequestListProvidersPanel />}
     </>
   );
 }
@@ -2568,6 +2569,7 @@ interface MediaIdentity {
 
 function UsersSection({ user }: { user: { id: string; username: string; role: string } }) {
   const toast = useToast();
+  const requestsEnabled = useModuleEnabled("requests");
   const users = useApi<SettingsUser[]>(["users"], "/users");
   const connections = useApi<{ id: string; name: string; provider: string }[]>(["media-servers"], "/config/media-servers");
   const identities = useApi<{ identities: MediaIdentity[] }>(["media-identities"], "/config/media-identities");
@@ -2612,7 +2614,7 @@ function UsersSection({ user }: { user: { id: string; username: string; role: st
       >
         <div className="table-wrap">
         <table className="table">
-          <thead><tr><th>Username</th><th>Role</th><th>Access</th><th>Requests</th><th>Last login</th><th>API key</th><th></th></tr></thead>
+          <thead><tr><th>Username</th><th>Role</th><th>Access</th>{requestsEnabled && <th>Requests</th>}<th>Last login</th><th>API key</th><th></th></tr></thead>
           <tbody>{(users.data ?? []).map((u) => (
             <tr key={u.id}>
               <td style={{ fontWeight: 500 }}>
@@ -2636,9 +2638,10 @@ function UsersSection({ user }: { user: { id: string; username: string; role: st
                 <select className="select" style={{ height: 24, width: 150 }} value={u.accessScope ?? "limited"} onChange={(e) => patch.mutate({ id: u.id, body: { accessScope: e.target.value } })} disabled={u.role === "admin"}>
                   <option value="full">Full access</option>
                   <option value="limited">View libraries</option>
-                  <option value="requests">Requests + Discover</option>
+                  {requestsEnabled && <option value="requests">Requests + Discover</option>}
                 </select>
               </td>
+              {requestsEnabled && (
               <td>
                 <select
                   className="select"
@@ -2662,6 +2665,7 @@ function UsersSection({ user }: { user: { id: string; username: string; role: st
                   <option value="auto-search">Auto · monitor + search</option>
                 </select>
               </td>
+              )}
               <td className="small dim"><TimeAgo ts={u.lastLoginAt} /></td>
               <td className="small">{u.apiKeyPrefix ? <span className="mono">{u.apiKeyPrefix}…</span> : <span className="dim">none</span>}</td>
               <td className="right">
@@ -2803,6 +2807,7 @@ function MediaUserImportModal({
   onDone: () => Promise<void> | void;
 }) {
   const toast = useToast();
+  const requestsEnabled = useModuleEnabled("requests");
   const [connectionId, setConnectionId] = useState(connections[0]?.id ?? "");
   const accounts = useApi<{ connection: { id: string; name: string; provider: string }; accounts: MediaAccountRow[] }>(
     ["media-accounts", connectionId],
@@ -2912,9 +2917,10 @@ function MediaUserImportModal({
               <select className="select" value={scope} onChange={(event) => setScope(event.target.value)}>
                 <option value="full">Full access</option>
                 <option value="limited">View libraries</option>
-                <option value="requests">Requests + Discover</option>
+                {requestsEnabled && <option value="requests">Requests + Discover</option>}
               </select>
             </div>
+            {requestsEnabled && (
             <div className="field">
               <label>Requests</label>
               <select className="select" value={policy} onChange={(event) => setPolicy(event.target.value)}>
@@ -2924,6 +2930,7 @@ function MediaUserImportModal({
                 <option value="auto-search">Auto · monitor + search</option>
               </select>
             </div>
+            )}
           </div>
           <label className="row small" style={{ gap: 6 }}>
             <input type="checkbox" checked={createInvites} onChange={(event) => setCreateInvites(event.target.checked)} />

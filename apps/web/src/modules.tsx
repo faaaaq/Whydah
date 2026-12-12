@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 
-export type ModuleId = "core" | "embedded-engines" | "vpn" | "anime" | "playback";
+export type ModuleId = "core" | "embedded-engines" | "vpn" | "anime" | "playback" | "requests";
 
 export interface ModuleState {
   id: ModuleId;
@@ -83,6 +83,7 @@ export const FALLBACK_MODULES: ModulesResponse = {
     { id: "vpn", name: "Embedded VPN", description: "", kind: "deployment", dependsOn: ["core", "embedded-engines"], available: false, enabled: false, reason: "Not included in this deployment" },
     { id: "anime", name: "Anime", description: "", kind: "feature", dependsOn: ["core"], available: true, enabled: true, reason: null },
     { id: "playback", name: "Playback tracking", description: "", kind: "feature", dependsOn: ["core"], available: true, enabled: true, reason: null },
+    { id: "requests", name: "Requests", description: "", kind: "feature", dependsOn: ["core"], available: true, enabled: true, reason: null },
   ],
   capabilities: { libraryKinds: FALLBACK_KINDS, embeddedEngines: false, vpn: false, restartRequiredForChanges: true },
 };

@@ -71,7 +71,9 @@ Movies · Series · Anime · Discover · Activity · Announcements · Indexers �
   killswitch that only claims "protected" when isolation is verified.
 - **Optional first-party modules**: the base install is the Sonarr/Radarr/Autobrr role — libraries,
   metadata, indexers, search, announcements, imports, and connections to your existing download
-  clients. Embedded engines, VPN, anime, and playback tracking are opt-in feature/deployment modules.
+  clients. Embedded engines, VPN, anime, playback tracking, and the requests system (user request
+  intake, request lists, request approval/notifications and watched-request cleanup) are opt-in
+  feature/deployment modules.
 
 ## Install
 

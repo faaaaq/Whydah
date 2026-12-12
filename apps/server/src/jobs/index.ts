@@ -1020,7 +1020,7 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
             c.logger.warn({ err, connection: connection.id }, "watch history sync failed");
           }
         }
-        await c.requests.refreshAvailability();
+        if (c.modules.isEnabled("requests")) await c.requests.refreshAvailability();
         const sharing = await c.db.raw.get<{ n: number }>(
           `SELECT COUNT(*) AS n FROM media_server_connections WHERE enabled = 1 AND share_watched = 1`,
         );
@@ -1096,6 +1096,7 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
       category: "normal",
       timeoutMs: 30 * 60_000,
       async run() {
+        if (!c.modules.isEnabled("requests")) return { skipped: "Requests module is disabled" };
         if (!c.modules.isEnabled("playback")) return { skipped: "Playback tracking is disabled" };
         const rows = await c.db.raw.all<{ id: string; item_id: string; cleanup_days: number }>(
           `SELECT r.id, r.item_id, r.cleanup_days FROM media_requests r
@@ -1205,6 +1206,7 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
       timeoutMs: 30 * 60_000,
       dedupeKey: (p: { listId?: string } | null) => p?.listId ?? "request-lists",
       async run(ctx) {
+        if (!c.modules.isEnabled("requests")) return { skipped: "Requests module is disabled" };
         const payload = (ctx.payload ?? {}) as { listId?: string };
         if (payload.listId) return c.requestLists.sync(payload.listId);
         const synced = await c.requestLists.syncDue();
@@ -1248,11 +1250,15 @@ export function registerSchedules(scheduler: Scheduler, modules: Container["modu
   void scheduler.ensure({ jobType: "storage.check", cron: "*/15 * * * *" });
   void scheduler.ensure({ jobType: "announcements.poll", cron: "*/2 * * * *" });
   void scheduler.ensure({ jobType: "import_list.sync", cron: "23 * * * *" });
-  void scheduler.ensure({ jobType: "request_list.sync", cron: "37 */6 * * *" });
   void scheduler.ensure({ jobType: "maintenance.expire_items", cron: "43 4 * * *" });
+  // Request-driven schedules live with the requests module. `requests.cleanup_watched`
+  // also needs playback tracking (it keys off watched history).
+  const requestSchedules: { jobType: string; cron: string; requiresPlayback?: boolean }[] = [
+    { jobType: "request_list.sync", cron: "37 */6 * * *" },
+    { jobType: "requests.cleanup_watched", cron: "53 4 * * *", requiresPlayback: true },
+  ];
   const playbackSchedules = [
     { jobType: "maintenance.cleanup_watched_items", cron: "47 4 * * *" },
-    { jobType: "requests.cleanup_watched", cron: "53 4 * * *" },
     { jobType: "watch.sync", cron: "*/30 * * * *" },
     { jobType: "watch.sessions", cron: "*/2 * * * *" },
     { jobType: "watch.state_sync", cron: "17,47 * * * *" },
@@ -1264,6 +1270,12 @@ export function registerSchedules(scheduler: Scheduler, modules: Container["modu
     }
   } else {
     for (const schedule of playbackSchedules) void scheduler.disable(schedule.jobType);
+  }
+  for (const schedule of requestSchedules) {
+    void scheduler.ensure(schedule);
+    const active = modules.isEnabled("requests") && (!schedule.requiresPlayback || modules.isEnabled("playback"));
+    if (active) void scheduler.enable(schedule.jobType);
+    else void scheduler.disable(schedule.jobType);
   }
   void scheduler.ensure({ jobType: "scan.reconcile", cron: "0 */6 * * *" });
   void scheduler.ensure({ jobType: "metadata.series_air_times", cron: "23 * * * *" });

@@ -142,9 +142,18 @@ export function App() {
   const moduleData = modules.data ?? FALLBACK_MODULES;
   const enabledKinds = new Set(moduleData.capabilities.libraryKinds.map((kind) => kind.id));
   const playbackEnabled = moduleData.modules.some((module) => module.id === "playback" && module.enabled);
+  const requestsEnabled = moduleData.modules.some((module) => module.id === "requests" && module.enabled);
   const parsed = parseRoute(path);
   const user = auth.data.user!;
+  const canRequest = user.role !== "readonly" && requestsEnabled;
   const scope = user.accessScope ?? (user.role === "admin" ? "full" : "limited");
+  // The requests page is the historical default landing spot; when the module is
+  // disabled fall back to the nearest always-available page for the scope.
+  const fallbackRoute: Route = requestsEnabled
+    ? { name: "requests" }
+    : scope === "full"
+      ? { name: "dashboard" }
+      : { name: "discover" };
   const allowedForScope =
     scope === "full"
       ? true
@@ -154,8 +163,9 @@ export function App() {
   const route: Route =
     ((parsed.name === "library" || parsed.name === "item") && !enabledKinds.has(parsed.kind)) ||
     (parsed.name === "playback" && (user.role !== "admin" || !playbackEnabled)) ||
+    (parsed.name === "requests" && !requestsEnabled) ||
     !allowedForScope
-      ? { name: "requests" }
+      ? fallbackRoute
       : parsed;
   const content = (() => {
     switch (route.name) {
@@ -166,13 +176,13 @@ export function App() {
       case "collections":
         return <CollectionsPage canManage={user.role === "admin"} />;
       case "requests":
-        return <RequestsPage isAdmin={user.role === "admin"} canRequest={user.role !== "readonly"} />;
+        return <RequestsPage isAdmin={user.role === "admin"} canRequest={canRequest} />;
       case "library":
         return <LibraryPage key={route.kind} kind={route.kind} canManage={user.role === "admin"} />;
       case "item":
-        return <ItemPage key={route.id} kind={route.kind} id={route.id} canManage={user.role === "admin"} canRequest={user.role !== "readonly"} />;
+        return <ItemPage key={route.id} kind={route.kind} id={route.id} canManage={user.role === "admin"} canRequest={canRequest} />;
       case "discover":
-        return <DiscoverPage canManage={user.role === "admin"} canRequest={user.role !== "readonly"} />;
+        return <DiscoverPage canManage={user.role === "admin"} canRequest={canRequest} />;
       case "activity":
         return <ActivityPage />;
       case "playback":

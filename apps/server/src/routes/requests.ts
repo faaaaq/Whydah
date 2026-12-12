@@ -10,6 +10,14 @@ const listProviderSchema = z.enum(["tmdb", "imdb", "trakt"]);
 export async function requestRoutes(app: FastifyInstance): Promise<void> {
   const c = (app as unknown as { container: import("../container.js").Container }).container;
 
+  // The requests module can be disabled from Settings → Modules (takes effect
+  // on restart). Guard the whole encapsulated route block so the API surface
+  // disappears rather than returning stale request data. Per-route `guard()`
+  // calls below still enforce auth and roles.
+  app.addHook("preHandler", async () => {
+    if (!c.modules.isEnabled("requests")) throw notFound("Requests module is disabled");
+  });
+
   app.get("/requests", async (req) => {
     guard(req, "readonly");
     const all = await c.requests.list(req.auth!.role === "admin" ? undefined : req.auth!.userId);
