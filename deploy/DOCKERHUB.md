@@ -4,15 +4,15 @@ Images are built from `deploy/Dockerfile`. Two public images are published under
 
 | Target | Tag pattern | Contents |
 | --- | --- | --- |
-| `full` (default) | `faaaaq/whydah:1.2.11`, `:1.2`, `:latest` | App + qBittorrent + SABnzbd + WireGuard + ffmpeg/mkvtoolnix |
-| `base` | `faaaaq/whydah-base:1.2.11`, `:1.2`, `:latest` | App + ffmpeg/mkvtoolnix only; bring your own download clients |
+| `full` (default) | `faaaaq/whydah:1.2.11`, `:1.2`, `:1`, `:latest` | App + qBittorrent + SABnzbd + WireGuard + ffmpeg/mkvtoolnix |
+| `base` | `faaaaq/whydah-base:1.2.11`, `:1.2`, `:1`, `:latest` | App + ffmpeg/mkvtoolnix only; bring your own download clients |
 
 `WHYDAH_MODULES=all` is baked into the full image; the base image defaults to `base`, where anime
 and playback tracking are opt-in. Both read the same configuration; see `DEPLOY.md`.
 
 ## Current published state
 
-- Public repos: `faaaaq/whydah` (full) and `faaaaq/whydah-base` (base), tags `1.2.11`, `1.2`, `latest`.
+- Public repos: `faaaaq/whydah` (full) and `faaaaq/whydah-base` (base), tags `1.2.11`, `1.2`, `1`, `latest`.
 - `LICENSE` is MIT; OCI labels include source and licenses.
 - Packed sizes: roughly **265 MB (full)** and **224 MB (base)** compressed.
 - Media tooling uses a pinned static FFmpeg 8.1.4 shared build with VAAPI, QSV, NVENC and CUDA support.
@@ -40,7 +40,8 @@ docker buildx build \
   --build-arg WHYDAH_VERSION=1.2.11 \
   -f deploy/Dockerfile \
   -t faaaaq/whydah:1.2.11 \
-  -t faaaaq/whydah:1.0 \
+  -t faaaaq/whydah:1.2 \
+  -t faaaaq/whydah:1 \
   -t faaaaq/whydah:latest \
   --push .
 
@@ -51,7 +52,8 @@ docker buildx build \
   --build-arg WHYDAH_VERSION=1.2.11 \
   -f deploy/Dockerfile \
   -t faaaaq/whydah-base:1.2.11 \
-  -t faaaaq/whydah-base:1.0 \
+  -t faaaaq/whydah-base:1.2 \
+  -t faaaaq/whydah-base:1 \
   -t faaaaq/whydah-base:latest \
   --push .
 ```
@@ -66,7 +68,28 @@ docker buildx build \
 3. Confirm the base target drops from root to PUID/PGID (default 1000), and that the full target's
    supervisor brings up qBittorrent/SABnzbd/WireGuard with the app as PUID:PGID.
 4. Check `/api/v1/system/version` reports the tag you published.
-5. Push the same digest to the moving tags (`1.0`, `latest`) only after the smoke test passes.
+5. Push the same digest to the moving tags (`1.2`, `latest`) only after the smoke test passes.
+
+## ARM64 enablement (when tested)
+
+Before enabling multi-arch builds (omit arm64 until tested):
+
+1. Run on ARM64 hardware and verify native modules work:
+   - `sharp` image processing (posters, thumbnails)
+   - `argon2` password hashing
+   - qBittorrent and SABnzbd native binaries
+
+2. Test hardware transcoding paths (VAAPI/QSV/NVENC/CUDA - only one can work per build):
+   - ARM64 typically uses VAAPI via Mesa drivers
+
+3. Verify release acquisition works:
+   - Torznab/Nyaa search and download
+   - Import with hardlinks and metadata
+
+4. Update CI workflow to build and push both `linux/amd64` and `linux/arm64`:
+   ```bash
+   docker buildx build --platform linux/amd64,linux/arm64 --target full ...
+   ```
 
 ## Minimal run
 

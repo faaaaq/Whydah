@@ -19,6 +19,7 @@ const JobsPage = lazy(() => import("./pages/Jobs.js").then((m) => ({ default: m.
 const CalendarPage = lazy(() => import("./pages/Calendar.js").then((m) => ({ default: m.CalendarPage })));
 const CollectionsPage = lazy(() => import("./pages/Collections.js").then((m) => ({ default: m.CollectionsPage })));
 const RequestsPage = lazy(() => import("./pages/Requests.js").then((m) => ({ default: m.RequestsPage })));
+const SubtitlesPage = lazy(() => import("./pages/Subtitles.js").then((m) => ({ default: m.SubtitlesPage })));
 const InvitePage = lazy(() => import("./pages/Invite.js").then((m) => ({ default: m.InvitePage })));
 
 export type Route =
@@ -36,6 +37,7 @@ export type Route =
   | { name: "torrents" }
   | { name: "usenet" }
   | { name: "jobs" }
+  | { name: "subtitles" }
   | { name: "settings"; section?: string };
 
 const ROUTES: Record<string, Route> = {
@@ -55,6 +57,7 @@ const ROUTES: Record<string, Route> = {
   "/torrents": { name: "torrents" },
   "/usenet": { name: "usenet" },
   "/jobs": { name: "jobs" },
+  "/subtitles": { name: "subtitles" },
   "/settings": { name: "settings" },
 };
 
@@ -177,6 +180,8 @@ export function App() {
         return <CollectionsPage canManage={user.role === "admin"} />;
       case "requests":
         return <RequestsPage isAdmin={user.role === "admin"} canRequest={canRequest} />;
+      case "subtitles":
+        return <SubtitlesPage />;
       case "library":
         return <LibraryPage key={route.kind} kind={route.kind} canManage={user.role === "admin"} />;
       case "item":

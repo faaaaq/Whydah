@@ -55,6 +55,7 @@ import {
   ModuleRegistry,
   moduleAvailability,
   migrate,
+  SubtitleService,
   type Db,
   type DownloadClientAdapter,
   type Logger,
@@ -109,6 +110,7 @@ export interface Container {
   transcode: TranscodeService;
   mkvCleaner: MkvTitleCleaner;
   scanner: LibraryScanner;
+  subtitles: SubtitleService;
   startedAt: number;
 }
 
@@ -316,6 +318,23 @@ export async function createContainer(config: ServerConfig): Promise<Container> 
     await announcements.ensureTrackerSource("iptorrents").catch((err) => logger.warn({ err }, "could not seed IPTorrents IRC source"));
   }
 
+  // Initialize subtitle service if module is enabled
+  const subtitles = new SubtitleService({
+    apiKey: process.env.WHYDAH_OPENSUBTITLES_KEY,
+    downloadDir: "/config/subtitles",
+  });
+  if (modules.isEnabled("subtitles")) {
+    if (process.env.WHYDAH_OPENSUBTITLES_KEY) {
+      subtitles.registerAdapter(new (await import("./subtitles/opensubtitles.js")).OpenSubtitlesAdapter({
+        apiKey: process.env.WHYDAH_OPENSUBTITLES_KEY,
+        logger,
+      }));
+      logger.info("subtitle provider", { provider: "OpenSubtitles" }, "Subtitle provider enabled");
+    } else {
+      logger.warn("WHYDAH_OPENSUBTITLES_KEY not set but subtitles module is enabled");
+    }
+  }
+
   return {
     config,
     logger,
@@ -357,6 +376,7 @@ export async function createContainer(config: ServerConfig): Promise<Container> 
     transcode,
     mkvCleaner,
     scanner,
+    subtitles,
     startedAt: Date.now(),
   };
 }

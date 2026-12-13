@@ -22,6 +22,7 @@ import { automationRoutes } from "./routes/automation.js";
 import { filesRoutes } from "./routes/files.js";
 import { mediaFileRoutes } from "./routes/media-files.js";
 import { playbackRoutes } from "./routes/playback.js";
+import { subtitleRoutes } from "./routes/subtitles.js";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 /** Endpoints reachable without a session (bootstrap + auth itself). */
@@ -166,6 +167,7 @@ export async function buildApp(container: Container, opts: { logger?: boolean; s
       await api.register(filesRoutes);
       await api.register(mediaFileRoutes);
       await api.register(playbackRoutes);
+      await api.register(subtitleRoutes);
     },
     { prefix: "/api/v1" },
   );

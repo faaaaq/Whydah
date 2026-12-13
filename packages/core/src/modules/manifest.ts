@@ -12,7 +12,7 @@
  * The manifest is pure data so both the server and tooling can consume it.
  */
 
-export type ModuleId = "core" | "embedded-engines" | "vpn" | "anime" | "playback" | "requests";
+export type ModuleId = "core" | "embedded-engines" | "vpn" | "anime" | "playback" | "requests" | "subtitles";
 
 export type ModuleKind = "core" | "feature" | "deployment";
 
@@ -78,6 +78,14 @@ export const MODULE_MANIFEST: readonly ModuleManifest[] = [
     dependsOn: ["core"],
     defaultEnabled: true,
   },
+  {
+    id: "subtitles",
+    name: "Subtitles",
+    description: "Automatic subtitle downloading from providers like OpenSubtitles.",
+    kind: "feature",
+    dependsOn: ["core"],
+    defaultEnabled: false,
+  },
 ] as const;
 
 export const MODULE_IDS = MODULE_MANIFEST.map((module) => module.id);
@@ -102,5 +110,6 @@ export function moduleAvailability(env: Record<string, string | undefined> = {})
     anime: true,
     playback: true,
     requests: true,
+    subtitles: true,
   };
 }

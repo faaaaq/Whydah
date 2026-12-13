@@ -1235,8 +1235,35 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
         return { renewed: !!result, port: result?.port ?? null, expiresAt: result?.expiresAt ?? null };
       },
     },
+    // Subtitle jobs
+    {
+      type: "subtitle.download",
+      category: "user",
+      timeoutMs: 60_000,
+      async run(ctx) {
+        if (!c.modules.isEnabled("subtitles")) return { skipped: "Subtitles module is disabled" };
+        const payload = ctx.payload as { itemId: string; mediaPath: string; language: string; flags?: string[] };
+        const item = await c.catalog.get(payload.itemId);
+        if (!item) throw new Error(`Item not found: ${payload.itemId}`);
+        const result = await c.subtitles.autoDownload(
+          { id: item.id, imdbId: item.imdbId, tmdbId: item.tmdbId },
+          payload.mediaPath,
+          { language: payload.language },
+        );
+        if (result) {
+          await c.db.raw.run(
+            `INSERT INTO activity (id, at, level, category, title, message, item_id) VALUES (?, ?, 'info', 'import', ?, ?, ?)`,
+            [ulid(), Date.now(), `Subtitle downloaded for "${item.title}"`, `${result.path}`, payload.itemId],
+          );
+          return { downloaded: true, path: result.path };
+        }
+        return { downloaded: false, reason: "No subtitles found or already exists" };
+      },
+    },
   ];
-  return jobs.filter((job) => !job.type.startsWith("vpn.") || c.modules.isEnabled("vpn"));
+  return jobs
+    .filter((job) => !job.type.startsWith("vpn.") || c.modules.isEnabled("vpn"))
+    .filter((job) => !job.type.startsWith("subtitle.") || c.modules.isEnabled("subtitles"));
 }
 
 export function registerSchedules(scheduler: Scheduler, modules: Container["modules"]): void {

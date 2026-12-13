@@ -110,6 +110,8 @@ export * from "./announce/filter.js";
 export { AnnouncementService, filterSourceIds, filterApplies } from "./announce/service.js";
 export { IrcClient, parseAnnounceLine } from "./announce/irc.js";
 
+export * from "./subtitles/index.js";
+
 export * from "./notifications/providers.js";
 export { NotificationService } from "./notifications/service.js";
 

@@ -91,7 +91,7 @@ describe("first-run module selection", () => {
     expect(unavailable.res.statusCode).toBe(400);
     expect(unavailable.body.error.message).toMatch(/not included/);
 
-    const unknown = await createAdmin({ modules: { subtitles: true } });
+    const unknown = await createAdmin({ modules: { nonexistent: true } });
     expect(unknown.res.statusCode).toBe(400);
     expect(unknown.body.error.message).toMatch(/Unknown module/);
   });
