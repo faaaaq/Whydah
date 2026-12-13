@@ -2,7 +2,7 @@
  * OpenSubtitles subtitle provider adapter.
  *
  * Uses the OpenSubtitles API v2 for subtitle searching and downloading.
- * Requires an API key from https://opensubtitles.org
+ * Requires an API key from https://opensubtitles.com (signup required).
  */
 
 import type { SubtitleProviderAdapter, SubtitleSearchResult, SubtitleDownload } from "./providers.js";
