@@ -321,7 +321,6 @@ export async function createContainer(config: ServerConfig): Promise<Container> 
 
   // Initialize subtitle service if module is enabled
   const subtitles = new SubtitleService({
-    apiKey: process.env.WHYDAH_OPENSUBTITLES_KEY,
     downloadDir: "/config/subtitles",
   });
   if (modules.isEnabled("subtitles")) {
