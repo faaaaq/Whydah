@@ -34,7 +34,8 @@ function parseRequested(value: string | null | undefined): Set<string> | null {
   if (!raw || raw === "all") return null;
   if (raw === "base") return null;
   if (raw === "core") return new Set(["core"]);
-  return new Set(raw.split(",").map((part) => part.trim()).filter(Boolean));
+  // Normalize "base" to "core" in comma-separated lists
+  return new Set(raw.split(",").map((part) => part.trim()).filter(Boolean).map((part) => part === "base" ? "core" : part));
 }
 
 export class ModuleRegistry {
@@ -67,10 +68,26 @@ export class ModuleRegistry {
         enabled = false;
         reason = "Not selected by WHYDAH_MODULES";
       } else {
+        // Module was explicitly requested - enable it unless explicitly disabled in settings
         const override = overrides[manifest.id];
-        const fallback = input.baseDefaults ? false : manifest.defaultEnabled;
-        enabled = override ?? fallback;
-        if (!enabled) reason = override === false ? "Disabled in Settings → Modules" : "Enable it in Settings → Modules";
+        if (override === undefined) {
+          // If explicitly listed in requested set (e.g., "base,subtitles"), enable it
+          // If requested is null (meaning "all"), use baseDefaults or defaultEnabled
+          // If requested is a Set but module is not in it, it's handled by line 67-69 above
+          if (requested !== null) {
+            // Module was explicitly requested
+            enabled = true;
+          } else if (input.baseDefaults) {
+            enabled = false;
+            reason = "Enable it in Settings → Modules";
+          } else {
+            enabled = manifest.defaultEnabled;
+            if (!enabled) reason = "Enable it in Settings → Modules";
+          }
+        } else {
+          enabled = override;
+          reason = override === false ? "Disabled in Settings → Modules" : "Enable it in Settings → Modules";
+        }
       }
 
       if (enabled && stack.has(manifest.id)) {

@@ -14,7 +14,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
       target: full
-    image: whydah:latest
+    image: whydah:1.2.12
     container_name: whydah
     restart: unless-stopped
     networks:
@@ -38,6 +38,7 @@ services:
       WHYDAH_SECRET_KEY: ${WHYDAH_SECRET_KEY:?set WHYDAH_SECRET_KEY in .env}
       WHYDAH_TMDB_KEY: ${WHYDAH_TMDB_KEY:-}
       WHYDAH_TVDB_KEY: ${WHYDAH_TVDB_KEY:-}
+      WHYDAH_OPENSUBTITLES_KEY: ${WHYDAH_OPENSUBTITLES_KEY:-}
       WHYDAH_EMBEDDED_ENGINES: "1"
       WHYDAH_MODULES: ${WHYDAH_MODULES:-all}
       WHYDAH_AUTO_IMPORT: ${WHYDAH_AUTO_IMPORT:-0}

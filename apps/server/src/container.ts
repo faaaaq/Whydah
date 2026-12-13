@@ -23,6 +23,7 @@ import {
   RequestListService,
   LibrarySync,
   MovieService,
+  OpenSubtitlesAdapter,
   SearchService,
   SeriesService,
   seedDefaults,
@@ -325,7 +326,7 @@ export async function createContainer(config: ServerConfig): Promise<Container> 
   });
   if (modules.isEnabled("subtitles")) {
     if (process.env.WHYDAH_OPENSUBTITLES_KEY) {
-      subtitles.registerAdapter(new (await import("./subtitles/opensubtitles.js")).OpenSubtitlesAdapter({
+      subtitles.registerAdapter(new OpenSubtitlesAdapter({
         apiKey: process.env.WHYDAH_OPENSUBTITLES_KEY,
         logger,
       }));

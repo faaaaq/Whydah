@@ -9,3 +9,4 @@ export * from "./providers.js";
 export * from "./registry.js";
 export * from "./types.js";
 export * from "./service.js";
+export { OpenSubtitlesAdapter } from "./opensubtitles.js";
