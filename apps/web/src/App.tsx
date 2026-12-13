@@ -146,6 +146,7 @@ export function App() {
   const enabledKinds = new Set(moduleData.capabilities.libraryKinds.map((kind) => kind.id));
   const playbackEnabled = moduleData.modules.some((module) => module.id === "playback" && module.enabled);
   const requestsEnabled = moduleData.modules.some((module) => module.id === "requests" && module.enabled);
+  const subtitlesEnabled = moduleData.modules.some((module) => module.id === "subtitles" && module.enabled);
   const parsed = parseRoute(path);
   const user = auth.data.user!;
   const canRequest = user.role !== "readonly" && requestsEnabled;
@@ -167,6 +168,7 @@ export function App() {
     ((parsed.name === "library" || parsed.name === "item") && !enabledKinds.has(parsed.kind)) ||
     (parsed.name === "playback" && (user.role !== "admin" || !playbackEnabled)) ||
     (parsed.name === "requests" && !requestsEnabled) ||
+    (parsed.name === "subtitles" && !subtitlesEnabled) ||
     !allowedForScope
       ? fallbackRoute
       : parsed;

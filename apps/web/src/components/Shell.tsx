@@ -17,6 +17,7 @@ import {
   IconServer,
   IconSettings,
   IconSparkles,
+  IconSubtitles,
   IconSun,
   IconTv,
   IconZap,
@@ -82,6 +83,7 @@ function navGroups(kinds: LibraryKindDescriptor[]): { group: string | null; entr
         { label: "Playback", path: "/playback", icon: <IconActivity />, match: (r) => r.name === "playback", adminOnly: true, module: "playback" },
         { label: "Announcements", path: "/announcements", icon: <IconBroadcast />, match: (r) => r.name === "announcements" },
         { label: "Indexers", path: "/indexers", icon: <IconServer />, match: (r) => r.name === "indexers" },
+        { label: "Subtitles", path: "/subtitles", icon: <IconSubtitles />, match: (r) => r.name === "subtitles", module: "subtitles" },
       ],
     },
     {

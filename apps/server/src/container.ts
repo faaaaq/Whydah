@@ -329,7 +329,7 @@ export async function createContainer(config: ServerConfig): Promise<Container> 
         apiKey: process.env.WHYDAH_OPENSUBTITLES_KEY,
         logger,
       }));
-      logger.info("subtitle provider", { provider: "OpenSubtitles" }, "Subtitle provider enabled");
+      logger.info({ provider: "OpenSubtitles" }, "subtitle provider enabled");
     } else {
       logger.warn("WHYDAH_OPENSUBTITLES_KEY not set but subtitles module is enabled");
     }

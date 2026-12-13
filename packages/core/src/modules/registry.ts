@@ -9,7 +9,11 @@ export interface ModuleState {
   dependsOn: ModuleId[];
   available: boolean;
   enabled: boolean;
-  /** Why the module is disabled; null when enabled. */
+  /**
+   * Why the module cannot be enabled here (not deployed, excluded by
+   * WHYDAH_MODULES, or a missing dependency). Null when enabled, or when it is
+   * simply off by preference and the Settings toggle can turn it on.
+   */
   reason: string | null;
 }
 
@@ -79,14 +83,14 @@ export class ModuleRegistry {
             enabled = true;
           } else if (input.baseDefaults) {
             enabled = false;
-            reason = "Enable it in Settings → Modules";
+            reason = "Opt-in in the base profile";
           } else {
+            // An optional module that is off by default: the Settings toggle is
+            // the answer, so no "go to Settings" hint is needed.
             enabled = manifest.defaultEnabled;
-            if (!enabled) reason = "Enable it in Settings → Modules";
           }
         } else {
           enabled = override;
-          reason = override === false ? "Disabled in Settings → Modules" : "Enable it in Settings → Modules";
         }
       }
 

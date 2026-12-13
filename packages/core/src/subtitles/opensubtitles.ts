@@ -5,7 +5,8 @@
  * Requires an API key from https://opensubtitles.com (signup required).
  */
 
-import type { SubtitleProviderAdapter, SubtitleSearchResult, SubtitleDownload } from "./providers.js";
+import type { SubtitleProviderAdapter } from "./providers.js";
+import type { SubtitleSearchResult, SubtitleDownload } from "./types.js";
 import type { Logger } from "../lib/logger.js";
 import { WhydahError } from "../lib/errors.js";
 
@@ -13,8 +14,9 @@ export class OpenSubtitlesAdapter implements SubtitleProviderAdapter {
   readonly id = "opensubtitles";
   readonly name = "OpenSubtitles";
 
-  private userAgent = "Whydah/1.2.11 (https://github.com/faaaaq/Whydah)";
-  private apiToken: string;
+  private userAgent = "Whydah/1.2.13 (https://github.com/faaaaq/Whydah)";
+  private readonly apiKey: string;
+  private apiToken = "";
 
   constructor(
     args: { apiKey: string; logger?: Logger },

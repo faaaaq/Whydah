@@ -2,7 +2,8 @@
  * Subtitles service for searching and downloading subtitles.
  */
 
-import type { SubtitleProviderAdapter, SubtitleSearchResult, SubtitleDownload } from "./types.js";
+import type { SubtitleSearchResult, SubtitleDownload } from "./types.js";
+import type { SubtitleProviderAdapter } from "./providers.js";
 import type { Logger } from "../lib/logger.js";
 import { SubtitleProviderRegistry } from "./registry.js";
 import { OpenSubtitlesAdapter } from "./opensubtitles.js";

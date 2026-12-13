@@ -40,6 +40,12 @@ export const IconTv = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
     <path d="M8 21h8M12 18v3M8 2l4 4 4-4" />
   </Icon>
 );
+export const IconSubtitles = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M7 11h5M16 11h1M7 15h3M13 15h4" />
+  </Icon>
+);
 export const IconSparkles = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
   <Icon {...p}>
     <path d="M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3z" />

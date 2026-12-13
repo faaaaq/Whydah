@@ -1246,7 +1246,7 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
         const item = await c.catalog.get(payload.itemId);
         if (!item) throw new Error(`Item not found: ${payload.itemId}`);
         const result = await c.subtitles.autoDownload(
-          { id: item.id, imdbId: item.imdbId, tmdbId: item.tmdbId },
+          { id: item.id, imdbId: item.imdbId ?? undefined, tmdbId: item.tmdbId ?? undefined },
           payload.mediaPath,
           { language: payload.language },
         );

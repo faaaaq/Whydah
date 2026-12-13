@@ -123,7 +123,7 @@ export async function subtitleRoutes(app: FastifyInstance): Promise<void> {
     if (!item) throw notFound("Item");
 
     const result = await c.subtitles.autoDownload(
-      { id: item.id, imdbId: item.imdbId, tmdbId: item.tmdbId },
+      { id: item.id, imdbId: item.imdbId ?? undefined, tmdbId: item.tmdbId ?? undefined },
       file.path,
       { language: body.language },
     );

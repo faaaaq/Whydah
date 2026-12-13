@@ -14,7 +14,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
       target: full
-    image: whydah:1.2.12
+    image: whydah:1.2.13
     container_name: whydah
     restart: unless-stopped
     networks:

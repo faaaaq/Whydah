@@ -16,7 +16,7 @@ describe("module registry", () => {
     const modules = ModuleRegistry.resolve({ available: allAvailable, baseDefaults: true });
     expect(modules.enabled().map((module) => module.id)).toEqual(["core"]);
     expect(modules.libraryKindIds()).toEqual(["movie", "series"]);
-    expect(modules.state("anime")?.reason).toMatch(/Settings/);
+    expect(modules.state("anime")?.reason).toMatch(/base profile/);
   });
 
   it("lets a base install opt into a feature module", () => {
@@ -33,8 +33,14 @@ describe("module registry", () => {
   it("keeps playback tracking optional without affecting library kinds", () => {
     const modules = ModuleRegistry.resolve({ available: allAvailable, overrides: { playback: false } });
     expect(modules.isEnabled("playback")).toBe(false);
-    expect(modules.state("playback")?.reason).toMatch(/Settings/);
+    expect(modules.state("playback")?.reason).toBeNull();
     expect(modules.libraryKindIds()).toEqual(["movie", "series", "anime"]);
+  });
+
+  it("leaves an off-by-default module to the Settings toggle without a hint", () => {
+    const modules = ModuleRegistry.resolve({ available: { ...allAvailable, subtitles: true } });
+    expect(modules.isEnabled("subtitles")).toBe(false);
+    expect(modules.state("subtitles")?.reason).toBeNull();
   });
 
   it("honors an explicit WHYDAH_MODULES allowlist", () => {
