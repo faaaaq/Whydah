@@ -44,6 +44,10 @@ describe("ffprobe parsing", () => {
   it("normalizes ISO 639-2 language codes", () => {
     expect(normalizeLanguage("jpn")).toBe("ja");
     expect(normalizeLanguage("eng")).toBe("en");
+    expect(normalizeLanguage("tur")).toBe("tr");
+    expect(normalizeLanguage("tu")).toBe("tr");
+    expect(normalizeLanguage("nld")).toBe("nl");
+    expect(normalizeLanguage("ces")).toBe("cs");
     expect(normalizeLanguage("und")).toBeNull();
   });
 });

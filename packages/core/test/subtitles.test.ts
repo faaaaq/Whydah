@@ -1,5 +1,32 @@
 import { describe, expect, it } from "vitest";
 import { subtitleSuffix } from "../src/import/service.js";
+import { SubtitleService } from "../src/subtitles/service.js";
+import type { SubtitleProviderAdapter } from "../src/subtitles/providers.js";
+
+function fakeAdapter(id: string): SubtitleProviderAdapter {
+  return {
+    id,
+    name: id,
+    search: async () => [],
+    download: async () => { throw new Error("not used"); },
+    test: async () => undefined,
+  };
+}
+
+describe("subtitle provider configuration", () => {
+  it("replaces and clears adapters without duplicate registration", () => {
+    const service = new SubtitleService({});
+    service.registerAdapter(fakeAdapter("opensubtitles"));
+    service.registerAdapter(fakeAdapter("opensubtitles"));
+    expect(service.listProviders()).toEqual([{ id: "opensubtitles", name: "opensubtitles", enabled: true }]);
+
+    service.replaceAdapters([fakeAdapter("custom")]);
+    expect(service.listProviders()).toEqual([{ id: "custom", name: "custom", enabled: true }]);
+
+    service.clearAdapters();
+    expect(service.listProviders()).toEqual([]);
+  });
+});
 
 describe("subtitle sidecar naming", () => {
   it("adds ISO-639-1 language suffixes", () => {

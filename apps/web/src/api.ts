@@ -150,6 +150,9 @@ export interface LibraryItem {
   qualityProfileId: string | null;
   releaseProfileId: string | null;
   transcodeProfileId: string | null;
+  subtitleProfileId: string | null;
+  subtitleAuto: boolean;
+  subtitleUpgrade: boolean;
   rootFolderId: string | null;
 }
 

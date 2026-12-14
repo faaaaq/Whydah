@@ -13,6 +13,7 @@ const SECTIONS = [
   { id: "clients", label: "Download Clients" },
   { id: "vpn", label: "VPN", module: "vpn" },
   { id: "metadata", label: "Metadata" },
+  { id: "subtitles", label: "Subtitles", module: "subtitles" },
   { id: "automation", label: "Automation" },
   { id: "notifications", label: "Notifications" },
   { id: "media-analysis", label: "Media Analysis" },
@@ -50,6 +51,7 @@ export function SettingsPage({ section, user }: { section: string; user: { id: s
           {current === "clients" && <ClientsSection />}
           {current === "vpn" && <VpnSection />}
           {current === "metadata" && <MetadataSection />}
+          {current === "subtitles" && <SubtitlesSection />}
           {current === "automation" && <AutomationSection />}
           {current === "notifications" && <NotificationsSection />}
           {current === "media-analysis" && <MediaAnalysisSection />}
@@ -1731,6 +1733,119 @@ function MetadataSection() {
         </table>
         </div>
         <div className="small dim" style={{ marginTop: 8 }}>{health.data?.cache.entries ?? 0} cached responses</div>
+      </Panel>
+    </div>
+  );
+}
+
+interface SubtitleProviderSettings {
+  id: string;
+  kind: string;
+  name: string;
+  enabled: boolean;
+  hasApiKey: boolean;
+  hasAccount: boolean;
+  quota: { remaining?: number; requests?: number; resetTime?: string; resetTimeUtc?: string } | null;
+}
+
+function SubtitlesSection() {
+  const toast = useToast();
+  const providers = useApi<{ providers: SubtitleProviderSettings[] }>(["subtitle-providers"], "/subtitles/providers");
+  const global = useSettings();
+  const [apiKey, setApiKey] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const onError = (error: Error) => toast("error", error.message);
+  const save = useMutate(
+    async (enabled: boolean) => api(`/subtitles/providers/opensubtitles`, { method: "PATCH", body: { apiKey: apiKey.trim(), enabled } }),
+    {
+      invalidate: [["subtitle-providers"]],
+      onSuccess: () => {
+        setApiKey("");
+        toast("ok", "OpenSubtitles API key saved");
+      },
+      onError,
+    },
+  );
+  const update = useMutate(
+    async (body: { enabled?: boolean; clearApiKey?: boolean; clearAccount?: boolean }) => api(`/subtitles/providers/opensubtitles`, { method: "PATCH", body }),
+    {
+      invalidate: [["subtitle-providers"]],
+      onSuccess: () => toast("ok", "Subtitle provider updated"),
+      onError,
+    },
+  );
+  const saveAccount = useMutate(
+    async () => api(`/subtitles/providers/opensubtitles`, { method: "PATCH", body: { username: username.trim(), password } }),
+    {
+      invalidate: [["subtitle-providers"]],
+      onSuccess: () => {
+        setPassword("");
+        toast("ok", "OpenSubtitles account saved");
+      },
+      onError,
+    },
+  );
+  const test = useMutate(async () => api(`/subtitles/providers/opensubtitles/test`, { method: "POST" }), {
+    onSuccess: () => toast("ok", "OpenSubtitles connection succeeded"),
+    onError,
+  });
+
+  if (providers.isLoading || global.loading || !global.settings) return <Loading />;
+  const provider = providers.data?.providers.find((entry) => entry.id === "opensubtitles");
+  if (!provider) return <Panel title="Subtitle Providers"><Empty title="OpenSubtitles is unavailable">The provider configuration could not be loaded.</Empty></Panel>;
+  const automation = global.settings.subtitles;
+
+  return (
+    <div className="col" style={{ gap: 16 }}>
+      <Panel title="Subtitle Providers" actions={<button className="btn sm" disabled={!provider.hasApiKey || test.isPending} onClick={() => test.mutate(undefined)}>{test.isPending ? "Testing…" : "Test connection"}</button>}>
+        <div className="field">
+          <label>
+            {provider.name} {provider.hasApiKey ? <Badge tone="ok">key set</Badge> : <Badge tone="warn">no key</Badge>}
+            {provider.hasAccount && <Badge tone="ok">account linked</Badge>}
+          </label>
+          <div className="row" style={{ flexWrap: "wrap" }}>
+            <input
+              className="input"
+              type="password"
+              autoComplete="off"
+              placeholder={provider.hasApiKey ? "API key (unchanged)" : "OpenSubtitles API key"}
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+            />
+            <button className="btn" disabled={!apiKey.trim() || save.isPending} onClick={() => save.mutate(provider.enabled)}>
+              {save.isPending ? "Saving…" : "Save"}
+            </button>
+            {provider.hasApiKey && <button className="btn" disabled={update.isPending} onClick={() => update.mutate({ clearApiKey: true })}>Remove key</button>}
+          </div>
+          <span className="hint">Leave blank to keep the saved key. Credentials are encrypted in Whydah’s database and applied immediately.</span>
+        </div>
+        <div className="form-row">
+          <div className="field"><label>Account username (optional)</label><input className="input" autoComplete="off" placeholder={provider.hasAccount ? "Username (unchanged)" : "OpenSubtitles username"} value={username} onChange={(event) => setUsername(event.target.value)} /></div>
+          <div className="field"><label>Account password (optional)</label><input className="input" type="password" autoComplete="off" placeholder={provider.hasAccount ? "Password (unchanged)" : "OpenSubtitles password"} value={password} onChange={(event) => setPassword(event.target.value)} /></div>
+        </div>
+        <div className="row">
+          <button className="btn" disabled={!username.trim() || !password || saveAccount.isPending} onClick={() => saveAccount.mutate(undefined)}>Save account</button>
+          {provider.hasAccount && <button className="btn" disabled={update.isPending} onClick={() => update.mutate({ clearAccount: true })}>Remove account</button>}
+        </div>
+        <p className="hint">An account login may be required for higher download limits. Both fields are optional; API-key-only search works without them.</p>
+        {provider.quota && <p className="small">Downloads remaining: <strong>{provider.quota.remaining ?? "unknown"}</strong>{provider.quota.resetTime ? ` · resets in ${provider.quota.resetTime}` : ""}</p>}
+        <label className="checkbox">
+          <input type="checkbox" checked={provider.enabled} disabled={update.isPending} onChange={(event) => update.mutate({ enabled: event.target.checked })} />
+          Enable OpenSubtitles
+        </label>
+        <p className="hint">Create an API key at <a href="https://opensubtitles.com" target="_blank" rel="noreferrer">opensubtitles.com</a>.</p>
+      </Panel>
+      <Panel title="Automation & quotas" actions={<button className="btn sm" onClick={() => navigate("/subtitles")}>Open subtitle manager</button>}>
+        <label className="checkbox"><input type="checkbox" checked={automation.autoDownload} onChange={(event) => global.save.mutate({ subtitles: { autoDownload: event.target.checked } })} /> Automatically download wanted subtitles</label>
+        <label className="checkbox"><input type="checkbox" checked={automation.autoUpgrade} onChange={(event) => global.save.mutate({ subtitles: { autoUpgrade: event.target.checked } })} /> Automatically upgrade provider-managed subtitles</label>
+        <p className="hint">Scheduled searches only include items with Auto subtitles enabled. Upgrades additionally require Auto upgrade on the item.</p>
+        <div className="form-row">
+          <div className="field"><label>Downloads per run</label><input className="input" type="number" min={1} max={100} defaultValue={automation.batchLimit} onBlur={(event) => global.save.mutate({ subtitles: { batchLimit: Number(event.target.value) } })} /></div>
+          <div className="field"><label>Downloads per day</label><input className="input" type="number" min={1} max={500} defaultValue={automation.dailyDownloadLimit} onBlur={(event) => global.save.mutate({ subtitles: { dailyDownloadLimit: Number(event.target.value) } })} /></div>
+          <div className="field"><label>Minimum upgrade score</label><input className="input" type="number" min={0} max={1000} defaultValue={automation.upgradeMinScore} onBlur={(event) => global.save.mutate({ subtitles: { upgradeMinScore: Number(event.target.value) } })} /></div>
+        </div>
+        <p className="hint">Manual exact-result downloads are always available. These caps bound automatic and bulk Wanted jobs and prevent unexpected provider quota usage.</p>
       </Panel>
     </div>
   );

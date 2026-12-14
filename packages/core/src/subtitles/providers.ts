@@ -21,6 +21,8 @@ export interface SubtitleProviderAdapter {
     year?: number;
     /** Language preference (ISO 639-1). */
     language: string;
+    seasonNumber?: number;
+    episodeNumber?: number;
     /** Video file hash (OpenSubtitles). */
     videoHash?: string;
     /** Video file size in bytes. */

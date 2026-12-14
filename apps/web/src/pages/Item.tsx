@@ -8,6 +8,7 @@ import { CastSection, RecommendationsSection, TitleDetailsModal } from "../compo
 import { useModuleEnabled } from "../modules.js";
 import { ArtworkModal } from "../components/Artwork.js";
 import { AddToCollectionModal } from "./Collections.js";
+import { ItemSubtitlesPanel } from "../components/SubtitleManager.js";
 
 interface MediaSummary {
   resolution: number | null;
@@ -75,7 +76,7 @@ interface ManualSearchRequest {
 }
 
 export function ItemPage({ kind, id, canManage = true, canRequest = false }: { kind: "movie" | "series" | "anime"; id: string; canManage?: boolean; canRequest?: boolean }) {
-  const [tab, setTab] = useState<"overview" | "files" | "search" | "history">("overview");
+  const [tab, setTab] = useState<"overview" | "files" | "subtitles" | "search" | "history">("overview");
   const [searchOpen, setSearchOpen] = useState<ManualSearchRequest | null>(null);
   const [manualTorrentOpen, setManualTorrentOpen] = useState(false);
   const [manualImportOpen, setManualImportOpen] = useState(false);
@@ -94,6 +95,7 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
   const folder = useApi<{ path: string; relativePath: string; exists: boolean }>(["item-folder", id], canManage ? `/library/${id}/folder` : null);
   const franchise = useApi<FranchiseResponse>(["franchise", id], kind === "movie" ? `/library/${id}/franchise` : null);
   const playbackEnabled = useModuleEnabled("playback");
+  const subtitlesEnabled = useModuleEnabled("subtitles");
   const watchedBy = useApi<{ watchers: { user: string; plays: number; lastAt: number; episodes: number }[] }>(
     ["item-playback", id],
     canManage && playbackEnabled ? `/library/${id}/playback` : null,
@@ -355,6 +357,7 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
           tabs={[
             { id: "overview", label: kind === "movie" ? "Versions" : "Seasons" },
             { id: "files", label: `Files (${files.length})` },
+            ...(subtitlesEnabled ? [{ id: "subtitles" as const, label: "Subtitles" }] : []),
             { id: "search", label: "Search results" },
             { id: "history", label: "History" },
           ]}
@@ -381,6 +384,7 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
         />
       ))}
       {canManage && tab === "files" && <FilesPanel files={files} />}
+      {canManage && subtitlesEnabled && tab === "subtitles" && <ItemSubtitlesPanel itemId={id} canManage={canManage} />}
       {canManage && tab === "search" && <ManualSearch itemId={id} kind={kind} title={item.title} seasons={seasons} initial={{ scope: "series" }} />}
       {canManage && tab === "history" && <HistoryPanel itemId={id} />}
 

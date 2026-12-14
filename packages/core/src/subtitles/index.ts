@@ -9,4 +9,6 @@ export * from "./providers.js";
 export * from "./registry.js";
 export * from "./types.js";
 export * from "./service.js";
+export * from "./inventory.js";
+export * from "./files.js";
 export { OpenSubtitlesAdapter } from "./opensubtitles.js";

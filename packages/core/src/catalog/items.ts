@@ -43,6 +43,9 @@ export interface LibraryItem {
   qualityProfileId: string | null;
   releaseProfileId: string | null;
   transcodeProfileId: string | null;
+  subtitleProfileId: string | null;
+  subtitleAuto: boolean;
+  subtitleUpgrade: boolean;
   contentCategory: string;
   overview: string | null;
   images: { url: string; type: string; language?: string }[];
@@ -310,7 +313,7 @@ export class CatalogService {
     }
   }
 
-  async update(id: string, patch: Partial<Pick<LibraryItem, "monitored" | "qualityProfileId" | "releaseProfileId" | "transcodeProfileId" | "rootFolderId" | "tags" | "title" | "expiresAt" | "cleanupDays">>): Promise<LibraryItem> {
+  async update(id: string, patch: Partial<Pick<LibraryItem, "monitored" | "qualityProfileId" | "releaseProfileId" | "transcodeProfileId" | "subtitleProfileId" | "subtitleAuto" | "subtitleUpgrade" | "rootFolderId" | "tags" | "title" | "expiresAt" | "cleanupDays">>): Promise<LibraryItem> {
     if (patch.rootFolderId) {
       const row = await this.db.raw.get<{ kind: string }>(`SELECT kind FROM library_items WHERE id = ?`, [id]);
       if (!row) throw badRequest("Library item not found");
@@ -323,6 +326,9 @@ export class CatalogService {
       quality_profile_id: patch.qualityProfileId,
       release_profile_id: patch.releaseProfileId,
       transcode_profile_id: patch.transcodeProfileId,
+      subtitle_profile_id: patch.subtitleProfileId,
+      subtitle_auto: patch.subtitleAuto === undefined ? undefined : patch.subtitleAuto ? 1 : 0,
+      subtitle_upgrade: patch.subtitleUpgrade === undefined ? undefined : patch.subtitleUpgrade ? 1 : 0,
       root_folder_id: patch.rootFolderId,
       tags: patch.tags ? JSON.stringify(patch.tags) : undefined,
       title: patch.title,
@@ -930,6 +936,9 @@ export class CatalogService {
       qualityProfileId: (row.quality_profile_id as string) ?? null,
       releaseProfileId: (row.release_profile_id as string) ?? null,
       transcodeProfileId: (row.transcode_profile_id as string) ?? null,
+      subtitleProfileId: (row.subtitle_profile_id as string) ?? null,
+      subtitleAuto: !!row.subtitle_auto,
+      subtitleUpgrade: !!row.subtitle_upgrade,
       contentCategory: String(row.content_category),
       overview: (row.overview as string) ?? null,
       images: row.images ? JSON.parse(String(row.images)) : [],

@@ -57,12 +57,14 @@ import {
   moduleAvailability,
   migrate,
   SubtitleService,
+  SubtitleInventoryService,
   type Db,
   type DownloadClientAdapter,
   type Logger,
   type MetadataProvider,
   type VpnProviderAdapter,
   type NotificationProviderAdapter,
+  type SubtitleProviderAdapter,
 } from "@whydah/core";
 import type { ServerConfig } from "./config.js";
 
@@ -112,6 +114,7 @@ export interface Container {
   mkvCleaner: MkvTitleCleaner;
   scanner: LibraryScanner;
   subtitles: SubtitleService;
+  subtitleInventory: SubtitleInventoryService;
   startedAt: number;
 }
 
@@ -319,21 +322,24 @@ export async function createContainer(config: ServerConfig): Promise<Container> 
     await announcements.ensureTrackerSource("iptorrents").catch((err) => logger.warn({ err }, "could not seed IPTorrents IRC source"));
   }
 
-  // Initialize subtitle service if module is enabled
+  const subtitleInventory = new SubtitleInventoryService({ db, logger, analyzer });
   const subtitles = new SubtitleService({
     downloadDir: "/config/subtitles",
   });
-  if (modules.isEnabled("subtitles")) {
-    if (process.env.WHYDAH_OPENSUBTITLES_KEY) {
-      subtitles.registerAdapter(new OpenSubtitlesAdapter({
-        apiKey: process.env.WHYDAH_OPENSUBTITLES_KEY,
-        logger,
-      }));
-      logger.info({ provider: "OpenSubtitles" }, "subtitle provider enabled");
-    } else {
-      logger.warn("WHYDAH_OPENSUBTITLES_KEY not set but subtitles module is enabled");
+  await configureSubtitleProviders({ db, secrets, service: subtitles, modules, logger });
+  events.on("media.imported", async ({ payload }) => {
+    if (!payload.itemId) return;
+    try {
+      await subtitleInventory.refreshMediaFile(payload.mediaFileId);
+      const current = await settings.load();
+      const item = await catalog.get(payload.itemId);
+      if (current.subtitles.autoDownload && item.subtitleAuto) {
+        await jobs.enqueue("subtitle.wanted", { payload: { itemIds: [item.id], manual: false }, category: "normal" });
+      }
+    } catch (err) {
+      logger.warn({ err, mediaFileId: payload.mediaFileId }, "could not refresh subtitle inventory after import");
     }
-  }
+  });
 
   return {
     config,
@@ -377,8 +383,40 @@ export async function createContainer(config: ServerConfig): Promise<Container> 
     mkvCleaner,
     scanner,
     subtitles,
+    subtitleInventory,
     startedAt: Date.now(),
   };
+}
+
+/** Rebuilds subtitle adapters from encrypted settings without restarting. */
+export async function configureSubtitleProviders(deps: {
+  db: Db;
+  secrets: SecretBox;
+  service: SubtitleService;
+  modules: ModuleRegistry;
+  logger: Logger;
+}): Promise<void> {
+  if (!deps.modules.isEnabled("subtitles")) {
+    deps.service.clearAdapters();
+    return;
+  }
+  const rows = await deps.db.raw.all<{ kind: string; api_key_enc: string | null; settings_enc: string | null }>(
+    `SELECT kind, api_key_enc, settings_enc FROM subtitle_providers WHERE enabled = 1`,
+  );
+  const adapters: SubtitleProviderAdapter[] = [];
+  for (const row of rows) {
+    const apiKey = deps.secrets.decrypt(row.api_key_enc);
+    const account = deps.secrets.decryptJson<{ username?: string; password?: string }>(row.settings_enc);
+    if (row.kind === "opensubtitles" && apiKey) {
+      adapters.push(new OpenSubtitlesAdapter({
+        apiKey,
+        logger: deps.logger,
+        username: account?.username,
+        password: account?.password,
+      }));
+    }
+  }
+  deps.service.replaceAdapters(adapters);
 }
 
 /** Rebuilds metadata provider adapters from DB config (called on boot and after edits). */

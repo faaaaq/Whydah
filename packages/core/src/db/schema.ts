@@ -42,6 +42,9 @@ export const libraryItems = sqliteTable(
     releaseProfileId: text("release_profile_id"),
     /** Optional per-item transcode applied to completed downloads before import. */
     transcodeProfileId: text("transcode_profile_id"),
+    subtitleProfileId: text("subtitle_profile_id"),
+    subtitleAuto: integer("subtitle_auto", { mode: "boolean" }).notNull().default(false),
+    subtitleUpgrade: integer("subtitle_upgrade", { mode: "boolean" }).notNull().default(false),
     contentCategory: text("content_category").notNull().default("general"),
     overview: text("overview"),
     images: json("images"),
@@ -424,6 +427,76 @@ export const metadataProviders = sqliteTable("metadata_providers", {
   rateLimit: json("rate_limit"),
   capabilities: json("capabilities"),
 });
+
+export const subtitleProviders = sqliteTable("subtitle_providers", {
+  id: text("id").primaryKey(),
+  kind: text("kind").notNull(),
+  name: text("name").notNull(),
+  apiKeyEnc: text("api_key_enc"),
+  settingsEnc: text("settings_enc"),
+  quotaJson: json("quota_json"),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+});
+
+export const subtitleProfiles = sqliteTable("subtitle_profiles", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  languages: json("languages").notNull(),
+  isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
+  createdAt: ts("created_at").notNull(),
+  updatedAt: ts("updated_at").notNull(),
+});
+
+export const subtitleTracks = sqliteTable(
+  "subtitle_tracks",
+  {
+    id: text("id").primaryKey(),
+    mediaFileId: text("media_file_id").notNull(),
+    kind: text("kind", { enum: ["embedded", "external"] }).notNull(),
+    path: text("path"),
+    streamIndex: integer("stream_index"),
+    language: text("language"),
+    format: text("format").notNull(),
+    title: text("title"),
+    forced: integer("forced", { mode: "boolean" }).notNull().default(false),
+    isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
+    hearingImpaired: integer("hearing_impaired", { mode: "boolean" }).notNull().default(false),
+    origin: text("origin").notNull().default("import"),
+    providerId: text("provider_id"),
+    providerSubtitleId: text("provider_subtitle_id"),
+    providerFileId: text("provider_file_id"),
+    releaseName: text("release_name"),
+    score: real("score"),
+    present: integer("present", { mode: "boolean" }).notNull().default(true),
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [index("subtitle_tracks_media_file").on(t.mediaFileId)],
+);
+
+export const subtitleHistory = sqliteTable(
+  "subtitle_history",
+  {
+    id: text("id").primaryKey(),
+    mediaFileId: text("media_file_id"),
+    itemId: text("item_id"),
+    episodeId: text("episode_id"),
+    action: text("action").notNull(),
+    status: text("status").notNull(),
+    providerId: text("provider_id"),
+    language: text("language"),
+    flags: json("flags"),
+    releaseName: text("release_name"),
+    path: text("path"),
+    jobId: text("job_id"),
+    detail: text("detail"),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [
+    index("subtitle_history_item").on(t.itemId, t.createdAt),
+    index("subtitle_history_media_file").on(t.mediaFileId, t.createdAt),
+    index("subtitle_history_created").on(t.createdAt),
+  ],
+);
 
 export const importLists = sqliteTable("import_lists", {
   id: text("id").primaryKey(),

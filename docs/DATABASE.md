@@ -36,6 +36,10 @@ Naming: `snake_case`, all ids `text` (ULID) generated in app code, all timestamp
 | `notification_providers` | `id, kind(discord/telegram/pushover/email/webhook), name, settings_enc(json), enabled` |
 | `notification_rules` | `id, name, trigger_type, when(jsonb), provider_ids(json)` |
 | `metadata_providers` | `id, kind(tmdb/tvdb/anidb/custom), name, api_key_enc, enabled, priority, rate_limit_json, capabilities(json)` |
+| `subtitle_providers` | `id, kind(opensubtitles/custom), name, api_key_enc, settings_enc, quota_json, enabled` — API keys/account credentials are entered in Settings and encrypted with the app secret. |
+| `subtitle_profiles` | `id, name, languages(json), is_default, created_at, updated_at` — language, forced and hearing-impaired requirements. |
+| `subtitle_tracks` | `id, media_file_id, kind(embedded/external), path/stream_index, language, format, forced/default/hearing_impaired flags, origin, provider metadata, score, present, updated_at` |
+| `subtitle_history` | `id, media_file_id, item_id, episode_id, action, status, provider_id, language, flags, release_name, path, job_id, detail, created_at` |
 | `import_lists` | `id, kind(trakt/tmdb_list/imdb/letterboxd/custom), name, settings_enc, auto_monitor, sync_interval_min` |
 | `automation_rules` | `id, name, trigger_type, conditions(jsonb), actions(jsonb), enabled, dry_run, last_run_at` |
 | `users` | `id, username, password_hash(argon2), role(admin/user/readonly), api_key_hash, created_at, last_login_at, disabled` |

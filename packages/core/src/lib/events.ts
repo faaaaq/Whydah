@@ -36,6 +36,10 @@ export type EventMap = {
   "storage.threshold": { rootFolderId: string; usedBytes: number; quotaBytes: number };
   "seeding.limit.reached": { downloadId: string; policyId: string };
   "metadata.refreshed": { itemId: string; provider: string };
+  "subtitle.downloaded": { itemId: string; mediaFileId: string; path: string; language: string };
+  "subtitle.uploaded": { itemId: string; mediaFileId: string; path: string; language: string };
+  "subtitle.deleted": { itemId: string; mediaFileId: string; path: string; language?: string };
+  "subtitle.failed": { itemId: string; mediaFileId?: string; error: string };
   "job.failed": { jobId: string; type: string; error: string };
   "announcement.matched": { announcementId: string; filterId: string; releaseTitle: string };
   "automation.triggered": { ruleId: string; event: string };

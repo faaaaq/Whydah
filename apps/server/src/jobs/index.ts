@@ -3,11 +3,12 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { readdir, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { type ItemKind, type JobDefinition, type Scheduler, type SeriesAirTime, ulid, HttpError, fetchSeriesAirTime, isMkvPath, unpackArchives, extractEpisodeTitle, matchEpisodeByTitle, translateDownloadPath } from "@whydah/core";
+import { type ItemKind, type JobDefinition, type Scheduler, type SeriesAirTime, ulid, HttpError, fetchSeriesAirTime, isMkvPath, unpackArchives, extractEpisodeTitle, matchEpisodeByTitle, translateDownloadPath, scoreSubtitleResults, type SubtitleTarget, type SubtitleSearchResult } from "@whydah/core";
 import type { Container } from "../container.js";
 import { uploadRoot } from "../storage-paths.js";
 import { mediaGet } from "../media-http.js";
 import { syncWatchedState } from "../watch-sync.js";
+import { performSubtitleDownload, runSubtitleWanted, runSubtitleUpgrades, type SubtitleDownloadPayload } from "./subtitles.js";
 
 
 
@@ -1235,29 +1236,51 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
         return { renewed: !!result, port: result?.port ?? null, expiresAt: result?.expiresAt ?? null };
       },
     },
-    // Subtitle jobs
     {
       type: "subtitle.download",
       category: "user",
-      timeoutMs: 60_000,
+      timeoutMs: 120_000,
+      dedupeKey: (p: SubtitleDownloadPayload) => `subtitle:${p.target.mediaFileId}:${p.result.fileId ?? p.result.id}`,
       async run(ctx) {
-        if (!c.modules.isEnabled("subtitles")) return { skipped: "Subtitles module is disabled" };
-        const payload = ctx.payload as { itemId: string; mediaPath: string; language: string; flags?: string[] };
-        const item = await c.catalog.get(payload.itemId);
-        if (!item) throw new Error(`Item not found: ${payload.itemId}`);
-        const result = await c.subtitles.autoDownload(
-          { id: item.id, imdbId: item.imdbId ?? undefined, tmdbId: item.tmdbId ?? undefined },
-          payload.mediaPath,
-          { language: payload.language },
-        );
-        if (result) {
-          await c.db.raw.run(
-            `INSERT INTO activity (id, at, level, category, title, message, item_id) VALUES (?, ?, 'info', 'import', ?, ?, ?)`,
-            [ulid(), Date.now(), `Subtitle downloaded for "${item.title}"`, `${result.path}`, payload.itemId],
-          );
-          return { downloaded: true, path: result.path };
+        return performSubtitleDownload(c, ctx.payload as SubtitleDownloadPayload, ctx.jobId);
+      },
+    },
+    {
+      type: "subtitle.inventory",
+      category: "maintenance",
+      timeoutMs: 15 * 60_000,
+      dedupeKey: (p: { mediaFileId?: string; itemId?: string }) => `subtitle-inventory:${p.mediaFileId ?? p.itemId ?? "all"}`,
+      async run(ctx) {
+        const payload = ctx.payload as { mediaFileId?: string; itemId?: string };
+        const ids = payload.mediaFileId
+          ? [payload.mediaFileId]
+          : (await c.db.raw.all<{ id: string }>(
+              `SELECT id FROM media_files WHERE status = 'ok' AND item_id IS NOT NULL${payload.itemId ? " AND item_id = ?" : ""}`,
+              payload.itemId ? [payload.itemId] : [],
+            )).map((row) => row.id);
+        for (const id of ids) {
+          if (ctx.signal.aborted) break;
+          await c.subtitleInventory.refreshMediaFile(id);
         }
-        return { downloaded: false, reason: "No subtitles found or already exists" };
+        return { refreshed: ids.length };
+      },
+    },
+    {
+      type: "subtitle.wanted",
+      category: "normal",
+      timeoutMs: 30 * 60_000,
+      dedupeKey: () => "subtitle-wanted",
+      async run(ctx) {
+        return runSubtitleWanted(c, ctx.payload as { itemIds?: string[]; manual?: boolean }, ctx.jobId, ctx.signal);
+      },
+    },
+    {
+      type: "subtitle.upgrades",
+      category: "normal",
+      timeoutMs: 30 * 60_000,
+      dedupeKey: () => "subtitle-upgrades",
+      async run(ctx) {
+        return runSubtitleUpgrades(c, ctx.jobId, ctx.signal);
       },
     },
   ];
@@ -1302,6 +1325,16 @@ export function registerSchedules(scheduler: Scheduler, modules: Container["modu
     void scheduler.ensure(schedule);
     const active = modules.isEnabled("requests") && (!schedule.requiresPlayback || modules.isEnabled("playback"));
     if (active) void scheduler.enable(schedule.jobType);
+    else void scheduler.disable(schedule.jobType);
+  }
+  const subtitleSchedules = [
+    { jobType: "subtitle.wanted", cron: "41 */6 * * *" },
+    { jobType: "subtitle.upgrades", cron: "41 3 * * *" },
+    { jobType: "subtitle.inventory", cron: "9 5 * * 0" },
+  ];
+  for (const schedule of subtitleSchedules) {
+    void scheduler.ensure(schedule);
+    if (modules.isEnabled("subtitles")) void scheduler.enable(schedule.jobType);
     else void scheduler.disable(schedule.jobType);
   }
   void scheduler.ensure({ jobType: "scan.reconcile", cron: "0 */6 * * *" });

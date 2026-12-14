@@ -87,6 +87,18 @@ export const settingsSchema = z.object({
     })
     .prefault({}),
 
+  subtitles: z
+    .object({
+      defaultProfileId: z.string().default("default-english"),
+      autoDownload: z.boolean().default(false),
+      autoUpgrade: z.boolean().default(false),
+      batchLimit: z.number().int().min(1).max(100).default(5),
+      dailyDownloadLimit: z.number().int().min(1).max(500).default(5),
+      searchCacheMinutes: z.number().int().min(1).max(1440).default(15),
+      upgradeMinScore: z.number().min(0).max(1000).default(70),
+    })
+    .prefault({}),
+
   transcode: z
     .object({
       /** Maximum concurrent transcode jobs; takes effect after restart. */

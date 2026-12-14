@@ -15,6 +15,12 @@ export interface SubtitleDownload {
   downloadUrl: string;
   /** Provider-specific identifier. */
   providerId: string;
+  fileName?: string;
+  requests?: number;
+  remaining?: number;
+  message?: string;
+  resetTime?: string;
+  resetTimeUtc?: string;
 }
 
 export interface SubtitleProvider {
@@ -27,13 +33,28 @@ export interface SubtitleProvider {
 }
 
 export interface SubtitleSearchResult {
+  /** Provider subtitle identifier. */
   id: string;
   providerId: string;
+  /** Provider file identifier used by the download endpoint. */
+  fileId?: number;
+  /** Opaque server-side search selection identifier. */
+  searchId?: string;
+  fileName?: string;
+  release?: string;
   language: string;
   format: string;
   flags: SubtitleFlags[];
   movieName: string;
   movieYear?: number;
+  seasonNumber?: number;
+  episodeNumber?: number;
+  downloadCount?: number;
+  score?: number;
+  hearingImpaired?: boolean;
+  foreignPartsOnly?: boolean;
+  aiTranslated?: boolean;
+  machineTranslated?: boolean;
   videoHash?: string;
   bytes: number;
   downloadUrl: string;

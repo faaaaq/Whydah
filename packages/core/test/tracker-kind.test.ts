@@ -6,6 +6,11 @@ describe("tracker classification", () => {
     expect(isPublicTrackerUrl("http://nyaa.tracker.wf:7777/announce")).toBe(true);
     expect(isPublicTrackerUrl("udp://open.demonii.com:1337/announce")).toBe(true);
     expect(isPublicTrackerUrl("https://tracker.opentrackr.org:443/announce")).toBe(true);
+    expect(classifyTrackerPrivacy("https://tracker.nekobt.to/api/tracker/public/announce")).toBe("public");
+    expect(isPublicTrackerUrl("https://unknown-tracker.example/api/tracker/public/announce")).toBe(true);
+  });
+  it("does not treat a passkey URL as public just because the path says public", () => {
+    expect(classifyTrackerPrivacy("https://unknown-tracker.example/public/27e03ef4d947bb29ab6aed75c1c945e3/announce")).toBe("private");
   });
   it("treats private tracker hosts as private", () => {
     expect(isPublicTrackerUrl("https://iptorrents.com/announce")).toBe(false);

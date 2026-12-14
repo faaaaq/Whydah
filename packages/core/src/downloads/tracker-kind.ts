@@ -40,6 +40,7 @@ const PUBLIC_TRACKER_HOSTS = [
   "tracker.moecat.best",
   "tracker.moebox.moe",
   "tracker.myanimelist.net",
+  "tracker.nekobt.to",
 ];
 
 export function trackerHost(url: string | null | undefined): string | null {
@@ -54,7 +55,16 @@ export function trackerHost(url: string | null | undefined): string | null {
 export function isPublicTrackerUrl(url: string | null | undefined): boolean {
   const host = trackerHost(url);
   if (!host) return false;
-  return PUBLIC_TRACKER_HOSTS.some((candidate) => host === candidate || host.endsWith(`.${candidate}`));
+  if (PUBLIC_TRACKER_HOSTS.some((candidate) => host === candidate || host.endsWith(`.${candidate}`))) return true;
+  // Some public trackers self-describe in the announce path
+  // (e.g. tracker.nekobt.to/api/tracker/public/announce).
+  try {
+    const segments = new URL(url!).pathname.split("/").filter(Boolean);
+    if (segments.some((segment) => segment.toLowerCase() === "public")) return true;
+  } catch {
+    return false;
+  }
+  return false;
 }
 
 /**

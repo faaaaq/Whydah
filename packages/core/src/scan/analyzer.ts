@@ -49,6 +49,8 @@ export interface SubtitleStream {
   language: string | null;
   title: string | null;
   forced: boolean;
+  default: boolean;
+  hearingImpaired: boolean;
 }
 
 export interface AnalysisResult {
@@ -230,7 +232,49 @@ export class MediaAnalyzer {
 const LANG_MAP: Record<string, string> = {
   eng: "en", en: "en", english: "en",
   jpn: "ja", jp: "ja", ja: "ja", japanese: "ja",
-  spa: "es", fre: "fr", fra: "fr", ger: "de", deu: "de", ita: "it", por: "pt", rus: "ru", chi: "zh", zho: "zh", kor: "ko",
+  spa: "es", es: "es", spanish: "es",
+  fre: "fr", fra: "fr", fr: "fr", french: "fr",
+  ger: "de", deu: "de", de: "de", german: "de",
+  ita: "it", it: "it", italian: "it",
+  por: "pt", pt: "pt", portuguese: "pt",
+  rus: "ru", ru: "ru", russian: "ru",
+  chi: "zh", zho: "zh", zh: "zh", chinese: "zh",
+  kor: "ko", ko: "ko", korean: "ko",
+  tur: "tr", tr: "tr", turkish: "tr", tu: "tr",
+  dut: "nl", nld: "nl", nl: "nl", dutch: "nl",
+  cze: "cs", ces: "cs", cs: "cs", czech: "cs",
+  slo: "sk", slk: "sk", sk: "sk", slovak: "sk",
+  slv: "sl", sl: "sl", slovenian: "sl",
+  swe: "sv", sv: "sv", swedish: "sv",
+  nor: "no", no: "no", norwegian: "no",
+  dan: "da", da: "da", danish: "da",
+  fin: "fi", fi: "fi", finnish: "fi",
+  ice: "is", isl: "is", is: "is", icelandic: "is",
+  pol: "pl", pl: "pl", polish: "pl",
+  hun: "hu", hu: "hu", hungarian: "hu",
+  rum: "ro", ron: "ro", ro: "ro", romanian: "ro",
+  bul: "bg", bg: "bg", bulgarian: "bg",
+  ukr: "uk", uk: "uk", ukrainian: "uk",
+  ell: "el", gre: "el", el: "el", greek: "el",
+  heb: "he", he: "he", hebrew: "he",
+  ara: "ar", ar: "ar", arabic: "ar",
+  hin: "hi", hi: "hi", hindi: "hi",
+  tha: "th", th: "th", thai: "th",
+  vie: "vi", vi: "vi", vietnamese: "vi",
+  ind: "id", id: "id", indonesian: "id",
+  may: "ms", msa: "ms", ms: "ms", malay: "ms",
+  fil: "tl", tl: "tl", filipino: "tl",
+  est: "et", et: "et", estonian: "et",
+  lav: "lv", lv: "lv", latvian: "lv",
+  lit: "lt", lt: "lt", lithuanian: "lt",
+  hrv: "hr", hr: "hr", croatian: "hr",
+  srp: "sr", sr: "sr", serbian: "sr",
+  bos: "bs", bs: "bs", bosnian: "bs",
+  mkd: "mk", mk: "mk", macedonian: "mk",
+  sqi: "sq", alb: "sq", sq: "sq", albanian: "sq",
+  cat: "ca", ca: "ca", catalan: "ca",
+  baq: "eu", eus: "eu", eu: "eu", basque: "eu",
+  glg: "gl", gl: "gl", galician: "gl",
 };
 
 export function normalizeLanguage(code: string | undefined | null): string | null {
@@ -299,6 +343,8 @@ export function parseFfprobe(data: unknown, analyzerVersion: string): AnalysisRe
     language: normalizeLanguage(s.tags?.language),
     title: s.tags?.title ?? null,
     forced: (s.disposition?.forced ?? 0) === 1,
+    default: (s.disposition?.default ?? 0) === 1,
+    hearingImpaired: (s.disposition?.hearing_impaired ?? 0) === 1,
   }));
   const languages = [...new Set(audio.map((a) => a.language).filter((l): l is string => !!l))];
   const duration = Number(root.format?.duration);
