@@ -4,6 +4,7 @@ import { navigate } from "../App.js";
 import { IconCloudDownload, IconPlay, IconPlus, IconRefresh, IconTrash } from "../components/icons.js";
 import { Badge, ConfirmDialog, Empty, Loading, PageHead, Panel, useToast } from "../components/ui.js";
 import { useMusicPlayer, type PlayableTrack } from "../components/MusicPlayer.js";
+import { MusicArtwork } from "../components/MusicArtwork.js";
 
 interface AlbumSummary {
   id: string;
@@ -191,7 +192,7 @@ export function MusicArtistPage({ id, canManage }: { id: string; canManage: bool
               {info.albums.map((album) => (
                 <div key={album.id} className="music-card" onClick={() => navigate(`/music/albums/${album.id}`)} role="button" tabIndex={0}>
                   <div className="music-cover">
-                    <img src={`/api/v1/music/albums/${album.id}/cover`} alt="" loading="lazy" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
+                    <MusicArtwork path={`/api/v1/music/albums/${album.id}/cover`} />
                   </div>
                   <div className="music-card-title">{album.title}</div>
                   <div className="music-card-sub">{album.year ?? "Unknown year"}</div>
@@ -374,7 +375,7 @@ export function MusicAlbumPage({ id, canManage }: { id: string; canManage: boole
         <div className="row" style={{ gap: 16, alignItems: "flex-start", marginBottom: 12 }}>
           <div className="music-cover large">
             <span className="music-cover-letter" aria-hidden="true">{info.title.charAt(0).toUpperCase()}</span>
-            <img src={`/api/v1/music/albums/${info.id}/cover`} alt="" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
+            <MusicArtwork path={`/api/v1/music/albums/${info.id}/cover`} loading="eager" />
           </div>
           <div className="col" style={{ gap: 6 }}>
             <div className="row" style={{ gap: 8 }}>

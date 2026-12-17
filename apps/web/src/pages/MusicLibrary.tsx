@@ -5,6 +5,7 @@ import { navigate } from "../App.js";
 import { IconPlay, IconPlus, IconRefresh, IconSearch, IconTrash } from "../components/icons.js";
 import { Badge, ConfirmDialog, Empty, Loading, Modal, PageHead, Panel, Tabs, Toolbar, useDebounced, useToast } from "../components/ui.js";
 import { useMusicPlayer, type PlayableTrack } from "../components/MusicPlayer.js";
+import { MusicArtwork } from "../components/MusicArtwork.js";
 
 interface ArtistRow {
   id: string;
@@ -281,7 +282,7 @@ export function MusicLibraryPage({ canManage }: { canManage: boolean }) {
                         >
                           <div className="music-cover round">
                             <span className="music-cover-letter" aria-hidden="true">{artist.name.charAt(0).toUpperCase()}</span>
-                            <img src={`/api/v1/music/artists/${artist.id}/image`} alt="" loading="lazy" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
+                            <MusicArtwork path={`/api/v1/music/artists/${artist.id}/image`} />
                           </div>
                           <div className="music-card-title">{artist.name}</div>
                           <div className="music-card-sub">{artist.albumCount} album{artist.albumCount === 1 ? "" : "s"} · {artist.trackCount} track{artist.trackCount === 1 ? "" : "s"}</div>
@@ -313,7 +314,7 @@ export function MusicLibraryPage({ canManage }: { canManage: boolean }) {
                         >
                           <div className="music-cover">
                             <span className="music-cover-letter" aria-hidden="true">{album.title.charAt(0).toUpperCase()}</span>
-                            <img src={`/api/v1/music/albums/${album.id}/cover`} alt="" loading="lazy" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
+                            <MusicArtwork path={`/api/v1/music/albums/${album.id}/cover`} />
                           </div>
                           <div className="music-card-title">{album.title}</div>
                           <div className="music-card-sub">{album.artistName}{album.year ? ` · ${album.year}` : ""}</div>

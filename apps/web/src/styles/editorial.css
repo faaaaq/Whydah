@@ -1180,6 +1180,102 @@ body:has(.global-music-player) .main {
   }
 }
 
+/* ── MediaMonkey-style half-star rating ─────────────────────────────────── */
+
+.star-rating {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  line-height: 0;
+  vertical-align: middle;
+}
+
+.star-rating-visual {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.star-slot {
+  position: relative;
+  display: inline-block;
+  flex: none;
+}
+
+.star-base,
+.star-fill {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.star-base svg,
+.star-fill svg {
+  display: block;
+  flex: none;
+}
+
+.star-base path {
+  fill: transparent;
+  stroke: var(--text-3);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  opacity: 0.65;
+}
+
+.star-fill {
+  overflow: hidden;
+}
+
+.star-fill path {
+  fill: var(--accent);
+  stroke: var(--accent);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+.star-rating-hits {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  cursor: pointer;
+}
+
+.star-rating-hits button {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.star-rating-hits button:focus-visible {
+  opacity: 0.3;
+  background: var(--accent-soft);
+  box-shadow: var(--focus-ring);
+}
+
+.star-rating.readonly .star-base path {
+  opacity: 0.45;
+}
+
+.mm-now-rating {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+  margin-top: 2px;
+}
+
+.mm-track-table .star-rating {
+  vertical-align: middle;
+}
+
 /* ── MediaMonkey-style Player workspace ─────────────────────────────────── */
 
 .mm-player-page .page-head {
@@ -1315,6 +1411,11 @@ body:has(.global-music-player) .main {
   font-size: var(--text-xs);
 }
 
+.mm-tree-create .mm-import-button {
+  grid-column: 1 / -1;
+  justify-content: center;
+}
+
 .mm-center {
   background: var(--surface-0);
 }
@@ -1431,29 +1532,36 @@ body:has(.global-music-player) .main {
 
 .mm-track-table:not(.mm-playlist-table) th:nth-child(3),
 .mm-track-table:not(.mm-playlist-table) td:nth-child(3) {
-  width: 19%;
+  width: 17%;
 }
 
 .mm-track-table:not(.mm-playlist-table) th:nth-child(4),
 .mm-track-table:not(.mm-playlist-table) td:nth-child(4) {
-  width: 21%;
+  width: 19%;
 }
 
 .mm-track-table:not(.mm-playlist-table) th:nth-child(5),
 .mm-track-table:not(.mm-playlist-table) td:nth-child(5) {
-  width: 64px;
+  width: 60px;
 }
 
 .mm-track-table:not(.mm-playlist-table) th:nth-child(6),
 .mm-track-table:not(.mm-playlist-table) td:nth-child(6) {
-  width: 96px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  width: 92px;
+  overflow: visible;
   white-space: nowrap;
 }
 
 .mm-track-table:not(.mm-playlist-table) th:nth-child(7),
 .mm-track-table:not(.mm-playlist-table) td:nth-child(7) {
+  width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mm-track-table:not(.mm-playlist-table) th:nth-child(8),
+.mm-track-table:not(.mm-playlist-table) td:nth-child(8) {
   width: 108px;
 }
 
@@ -1463,21 +1571,28 @@ body:has(.global-music-player) .main {
 
 .mm-playlist-table th:nth-child(3),
 .mm-playlist-table td:nth-child(3) {
-  width: 23%;
+  width: 21%;
 }
 
 .mm-playlist-table th:nth-child(4),
 .mm-playlist-table td:nth-child(4) {
-  width: 25%;
+  width: 23%;
 }
 
 .mm-playlist-table th:nth-child(5),
 .mm-playlist-table td:nth-child(5) {
-  width: 64px;
+  width: 60px;
 }
 
 .mm-playlist-table th:nth-child(6),
 .mm-playlist-table td:nth-child(6) {
+  width: 92px;
+  overflow: visible;
+  white-space: nowrap;
+}
+
+.mm-playlist-table th:nth-child(7),
+.mm-playlist-table td:nth-child(7) {
   width: 108px;
 }
 
@@ -1678,9 +1793,22 @@ body:has(.global-music-player) .main {
 }
 
 .mm-queue-scroll {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+}
+
+.mm-queue-virtual {
+  position: relative;
+  width: 100%;
+}
+
+.mm-queue-items {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
 }
 
 .mm-queue-empty {
@@ -1694,6 +1822,8 @@ body:has(.global-music-player) .main {
   display: flex;
   align-items: center;
   gap: 2px;
+  height: 52px;
+  box-sizing: border-box;
   padding: 3px 6px;
   border-bottom: 1px solid var(--border);
   border-left: 2px solid transparent;
@@ -1759,6 +1889,49 @@ body:has(.global-music-player) .main {
 
 .mm-queue-row.active .mm-queue-copy strong {
   color: var(--accent);
+}
+
+.mm-import-progress {
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  color: var(--text-2);
+  font-size: var(--text-xs);
+}
+
+.mm-import-result {
+  margin-top: var(--space-3);
+  padding: var(--space-4);
+  border-top: 2px solid var(--accent);
+  background: var(--surface-1);
+}
+
+.mm-import-result .kv {
+  margin: var(--space-3) 0 0;
+}
+
+.mm-unmatched-songs {
+  margin-top: var(--space-3);
+  color: var(--text-2);
+  font-size: var(--text-xs);
+}
+
+.mm-unmatched-songs summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+
+.mm-unmatched-songs ul {
+  max-height: 180px;
+  margin: var(--space-2) 0 0;
+  padding-left: 18px;
+  overflow-y: auto;
+}
+
+.mm-unmatched-songs li {
+  margin-bottom: 3px;
 }
 
 @media (max-width: 1180px) {

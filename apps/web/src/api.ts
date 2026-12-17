@@ -103,14 +103,14 @@ export function useApi<T>(key: unknown[], path: string | null, opts: { refetchIn
 
 export function useMutate<TVars = unknown, TResult = unknown>(
   fn: (vars: TVars) => Promise<TResult>,
-  opts: { invalidate?: unknown[][]; onSuccess?: (result: TResult) => void; onError?: (err: Error) => void } = {},
+  opts: { invalidate?: unknown[][]; onSuccess?: (result: TResult, variables: TVars) => void; onError?: (err: Error) => void } = {},
 ) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    onSuccess: (result) => {
+    onSuccess: (result, variables) => {
       for (const key of opts.invalidate ?? []) void qc.invalidateQueries({ queryKey: key });
-      opts.onSuccess?.(result);
+      opts.onSuccess?.(result, variables);
     },
     onError: opts.onError,
   });

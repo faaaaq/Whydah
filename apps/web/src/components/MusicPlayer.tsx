@@ -11,6 +11,8 @@ export interface PlayableTrack {
   albumTitle: string;
   albumId?: string;
   durationMs?: number;
+  /** MediaMonkey-compatible 0–100 half-star rating. */
+  rating?: number;
   format?: string;
   bitrate?: number;
 }
@@ -45,6 +47,7 @@ interface PlayerApi extends PlayerState {
   removeAt(index: number): void;
   clearQueue(): void;
   retry(): void;
+  updateTrackRating(trackId: string, rating: number): void;
 }
 
 const STORAGE_KEY = "whydah-music-player:v1";
@@ -246,6 +249,12 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
           audio.load();
           void audio.play().catch(() => undefined);
         }
+      },
+      updateTrackRating(trackId, rating) {
+        setState((prev) => ({
+          ...prev,
+          queue: prev.queue.map((track) => (track.trackId === trackId ? { ...track, rating } : track)),
+        }));
       },
     };
   }, [state, current, streamToken, playIndex]);

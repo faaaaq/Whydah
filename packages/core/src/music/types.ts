@@ -46,6 +46,8 @@ export interface MusicTrack {
   number: number;
   title: string;
   durationMs: number;
+  /** MediaMonkey-compatible rating from 0–100 (half-star = 10). */
+  rating?: number;
   createdAt: number;
   updatedAt: number;
 }

@@ -19,3 +19,4 @@ export * from "./streaming.js";
 export * from "./conversion.js";
 export * from "./playlists.js";
 export * from "./top-tracks.js";
+export * from "./media-monkey.js";

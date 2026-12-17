@@ -88,6 +88,7 @@ export class MusicPlaylistService {
         trackNumber: Number(entry.number ?? 1),
         disc: Number(entry.disc ?? 1),
         durationMs: Number(entry.duration_ms ?? 0),
+        rating: Math.min(100, Math.max(0, Number(entry.rating ?? 0) || 0)),
         fileId: entry.file_id ? String(entry.file_id) : null,
       })),
     };
@@ -163,7 +164,7 @@ export class MusicPlaylistService {
     );
     if (existing) throw new WhydahError("music_playlist_track_exists", "That track is already in the playlist.", { status: 409 });
     const ids = await this.currentTrackIds(id);
-    if (ids.length >= 500) throw new WhydahError("music_playlist_limit", "Playlists are limited to 500 tracks.", { status: 400 });
+    if (ids.length >= 10_000) throw new WhydahError("music_playlist_limit", "Playlists are limited to 10,000 tracks.", { status: 400 });
     await this.db.raw.transaction(async () => {
       await this.db.raw.run(`INSERT INTO music_library_playlist_entries (playlist_id, track_id, position) VALUES (?, ?, ?)`, [id, trackId, ids.length + 1]);
       await this.db.raw.run(`UPDATE music_library_playlists SET revision = revision + 1, updated_at = ? WHERE id = ?`, [Date.now(), id]);

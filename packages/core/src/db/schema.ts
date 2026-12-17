@@ -1072,6 +1072,8 @@ export const musicTracks = sqliteTable(
     number: integer("number").notNull(),
     title: text("title").notNull(),
     durationMs: integer("duration_ms").notNull().default(0),
+    /** MediaMonkey-compatible rating from 0–100 (half-star = 10). */
+    rating: integer("rating").notNull().default(0),
     createdAt: ts("created_at").notNull(),
     updatedAt: ts("updated_at").notNull(),
   },

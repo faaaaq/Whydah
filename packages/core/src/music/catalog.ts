@@ -88,6 +88,7 @@ export function mapTrack(row: Row): MusicTrack {
     number: Number(row.number ?? 1) || 1,
     title: String(row.title ?? ""),
     durationMs: Number(row.duration_ms ?? 0) || 0,
+    rating: Math.min(100, Math.max(0, Number(row.rating ?? 0) || 0)),
     createdAt: Number(row.created_at ?? 0),
     updatedAt: Number(row.updated_at ?? 0),
   };
@@ -648,13 +649,14 @@ export class MusicCatalog {
       albumTitle: string;
       albumId: string;
       durationMs: number;
+      rating: number;
       format: string;
       bitrate: number;
     }>;
     total: number;
   }> {
     const rows = await this.db.raw.all<Row>(
-      `SELECT f.id AS file_id, t.id AS track_id, t.title,
+      `SELECT f.id AS file_id, t.id AS track_id, t.title, t.rating,
          al.id AS album_id, al.title AS album_title, a.id AS artist_id, a.name AS artist_name,
          COALESCE(NULLIF(f.duration_ms, 0), t.duration_ms) AS duration_ms, f.format, f.bitrate
        FROM music_files f
@@ -673,10 +675,19 @@ export class MusicCatalog {
       albumTitle: String(row.album_title ?? ""),
       albumId: String(row.album_id ?? ""),
       durationMs: Number(row.duration_ms ?? 0) || 0,
+      rating: Math.min(100, Math.max(0, Number(row.rating ?? 0) || 0)),
       format: String(row.format ?? ""),
       bitrate: Number(row.bitrate ?? 0) || 0,
     }));
     return { items, total: items.length };
+  }
+
+  async setTrackRating(trackId: string, rating: number): Promise<{ trackId: string; rating: number }> {
+    const normalized = Math.min(100, Math.max(0, Math.round(rating / 10) * 10));
+    const row = await this.db.raw.get<{ id: string }>(`SELECT id FROM music_tracks WHERE id = ?`, [trackId]);
+    if (!row) throw new WhydahError("music_track_not_found", "Track not found", { status: 404 });
+    await this.db.raw.run(`UPDATE music_tracks SET rating = ?, updated_at = ? WHERE id = ?`, [normalized, Date.now(), trackId]);
+    return { trackId, rating: normalized };
   }
 
   async findAlbum(artistId: string, musicbrainzId: string): Promise<MusicAlbum | null> {

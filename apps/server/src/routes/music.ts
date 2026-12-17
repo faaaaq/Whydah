@@ -1,9 +1,11 @@
-import { createReadStream } from "node:fs";
-import { mkdir, stat, unlink } from "node:fs/promises";
-import { basename, extname, join } from "node:path";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdir, rename, rm, stat, unlink } from "node:fs/promises";
+import { basename, dirname, extname, join } from "node:path";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { badRequest, notFound, profileContentType, profileFileExtension, unauthorized, ulid } from "@whydah/core";
+import { badRequest, MediaMonkeyImporter, notFound, profileContentType, profileFileExtension, unauthorized, ulid } from "@whydah/core";
 import { guard, parse, SESSION_COOKIE } from "../http.js";
 import { createMusicStreamToken } from "../stream-token.js";
 
@@ -11,6 +13,15 @@ const pageQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(500).default(100),
 });
+
+const MMDB_TOKEN = /^[a-zA-Z0-9_-]{8,80}$/;
+const MMDB_CHUNK_BYTES = 32 * 1024 * 1024;
+const MMDB_MAX_BYTES = 512 * 1024 * 1024;
+const MMDB_MAX_CHUNKS = 256;
+
+function mmdbTempPath(configDir: string, token: string): string {
+  return join(configDir, "tmp", "media-monkey", `${token}.db`);
+}
 
 async function sendAudio(
   req: FastifyRequest,
@@ -267,6 +278,93 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
     return c.music.library.listFiles(query);
   });
 
+  app.patch("/music/tracks/:id/rating", async (req) => {
+    guard(req, "admin");
+    const { id } = req.params as { id: string };
+    const body = parse(z.object({ rating: z.number().int().min(0).max(100).multipleOf(10) }), req.body ?? {});
+    return c.music.catalog.setTrackRating(id, body.rating);
+  });
+
+  // ── MediaMonkey import ───────────────────────────────────────────────────
+  app.put("/music/import/media-monkey/chunks/:token", { bodyLimit: MMDB_CHUNK_BYTES }, async (req) => {
+    guard(req, "admin");
+    const token = (req.params as { token: string }).token;
+    if (!MMDB_TOKEN.test(token)) throw badRequest("Invalid MediaMonkey upload token");
+    const query = parse(
+      z.object({
+        index: z.coerce.number().int().min(0),
+        total: z.coerce.number().int().min(1).max(MMDB_MAX_CHUNKS),
+      }),
+      req.query ?? {},
+    );
+    if (query.index >= query.total) throw badRequest("Invalid MediaMonkey upload chunk index");
+    const dest = mmdbTempPath(c.music.configDir, token);
+    const partial = `${dest}.part`;
+    await mkdir(dirname(dest), { recursive: true });
+    if (query.index === 0) {
+      await rm(partial, { force: true }).catch(() => undefined);
+    } else {
+      const existing = await stat(partial).catch(() => null);
+      if (!existing?.isFile()) throw badRequest("MediaMonkey upload chunk is out of order; restart the upload");
+    }
+    const body = req.body as NodeJS.ReadableStream | undefined;
+    if (!body || typeof (body as { pipe?: unknown }).pipe !== "function") throw badRequest("Upload body is missing");
+    let bytes = 0;
+    const counter = new Transform({
+      transform(chunk: Buffer, _encoding, callback) {
+        bytes += chunk.length;
+        if (bytes > MMDB_CHUNK_BYTES) callback(badRequest("MediaMonkey upload chunk is too large"));
+        else callback(null, chunk);
+      },
+    });
+    try {
+      await pipeline(body, counter, createWriteStream(partial, { flags: query.index === 0 ? "w" : "a" }));
+      const size = (await stat(partial)).size;
+      if (size > MMDB_MAX_BYTES) throw badRequest("MediaMonkey database exceeds the 512 MB limit");
+      if (query.index === query.total - 1) {
+        await rename(partial, dest);
+        return { ok: true, size, complete: true };
+      }
+      return { ok: true, size, complete: false };
+    } catch (error) {
+      await unlink(partial).catch(() => undefined);
+      throw error;
+    }
+  });
+
+  app.delete("/music/import/media-monkey/chunks/:token", async (req) => {
+    guard(req, "admin");
+    const token = (req.params as { token: string }).token;
+    if (!MMDB_TOKEN.test(token)) throw badRequest("Invalid MediaMonkey upload token");
+    const dest = mmdbTempPath(c.music.configDir, token);
+    await rm(`${dest}.part`, { force: true }).catch(() => undefined);
+    await rm(dest, { force: true }).catch(() => undefined);
+    return { ok: true };
+  });
+
+  app.post("/music/import/media-monkey", async (req) => {
+    guard(req, "admin");
+    const body = parse(
+      z.object({
+        uploadId: z.string().regex(MMDB_TOKEN),
+        importRatings: z.boolean().default(true),
+        importPlaylists: z.boolean().default(true),
+      }),
+      req.body ?? {},
+    );
+    const file = mmdbTempPath(c.music.configDir, body.uploadId);
+    const info = await stat(file).catch(() => null);
+    if (!info?.isFile() || info.size === 0) throw badRequest("Upload a MediaMonkey MM.db database first");
+    try {
+      return await new MediaMonkeyImporter({ db: c.db }).importDatabase(file, {
+        importRatings: body.importRatings,
+        importPlaylists: body.importPlaylists,
+      });
+    } finally {
+      await rm(file, { force: true }).catch(() => undefined);
+    }
+  });
+
   app.get("/music/stream-token", async (req) => {
     guard(req, "readonly");
     const sessionToken = req.cookies[SESSION_COOKIE] ?? (req.headers["x-whydah-session"] as string | undefined);
@@ -511,7 +609,7 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
   app.put("/music/playlists/:id/tracks", async (req) => {
     guard(req, "admin");
     const { id } = req.params as { id: string };
-    const body = parse(z.object({ trackIds: z.array(z.string()).max(500), revision: z.number().int().min(1) }), req.body ?? {});
+    const body = parse(z.object({ trackIds: z.array(z.string()).max(10_000), revision: z.number().int().min(1) }), req.body ?? {});
     return { playlist: await c.music.playlists.reorder(id, body.trackIds, body.revision) };
   });
 

@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, useApi, useMutate } from "../api.js";
 import {
   IconArrowDown,
   IconArrowUp,
+  IconCloudDownload,
   IconDisc,
   IconList,
   IconMusic,
@@ -15,6 +16,8 @@ import {
 } from "../components/icons.js";
 import { Badge, ConfirmDialog, Empty, Loading, PageHead, useToast } from "../components/ui.js";
 import { formatClock, useMusicPlayer, type PlayableTrack } from "../components/MusicPlayer.js";
+import { StarRating } from "../components/StarRating.js";
+import { MediaMonkeyImport } from "../components/MediaMonkeyImport.js";
 
 interface TrackRow {
   id: string;
@@ -24,6 +27,7 @@ interface TrackRow {
   artistName: string;
   artistId: string;
   durationMs: number;
+  rating: number;
   number?: number;
   disc?: number;
   fileId: string | null;
@@ -37,6 +41,7 @@ interface PlayerTrackDto {
   albumTitle: string;
   albumId: string;
   durationMs: number;
+  rating: number;
   format: string;
   bitrate: number;
 }
@@ -55,13 +60,16 @@ interface PlaylistTrack {
   albumTitle: string;
   artistName: string;
   durationMs: number;
+  rating: number;
   fileId: string | null;
 }
 interface PlaylistDetail extends PlaylistSummary {
   tracks: PlaylistTrack[];
 }
 
-function toPlayable(track: { id: string; title: string; albumTitle?: string; artistName: string; durationMs?: number; fileId: string | null; albumId?: string }): PlayableTrack | null {
+const QUEUE_ROW_HEIGHT = 52;
+
+function toPlayable(track: { id: string; title: string; albumTitle?: string; artistName: string; durationMs?: number; rating?: number; fileId: string | null; albumId?: string }): PlayableTrack | null {
   if (!track.fileId) return null;
   return {
     fileId: track.fileId,
@@ -71,6 +79,7 @@ function toPlayable(track: { id: string; title: string; albumTitle?: string; art
     albumTitle: track.albumTitle ?? "",
     albumId: track.albumId,
     durationMs: track.durationMs,
+    rating: track.rating ?? 0,
   };
 }
 
@@ -102,6 +111,10 @@ export function MusicPlayerPage({ canManage }: { canManage: boolean }) {
   const [newPlaylistName, setNewPlaylistName] = useState("");
   const [deletePlaylist, setDeletePlaylist] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
+  const fullQueueRef = useRef<Promise<PlayableTrack[]> | null>(null);
+  const queueScrollRef = useRef<HTMLDivElement | null>(null);
+  const [queueView, setQueueView] = useState({ scrollTop: 0, height: 520 });
   const tracks = useApi<{ items: TrackRow[]; total: number }>(["music", "tracks", "player"], "/music/tracks?registered=1&limit=200");
   const playlists = useApi<{ items: PlaylistSummary[]; total: number }>(["music", "playlists"], "/music/playlists");
   const playlist = useApi<{ playlist: PlaylistDetail }>(
@@ -134,36 +147,73 @@ export function MusicPlayerPage({ canManage }: { canManage: boolean }) {
   );
   const [addTargetTrack, setAddTargetTrack] = useState<string | null>(null);
 
+  const rateTrack = useMutate(
+    ({ trackId, rating }: { trackId: string; rating: number }) =>
+      api<{ trackId: string; rating: number }>(`/music/tracks/${trackId}/rating`, { method: "PATCH", body: { rating } }),
+    {
+      invalidate: [["music", "tracks", "player"], ["music", "playlist"]],
+      onSuccess: (result, variables) => {
+        player.updateTrackRating(variables.trackId, result.rating);
+      },
+      onError: (error) => toast("error", error.message),
+    },
+  );
+
   const libraryRows = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return (tracks.data?.items ?? [])
       .filter((track) => !needle || `${track.title} ${track.artistName} ${track.albumTitle}`.toLowerCase().includes(needle))
       .map((track) => ({ track, item: toPlayable(track) }));
   }, [tracks.data, query]);
-  const libraryQueue = libraryRows.map((row) => row.item).filter((track): track is PlayableTrack => !!track);
   const playlistTracks: PlayableTrack[] = (playlist.data?.playlist.tracks ?? [])
     .map((track) => toPlayable(track))
     .filter((track): track is PlayableTrack => !!track);
   const detail = playlist.data?.playlist;
   const selectedSummary = playlists.data?.items.find((entry) => entry.id === selectedPlaylist);
 
+  const loadFullQueue = (): Promise<PlayableTrack[]> => {
+    if (!fullQueueRef.current) {
+      fullQueueRef.current = api<{ items: PlayerTrackDto[]; total: number }>("/music/player/tracks").then((data) =>
+        data.items.map((track) => ({
+          fileId: track.fileId,
+          trackId: track.id,
+          title: track.title,
+          artistName: track.artistName,
+          albumTitle: track.albumTitle,
+          albumId: track.albumId,
+          durationMs: track.durationMs,
+          rating: track.rating ?? 0,
+          format: track.format,
+          bitrate: track.bitrate,
+        })),
+      ).catch((error) => {
+        fullQueueRef.current = null;
+        throw error;
+      });
+    }
+    return fullQueueRef.current;
+  };
+
+  const playFromLibrary = async (trackId: string) => {
+    try {
+      const list = await loadFullQueue();
+      const index = list.findIndex((track) => track.trackId === trackId);
+      if (index < 0) {
+        toast("info", "That track is no longer in the playable library");
+        return;
+      }
+      player.playQueue(list, index);
+    } catch (error) {
+      toast("error", error instanceof Error ? error.message : String(error));
+    }
+  };
+
   /** Loads the complete playable library and starts it (all or shuffled). */
   const startAll = async (shuffle: boolean) => {
     if (startingAll) return;
     setStartingAll(shuffle ? "shuffle" : "play");
     try {
-      const data = await api<{ items: PlayerTrackDto[]; total: number }>("/music/player/tracks");
-      const list: PlayableTrack[] = data.items.map((track) => ({
-        fileId: track.fileId,
-        trackId: track.id,
-        title: track.title,
-        artistName: track.artistName,
-        albumTitle: track.albumTitle,
-        albumId: track.albumId,
-        durationMs: track.durationMs,
-        format: track.format,
-        bitrate: track.bitrate,
-      }));
+      const list = await loadFullQueue();
       if (list.length === 0) {
         toast("info", "No playable tracks in the library");
         return;
@@ -204,12 +254,35 @@ export function MusicPlayerPage({ canManage }: { canManage: boolean }) {
     toast(added > 0 ? "ok" : "info", `${added} track${added === 1 ? "" : "s"} added from the queue`);
   };
 
-  const queueWindow = (() => {
-    const windowSize = 100;
-    const total = player.queue.length;
-    const start = total <= windowSize ? 0 : Math.max(0, Math.min(player.index - 25, total - windowSize));
-    return { total, start, rows: player.queue.slice(start, start + windowSize) };
-  })();
+  const hasQueue = player.queue.length > 0;
+  useEffect(() => {
+    const node = queueScrollRef.current;
+    if (!node) return;
+    const update = () => setQueueView({ scrollTop: node.scrollTop, height: node.clientHeight || 520 });
+    update();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    observer?.observe(node);
+    return () => observer?.disconnect();
+  }, [hasQueue]);
+
+  useEffect(() => {
+    const node = queueScrollRef.current;
+    if (!node || !hasQueue) return;
+    const rowTop = player.index * QUEUE_ROW_HEIGHT;
+    const rowBottom = rowTop + QUEUE_ROW_HEIGHT;
+    const viewTop = node.scrollTop;
+    const viewBottom = viewTop + (node.clientHeight || 520);
+    if (rowTop < viewTop || rowBottom > viewBottom) {
+      node.scrollTop = Math.max(0, rowTop - Math.floor((node.clientHeight || 520) / 2) + QUEUE_ROW_HEIGHT / 2);
+      setQueueView({ scrollTop: node.scrollTop, height: node.clientHeight || 520 });
+    }
+  }, [player.index, hasQueue, player.queue.length]);
+
+  const queueStart = Math.max(0, Math.floor(queueView.scrollTop / QUEUE_ROW_HEIGHT) - 5);
+  const queueEnd = hasQueue
+    ? Math.min(player.queue.length, Math.ceil((queueView.scrollTop + queueView.height) / QUEUE_ROW_HEIGHT) + 5)
+    : 0;
+  const queueRows = player.queue.slice(queueStart, queueEnd);
 
   return (
     <div className="mm-player-page">
@@ -276,6 +349,9 @@ export function MusicPlayerPage({ canManage }: { canManage: boolean }) {
               <button className="btn sm" disabled={!newPlaylistName.trim() || createPlaylist.isPending} onClick={() => createPlaylist.mutate(newPlaylistName.trim())}>
                 <IconPlus size={14} /> Create
               </button>
+              <button className="btn sm ghost mm-import-button" onClick={() => setImportOpen(true)} title="Import playlists and ratings from a MediaMonkey MM.db file">
+                <IconCloudDownload size={14} /> Import MediaMonkey
+              </button>
             </div>
           )}
         </aside>
@@ -308,7 +384,7 @@ export function MusicPlayerPage({ canManage }: { canManage: boolean }) {
                 <span><strong>{tracks.data?.total ?? 0}</strong> registered tracks</span>
                 <span className="mm-meta-dot" aria-hidden="true">·</span>
                 <span>{libraryRows.length} shown{query ? " by filter" : ""}</span>
-                {(tracks.data?.total ?? 0) > 200 && <span className="mm-meta-note">Showing a 200-track preview; Play all / Shuffle all use the full library</span>}
+                {(tracks.data?.total ?? 0) > 200 && <span className="mm-meta-note">200-track preview · selecting a track or Play all queues the full library</span>}
               </>
             ) : (
               <>
@@ -332,6 +408,7 @@ export function MusicPlayerPage({ canManage }: { canManage: boolean }) {
                       <th>Artist</th>
                       <th>Album</th>
                       <th className="right">Time</th>
+                      <th>Rating</th>
                       <th>Format</th>
                       <th aria-label="Actions" />
                     </tr>
@@ -340,13 +417,13 @@ export function MusicPlayerPage({ canManage }: { canManage: boolean }) {
                     {libraryRows.map(({ track, item }, index) => {
                       const active = !!item && player.current?.fileId === item.fileId;
                       return (
-                        <tr key={track.id} className={active ? "active-row mm-playing-row" : undefined} onDoubleClick={() => item && player.play(item, libraryQueue)}>
+                        <tr key={track.id} className={active ? "active-row mm-playing-row" : undefined} onDoubleClick={() => item && void playFromLibrary(track.id)}>
                           <td className="right num muted mm-index">{index + 1}</td>
                           <td>
                             <button
                               className="mm-track-title"
                               disabled={!item}
-                              onClick={() => item && player.play(item, libraryQueue)}
+                              onClick={() => item && void playFromLibrary(track.id)}
                               title={item ? `Play ${track.title}` : "Track has no registered audio file"}
                             >
                               {track.title}
@@ -355,10 +432,19 @@ export function MusicPlayerPage({ canManage }: { canManage: boolean }) {
                           <td className="truncate">{track.artistName}</td>
                           <td className="truncate">{track.albumTitle}</td>
                           <td className="right num muted">{formatClock((track.durationMs ?? 0) / 1000)}</td>
+                          <td className="mm-rating-cell">
+                            <StarRating
+                              value={track.rating ?? 0}
+                              readOnly={!canManage}
+                              size={14}
+                              label={`Rating for ${track.title}`}
+                              onChange={(rating) => rateTrack.mutate({ trackId: track.id, rating })}
+                            />
+                          </td>
                           <td className="small muted">{track.files[0]?.format?.toUpperCase()}{track.files[0]?.bitrate ? ` · ${track.files[0].bitrate}` : ""}</td>
                           <td>
                             <div className="mm-row-actions">
-                              <button className="btn ghost icon sm" disabled={!item} onClick={() => item && player.play(item, libraryQueue)} title="Play" aria-label={`Play ${track.title}`}><IconPlay size={13} /></button>
+                              <button className="btn ghost icon sm" disabled={!item} onClick={() => item && void playFromLibrary(track.id)} title="Play" aria-label={`Play ${track.title}`}><IconPlay size={13} /></button>
                               <button className="btn ghost icon sm" disabled={!item} onClick={() => item && player.enqueue(item, true)} title="Play next" aria-label={`Play ${track.title} next`}><IconNext size={13} /></button>
                               {canManage && (
                                 addTargetTrack === track.id ? (
@@ -404,6 +490,7 @@ export function MusicPlayerPage({ canManage }: { canManage: boolean }) {
                     <th>Artist</th>
                     <th>Album</th>
                     <th className="right">Time</th>
+                    <th>Rating</th>
                     <th aria-label="Actions" />
                   </tr>
                 </thead>
@@ -422,6 +509,15 @@ export function MusicPlayerPage({ canManage }: { canManage: boolean }) {
                         <td className="truncate">{track.artistName}</td>
                         <td className="truncate">{track.albumTitle}</td>
                         <td className="right num muted">{formatClock((track.durationMs ?? 0) / 1000)}</td>
+                        <td className="mm-rating-cell">
+                          <StarRating
+                            value={track.rating ?? 0}
+                            readOnly={!canManage}
+                            size={14}
+                            label={`Rating for ${track.title}`}
+                            onChange={(rating) => rateTrack.mutate({ trackId: track.id, rating })}
+                          />
+                        </td>
                         <td>
                           <div className="mm-row-actions">
                             <button className="btn ghost icon sm" disabled={index === 0} onClick={() => moveTrack(index, -1)} title="Move up" aria-label={`Move ${track.title} up`}><IconArrowUp size={13} /></button>
@@ -450,6 +546,17 @@ export function MusicPlayerPage({ canManage }: { canManage: boolean }) {
                 <strong title={player.current.title}>{player.current.title}</strong>
                 <span title={player.current.artistName}>{player.current.artistName}</span>
                 {player.current.albumTitle && <span title={player.current.albumTitle}>{player.current.albumTitle}</span>}
+                <div className="mm-now-rating">
+                  <StarRating
+                    value={player.current.rating ?? 0}
+                    readOnly={!canManage || !player.current.trackId}
+                    size={20}
+                    label={`Rating for ${player.current.title}`}
+                    onChange={(rating) => {
+                      if (player.current?.trackId) rateTrack.mutate({ trackId: player.current.trackId, rating });
+                    }}
+                  />
+                </div>
                 <Badge tone={player.playing ? "accent" : undefined}>{player.loading ? "Loading" : player.playing ? "Playing" : "Paused"}</Badge>
               </div>
             ) : (
@@ -461,37 +568,47 @@ export function MusicPlayerPage({ canManage }: { canManage: boolean }) {
           </div>
           {player.queue.length > 0 && (
             <div className="mm-side-subhead">
-              <span>
-                {queueWindow.total > 100
-                  ? `Showing ${queueWindow.start + 1}–${queueWindow.start + queueWindow.rows.length} of ${queueWindow.total}`
-                  : `${queueWindow.total} queued`}
-              </span>
+              <span>{player.queue.length.toLocaleString()} queued</span>
               <button className="linklike" onClick={() => player.clearQueue()}>Clear</button>
             </div>
           )}
-          <div className="mm-queue-scroll">
+          <div
+            className="mm-queue-scroll"
+            ref={queueScrollRef}
+            onScroll={(event) => {
+              const node = event.currentTarget;
+              setQueueView({ scrollTop: node.scrollTop, height: node.clientHeight || 520 });
+            }}
+          >
             {player.queue.length === 0 ? (
               <div className="mm-queue-empty">The playing list is empty.</div>
-            ) : queueWindow.rows.map((track, offset) => {
-              const index = queueWindow.start + offset;
-              const active = index === player.index;
-              return (
-                <div key={`${track.fileId}-${index}`} className={`mm-queue-row ${active ? "active" : ""}`}>
-                  <button className="mm-queue-pick" onClick={() => player.playQueue(player.queue, index)} title={`Play ${track.title}`}>
-                    {active ? <IconDisc size={15} /> : <span className="num small">{index + 1}</span>}
-                    <span className="mm-queue-copy">
-                      <strong>{track.title}</strong>
-                      <span>{track.artistName}{track.albumTitle ? ` · ${track.albumTitle}` : ""}</span>
-                    </span>
-                  </button>
-                  <button className="btn ghost icon sm" onClick={() => player.removeAt(index)} title="Remove from playing list" aria-label={`Remove ${track.title}`}><IconX size={13} /></button>
+            ) : (
+              <div className="mm-queue-virtual" style={{ height: player.queue.length * QUEUE_ROW_HEIGHT }}>
+                <div className="mm-queue-items" style={{ transform: `translateY(${queueStart * QUEUE_ROW_HEIGHT}px)` }}>
+                  {queueRows.map((track, offset) => {
+                    const index = queueStart + offset;
+                    const active = index === player.index;
+                    return (
+                      <div key={`${track.fileId}-${index}`} className={`mm-queue-row ${active ? "active" : ""}`}>
+                        <button className="mm-queue-pick" onClick={() => player.playQueue(player.queue, index)} title={`Play ${track.title}`}>
+                          {active ? <IconDisc size={15} /> : <span className="num small">{index + 1}</span>}
+                          <span className="mm-queue-copy">
+                            <strong>{track.title}</strong>
+                            <span>{track.artistName}{track.albumTitle ? ` · ${track.albumTitle}` : ""}</span>
+                          </span>
+                        </button>
+                        <button className="btn ghost icon sm" onClick={() => player.removeAt(index)} title="Remove from playing list" aria-label={`Remove ${track.title}`}><IconX size={13} /></button>
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
+              </div>
+            )}
           </div>
         </aside>
       </div>
 
+      {importOpen && <MediaMonkeyImport onClose={() => setImportOpen(false)} />}
       {deletePlaylist && (
         <ConfirmDialog
           title="Delete playlist?"
