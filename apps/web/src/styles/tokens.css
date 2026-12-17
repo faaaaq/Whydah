@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────────────────────
-   Whydah design tokens. Warm editorial surfaces in both color schemes.
+   Whydah design tokens. Cold slate ink with aged-copper editorial accents.
    ───────────────────────────────────────────────────────────────────────── */
 
 :root {
@@ -50,62 +50,62 @@
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #12110f;
-  --surface-0: #171512;
-  --surface-1: #1d1a16;
-  --surface-2: #252119;
-  --surface-3: #30291f;
-  --surface-hover: #29231b;
-  --border: #3b3328;
-  --border-strong: #5a4c38;
-  --text-1: #f4efe5;
-  --text-2: #cbbfab;
-  --text-3: #aa9e89;
-  --accent: #e7b45a;
-  --accent-strong: #f2c978;
-  --accent-soft: rgba(231, 180, 90, 0.13);
-  --accent-text: #211809;
-  --ok: #83ca8f;
-  --ok-soft: rgba(131, 202, 143, 0.12);
-  --warn: #edb35c;
-  --warn-soft: rgba(237, 179, 92, 0.12);
-  --danger: #ef8b7e;
-  --danger-soft: rgba(239, 139, 126, 0.12);
-  --info: #91b9d5;
-  --info-soft: rgba(145, 185, 213, 0.12);
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.32);
-  --shadow-2: 0 14px 36px rgba(0, 0, 0, 0.38);
-  --focus-ring: 0 0 0 2px var(--surface-0), 0 0 0 4px rgba(231, 180, 90, 0.62);
-  --hero-rule: rgba(231, 180, 90, 0.42);
+  --bg: #0f1215;
+  --surface-0: #14181c;
+  --surface-1: #191e23;
+  --surface-2: #21272d;
+  --surface-3: #2a3239;
+  --surface-hover: #242b31;
+  --border: #2d363e;
+  --border-strong: #414c56;
+  --text-1: #e8edf1;
+  --text-2: #b4bfca;
+  --text-3: #8894a0;
+  --accent: #c3684d;
+  --accent-strong: #d67c60;
+  --accent-soft: rgba(195, 104, 77, 0.15);
+  --accent-text: #170806;
+  --ok: #79bd95;
+  --ok-soft: rgba(121, 189, 149, 0.12);
+  --warn: #d6a75f;
+  --warn-soft: rgba(214, 167, 95, 0.12);
+  --danger: #e27b6f;
+  --danger-soft: rgba(226, 123, 111, 0.12);
+  --info: #7fa9cb;
+  --info-soft: rgba(127, 169, 203, 0.12);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.34);
+  --shadow-2: 0 14px 36px rgba(0, 0, 0, 0.4);
+  --focus-ring: 0 0 0 2px var(--surface-0), 0 0 0 4px rgba(195, 104, 77, 0.58);
+  --hero-rule: rgba(195, 104, 77, 0.4);
 }
 
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #f3efe7;
-  --surface-0: #fbf8f1;
-  --surface-1: #fffdf8;
-  --surface-2: #ece5d8;
-  --surface-3: #dfd4c1;
-  --surface-hover: #f0e8da;
-  --border: #d7ccba;
-  --border-strong: #b7a78e;
-  --text-1: #29251f;
-  --text-2: #51483b;
-  --text-3: #716553;
-  --accent: #965715;
-  --accent-strong: #78420c;
-  --accent-soft: rgba(150, 87, 21, 0.11);
-  --accent-text: #fffaf0;
-  --ok: #2f7541;
-  --ok-soft: rgba(47, 117, 65, 0.1);
-  --warn: #945b0d;
-  --warn-soft: rgba(148, 91, 13, 0.1);
-  --danger: #b54235;
-  --danger-soft: rgba(181, 66, 53, 0.09);
-  --info: #356c91;
-  --info-soft: rgba(53, 108, 145, 0.09);
-  --shadow-1: 0 1px 2px rgba(62, 45, 22, 0.07);
-  --shadow-2: 0 14px 36px rgba(62, 45, 22, 0.13);
-  --focus-ring: 0 0 0 2px var(--surface-0), 0 0 0 4px rgba(150, 87, 21, 0.42);
-  --hero-rule: rgba(150, 87, 21, 0.38);
+  --bg: #f3f1ec;
+  --surface-0: #fbfaf7;
+  --surface-1: #ffffff;
+  --surface-2: #edeae2;
+  --surface-3: #ded9cd;
+  --surface-hover: #f0ede6;
+  --border: #d7d1c6;
+  --border-strong: #b0a696;
+  --text-1: #24211b;
+  --text-2: #514a40;
+  --text-3: #726a5d;
+  --accent: #8f4230;
+  --accent-strong: #723323;
+  --accent-soft: rgba(143, 66, 48, 0.11);
+  --accent-text: #fff6ef;
+  --ok: #2e7351;
+  --ok-soft: rgba(46, 115, 81, 0.1);
+  --warn: #8f5c14;
+  --warn-soft: rgba(143, 92, 20, 0.1);
+  --danger: #ad3f34;
+  --danger-soft: rgba(173, 63, 52, 0.09);
+  --info: #356a8d;
+  --info-soft: rgba(53, 106, 141, 0.09);
+  --shadow-1: 0 1px 2px rgba(35, 30, 24, 0.07);
+  --shadow-2: 0 14px 36px rgba(35, 30, 24, 0.13);
+  --focus-ring: 0 0 0 2px var(--surface-0), 0 0 0 4px rgba(143, 66, 48, 0.42);
+  --hero-rule: rgba(143, 66, 48, 0.34);
 }
