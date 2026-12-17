@@ -1418,12 +1418,67 @@ body:has(.global-music-player) .main {
 }
 
 .mm-track-table {
-  min-width: 760px;
+  width: 100%;
+  min-width: 720px;
+  table-layout: fixed;
   font-size: var(--text-sm);
 }
 
+.mm-track-table th:nth-child(1),
+.mm-track-table td:nth-child(1) {
+  width: 44px;
+}
+
+.mm-track-table:not(.mm-playlist-table) th:nth-child(3),
+.mm-track-table:not(.mm-playlist-table) td:nth-child(3) {
+  width: 19%;
+}
+
+.mm-track-table:not(.mm-playlist-table) th:nth-child(4),
+.mm-track-table:not(.mm-playlist-table) td:nth-child(4) {
+  width: 21%;
+}
+
+.mm-track-table:not(.mm-playlist-table) th:nth-child(5),
+.mm-track-table:not(.mm-playlist-table) td:nth-child(5) {
+  width: 64px;
+}
+
+.mm-track-table:not(.mm-playlist-table) th:nth-child(6),
+.mm-track-table:not(.mm-playlist-table) td:nth-child(6) {
+  width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mm-track-table:not(.mm-playlist-table) th:nth-child(7),
+.mm-track-table:not(.mm-playlist-table) td:nth-child(7) {
+  width: 108px;
+}
+
 .mm-playlist-table {
-  min-width: 600px;
+  min-width: 580px;
+}
+
+.mm-playlist-table th:nth-child(3),
+.mm-playlist-table td:nth-child(3) {
+  width: 23%;
+}
+
+.mm-playlist-table th:nth-child(4),
+.mm-playlist-table td:nth-child(4) {
+  width: 25%;
+}
+
+.mm-playlist-table th:nth-child(5),
+.mm-playlist-table td:nth-child(5) {
+  width: 64px;
+}
+
+.mm-playlist-table th:nth-child(6),
+.mm-playlist-table td:nth-child(6) {
+  width: 108px;
 }
 
 .mm-track-table th {
