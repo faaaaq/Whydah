@@ -46,6 +46,8 @@ interface PlayerApi extends PlayerState {
   enqueue(track: PlayableTrack, playNext?: boolean): void;
   removeAt(index: number): void;
   clearQueue(): void;
+  /** Stops playback, clears the persisted queue, and dismisses the bar. */
+  closePlayer(): void;
   retry(): void;
   updateTrackRating(trackId: string, rating: number): void;
 }
@@ -107,6 +109,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     loading: false,
   });
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playerBarRef = useRef<HTMLDivElement | null>(null);
   const current = state.queue[state.index] ?? null;
   const hasCurrent = Boolean(current);
   const [streamToken, setStreamToken] = useState<string | null>(null);
@@ -119,6 +122,11 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     try {
+      // Closing the player intentionally forgets the queue.
+      if (state.queue.length === 0) {
+        localStorage.removeItem(STORAGE_KEY);
+        return;
+      }
       // Small queues persist whole; very large queues persist the current
       // track plus the next 499 entries (restored at index 0) so a "Play all"
       // queue restores onto the track that was playing.
@@ -242,6 +250,16 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       clearQueue() {
         setState((prev) => ({ ...prev, queue: [], index: 0, playing: false, error: null, loading: false }));
       },
+      closePlayer() {
+        const audio = audioRef.current;
+        if (audio) {
+          audio.pause();
+          audio.removeAttribute("src");
+          audio.load();
+        }
+        localStorage.removeItem(STORAGE_KEY);
+        setState((prev) => ({ ...prev, queue: [], index: 0, playing: false, error: null, loading: false }));
+      },
       retry() {
         setState((prev) => ({ ...prev, error: null, loading: true, playing: true }));
         const audio = audioRef.current;
@@ -333,6 +351,29 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
 
   const progress = useProgress(audioRef, current);
 
+  // Keep page content clear of the player at every width by measuring the
+  // bar instead of guessing wrapped heights in CSS media queries.
+  useEffect(() => {
+    if (!hasCurrent) {
+      document.documentElement.style.removeProperty("--whydah-player-h");
+      return;
+    }
+    const bar = playerBarRef.current;
+    if (!bar) return;
+    const update = () => {
+      const height = Math.ceil(bar.getBoundingClientRect().height);
+      if (height > 0) document.documentElement.style.setProperty("--whydah-player-h", `${height}px`);
+    };
+    update();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    observer?.observe(bar);
+    window.addEventListener("resize", update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [hasCurrent]);
+
   return (
     <MusicPlayerContext.Provider value={api}>
       {children}
@@ -363,7 +404,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
         }}
       />
       {current && (
-        <div className="music-player-bar global-music-player" role="region" aria-label="Music player">
+        <div ref={playerBarRef} className="music-player-bar global-music-player" role="region" aria-label="Music player">
           <div className="music-player-now">
             <div className="music-player-title">{current.title}</div>
             <div className="music-player-sub">{current.artistName}{current.albumTitle ? ` · ${current.albumTitle}` : ""}</div>
@@ -413,7 +454,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
               style={{ width: 80 }}
             />
             <span className="small muted">{state.queue.length ? `${state.index + 1}/${state.queue.length}` : ""}</span>
-            <button className="btn ghost sm" onClick={() => api.clearQueue()} aria-label="Close player" title="Close player"><IconX size={14} /></button>
+            <button className="btn ghost sm" onClick={() => api.closePlayer()} aria-label="Close player and stop playback" title="Close player"><IconX size={14} /></button>
           </div>
         </div>
       )}
