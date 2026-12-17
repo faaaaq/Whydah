@@ -208,6 +208,15 @@ Deployment modules (embedded engines, VPN) must also exist in the image. Full in
 [deploy/DEPLOY.md](deploy/DEPLOY.md); image publishing and release checklist:
 [deploy/DOCKERHUB.md](deploy/DOCKERHUB.md).
 
+### Music modules
+
+Two optional feature modules add music support (both off by default):
+
+- **Music** (`music`) — MusicBrainz catalog, folder scanning and reviewed import, tagging/organizing with rollback, Tidal-first acquisition with YouTube fallback, playlist/artist monitors, quality profiles, transcoding, stream cache and the browser player. See [docs/MUSIC.md](docs/MUSIC.md).
+- **Music server** (`music-server`) — a Subsonic-compatible API at `/rest/*` on the same host and port, with per-user credentials and an optional shared legacy token. It requires the Music module. See [docs/MUSIC_SERVER.md](docs/MUSIC_SERVER.md).
+
+The `base` and `full` images include `fpcalc` (Chromaprint) and `yt-dlp`; the native Tidal client needs no Python. Set `WHYDAH_TIDAL_PROVIDER` to use an external provider script instead.
+
 ## Repository layout
 
 ```

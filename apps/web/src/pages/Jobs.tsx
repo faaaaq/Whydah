@@ -57,8 +57,8 @@ export function JobsPage() {
   const stats = jobs.data?.stats;
   return (
     <>
-      <PageHead title="Background jobs" sub="Priority queue, resource limits, retries and failures — nothing disappears silently" />
-      <div className="grid cols-4" style={{ marginBottom: 16 }}>
+      <PageHead eyebrow="Operations" title="Background jobs" sub="Priority queue, resource limits, retries and failures — nothing disappears silently" />
+      <div className="grid cols-4 jobs-stats" style={{ marginBottom: 16 }}>
         <Stat label="Running" value={stats?.running ?? "—"} />
         <Stat label="Queued" value={stats?.queued ?? "—"} />
         <Stat label="Failed" value={stats?.failed ?? "—"} tone={stats && stats.failed > 0 ? "danger" : undefined} />

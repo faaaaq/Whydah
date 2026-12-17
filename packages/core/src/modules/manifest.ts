@@ -12,7 +12,16 @@
  * The manifest is pure data so both the server and tooling can consume it.
  */
 
-export type ModuleId = "core" | "embedded-engines" | "vpn" | "anime" | "playback" | "requests" | "subtitles";
+export type ModuleId =
+  | "core"
+  | "embedded-engines"
+  | "vpn"
+  | "anime"
+  | "playback"
+  | "requests"
+  | "subtitles"
+  | "music"
+  | "music-server";
 
 export type ModuleKind = "core" | "feature" | "deployment";
 
@@ -86,6 +95,23 @@ export const MODULE_MANIFEST: readonly ModuleManifest[] = [
     dependsOn: ["core"],
     defaultEnabled: false,
   },
+  {
+    id: "music",
+    name: "Music",
+    description:
+      "Music catalog, library scanning and import, Tidal/YouTube acquisition, tagging, playback and quality profiles.",
+    kind: "feature",
+    dependsOn: ["core"],
+    defaultEnabled: false,
+  },
+  {
+    id: "music-server",
+    name: "Music server (Subsonic)",
+    description: "Subsonic-compatible API for existing music clients, served on the same port at /rest/*.",
+    kind: "feature",
+    dependsOn: ["core", "music"],
+    defaultEnabled: false,
+  },
 ] as const;
 
 export const MODULE_IDS = MODULE_MANIFEST.map((module) => module.id);
@@ -111,5 +137,7 @@ export function moduleAvailability(env: Record<string, string | undefined> = {})
     playback: true,
     requests: true,
     subtitles: true,
+    music: true,
+    "music-server": true,
   };
 }

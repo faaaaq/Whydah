@@ -3,6 +3,9 @@ import { api, setCsrf, useApi, type AuthStatus } from "./api.js";
 import { Shell } from "./components/Shell.js";
 import { SetupPage, LoginPage } from "./pages/Auth.js";
 import { ModulesProvider, FALLBACK_MODULES, type ModulesResponse } from "./modules.js";
+import { MusicPlayerProvider } from "./components/MusicPlayer.js";
+import { parseRoute, routeAllowed, type Route } from "./navigation.js";
+export type { Route } from "./navigation.js";
 
 const DashboardPage = lazy(() => import("./pages/Dashboard.js").then((m) => ({ default: m.DashboardPage })));
 const LibraryPage = lazy(() => import("./pages/Library.js").then((m) => ({ default: m.LibraryPage })));
@@ -20,58 +23,16 @@ const CalendarPage = lazy(() => import("./pages/Calendar.js").then((m) => ({ def
 const CollectionsPage = lazy(() => import("./pages/Collections.js").then((m) => ({ default: m.CollectionsPage })));
 const RequestsPage = lazy(() => import("./pages/Requests.js").then((m) => ({ default: m.RequestsPage })));
 const SubtitlesPage = lazy(() => import("./pages/Subtitles.js").then((m) => ({ default: m.SubtitlesPage })));
+const MusicLibraryPage = lazy(() => import("./pages/MusicLibrary.js").then((m) => ({ default: m.MusicLibraryPage })));
+const MusicArtistPage = lazy(() => import("./pages/MusicDetail.js").then((m) => ({ default: m.MusicArtistPage })));
+const MusicAlbumPage = lazy(() => import("./pages/MusicDetail.js").then((m) => ({ default: m.MusicAlbumPage })));
+const MusicImportPage = lazy(() => import("./pages/MusicImport.js").then((m) => ({ default: m.MusicImportPage })));
+const MusicOrganizePage = lazy(() => import("./pages/MusicOrganize.js").then((m) => ({ default: m.MusicOrganizePage })));
+const MusicWantedPage = lazy(() => import("./pages/MusicWanted.js").then((m) => ({ default: m.MusicWantedPage })));
+const MusicPlayerPage = lazy(() => import("./pages/MusicPlayerPage.js").then((m) => ({ default: m.MusicPlayerPage })));
+const MusicDiscoverPage = lazy(() => import("./pages/MusicDiscover.js").then((m) => ({ default: m.MusicDiscoverPage })));
+const MusicServerPage = lazy(() => import("./pages/MusicServer.js").then((m) => ({ default: m.MusicServerPage })));
 const InvitePage = lazy(() => import("./pages/Invite.js").then((m) => ({ default: m.InvitePage })));
-
-export type Route =
-  | { name: "dashboard" }
-  | { name: "calendar" }
-  | { name: "collections" }
-  | { name: "requests" }
-  | { name: "library"; kind: "movie" | "series" | "anime" }
-  | { name: "item"; kind: "movie" | "series" | "anime"; id: string }
-  | { name: "discover" }
-  | { name: "activity" }
-  | { name: "playback" }
-  | { name: "announcements" }
-  | { name: "indexers" }
-  | { name: "torrents" }
-  | { name: "usenet" }
-  | { name: "jobs" }
-  | { name: "subtitles" }
-  | { name: "settings"; section?: string };
-
-const ROUTES: Record<string, Route> = {
-  "": { name: "dashboard" },
-  "/": { name: "dashboard" },
-  "/calendar": { name: "calendar" },
-  "/collections": { name: "collections" },
-  "/requests": { name: "requests" },
-  "/movies": { name: "library", kind: "movie" },
-  "/series": { name: "library", kind: "series" },
-  "/anime": { name: "library", kind: "anime" },
-  "/discover": { name: "discover" },
-  "/activity": { name: "activity" },
-  "/playback": { name: "playback" },
-  "/announcements": { name: "announcements" },
-  "/indexers": { name: "indexers" },
-  "/torrents": { name: "torrents" },
-  "/usenet": { name: "usenet" },
-  "/jobs": { name: "jobs" },
-  "/subtitles": { name: "subtitles" },
-  "/settings": { name: "settings" },
-};
-
-function parseRoute(path: string): Route {
-  const clean = path.replace(/\/+$/, "") || "/";
-  if (ROUTES[clean]) return ROUTES[clean]!;
-  const item = /^\/(movies|series|anime)\/([^/]+)$/.exec(clean);
-  if (item) {
-    const kind = item[1] === "movies" ? "movie" : item[1] === "series" ? "series" : "anime";
-    return { name: "item", kind, id: item[2]! };
-  }
-  if (clean.startsWith("/settings/")) return { name: "settings", section: clean.slice("/settings/".length) };
-  return { name: "dashboard" };
-}
 
 export function navigate(path: string): void {
   if (window.location.pathname === path) return;
@@ -143,10 +104,7 @@ export function App() {
   if (modules.isLoading) return <PageFallback />;
 
   const moduleData = modules.data ?? FALLBACK_MODULES;
-  const enabledKinds = new Set(moduleData.capabilities.libraryKinds.map((kind) => kind.id));
-  const playbackEnabled = moduleData.modules.some((module) => module.id === "playback" && module.enabled);
   const requestsEnabled = moduleData.modules.some((module) => module.id === "requests" && module.enabled);
-  const subtitlesEnabled = moduleData.modules.some((module) => module.id === "subtitles" && module.enabled);
   const parsed = parseRoute(path);
   const user = auth.data.user!;
   const canRequest = user.role !== "readonly" && requestsEnabled;
@@ -158,20 +116,7 @@ export function App() {
     : scope === "full"
       ? { name: "dashboard" }
       : { name: "discover" };
-  const allowedForScope =
-    scope === "full"
-      ? true
-      : scope === "requests"
-        ? ["discover", "requests"].includes(parsed.name)
-        : ["calendar", "collections", "library", "item", "discover", "requests"].includes(parsed.name);
-  const route: Route =
-    ((parsed.name === "library" || parsed.name === "item") && !enabledKinds.has(parsed.kind)) ||
-    (parsed.name === "playback" && (user.role !== "admin" || !playbackEnabled)) ||
-    (parsed.name === "requests" && !requestsEnabled) ||
-    (parsed.name === "subtitles" && !subtitlesEnabled) ||
-    !allowedForScope
-      ? fallbackRoute
-      : parsed;
+  const route: Route = routeAllowed(parsed, user, moduleData) ? parsed : fallbackRoute;
   const content = (() => {
     switch (route.name) {
       case "dashboard":
@@ -184,6 +129,24 @@ export function App() {
         return <RequestsPage isAdmin={user.role === "admin"} canRequest={canRequest} />;
       case "subtitles":
         return <SubtitlesPage />;
+      case "music":
+        return <MusicLibraryPage canManage={user.role === "admin"} />;
+      case "music-artist":
+        return <MusicArtistPage key={route.id} id={route.id} canManage={user.role === "admin"} />;
+      case "music-album":
+        return <MusicAlbumPage key={route.id} id={route.id} canManage={user.role === "admin"} />;
+      case "music-import":
+        return <MusicImportPage canManage={user.role === "admin"} />;
+      case "music-organize":
+        return <MusicOrganizePage canManage={user.role === "admin"} />;
+      case "music-wanted":
+        return <MusicWantedPage canManage={user.role === "admin"} />;
+      case "music-player":
+        return <MusicPlayerPage canManage={user.role === "admin"} />;
+      case "music-discover":
+        return <MusicDiscoverPage canManage={user.role === "admin"} />;
+      case "music-server":
+        return <MusicServerPage />;
       case "library":
         return <LibraryPage key={route.kind} kind={route.kind} canManage={user.role === "admin"} />;
       case "item":
@@ -211,9 +174,11 @@ export function App() {
 
   return (
     <ModulesProvider value={moduleData}>
-      <Shell key={authVersion} route={route} user={user} onLogout={logout}>
-        <Suspense fallback={<PageFallback />}>{content}</Suspense>
-      </Shell>
+      <MusicPlayerProvider>
+        <Shell key={authVersion} route={route} user={user} onLogout={logout}>
+          <Suspense fallback={<PageFallback />}>{content}</Suspense>
+        </Shell>
+      </MusicPlayerProvider>
     </ModulesProvider>
   );
 }

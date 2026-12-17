@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import "./styles/base.css";
 import "./styles/components.css";
+import "./styles/editorial.css";
 import { App } from "./App.js";
 import { queryClient } from "./api.js";
 import { ToastProvider } from "./components/ui.js";

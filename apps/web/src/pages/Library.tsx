@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, useApi, useMutate, type LibraryItem } from "../api.js";
 import { navigate } from "../App.js";
-import { IconGrid, IconList, IconPlus, IconRefresh, IconSearch, IconZap } from "../components/icons.js";
-import { Badge, ConfirmDialog, Empty, Loading, PageHead, StatusDot, useDebounced, useToast } from "../components/ui.js";
+import { IconGrid, IconList, IconPlus, IconRefresh, IconSearch, IconSettings, IconZap } from "../components/icons.js";
+import { Badge, ConfirmDialog, Empty, Loading, Modal, PageHead, SegmentedControl, StatusDot, Toolbar, useDebounced, useToast } from "../components/ui.js";
 import { isOneOf, usePersistedState } from "../usePersistedState.js";
 import { AddItemModal } from "./AddItem.js";
 import { useLibraryKind } from "../modules.js";
@@ -28,13 +28,7 @@ const SORTS = ["title", "addedAt", "year"] as const;
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#".split("");
 
 function initialView(): View {
-  try {
-    const legacy = localStorage.getItem("whydah-library-view");
-    if (legacy === "poster" || legacy === "list" || legacy === "compact") return legacy;
-  } catch {
-    // ignore unavailable storage
-  }
-  return "poster";
+  return "list";
 }
 
 function letterFor(item: LibraryItem): string {
@@ -50,7 +44,7 @@ export function LibraryPage({ kind, canManage = true }: { kind: Kind; canManage?
   const singular = descriptor?.singular ?? SINGULAR[kind];
   const searchNoun = descriptor?.searchNoun ?? SEARCH_NOUN[kind];
   const statusOptions = (descriptor?.statusFilters.map((entry) => entry.id) ?? STATUSES[kind]) as readonly StatusFilter[];
-  const [view, setView] = usePersistedState<View>(`whydah-library-view:${kind}`, initialView, isOneOf(VIEWS));
+  const [view, setView] = usePersistedState<View>(`whydah-library-view-v2:${kind}`, initialView, isOneOf(VIEWS));
   const [search, setSearch] = useState("");
   const [filter, setFilter] = usePersistedState<LibraryFilter>(`whydah-library-filter:${kind}`, "all", isOneOf(LIBRARY_FILTERS));
   const [statusFilter, setStatusFilter] = usePersistedState<StatusFilter>(`whydah-library-status:${kind}`, "all", isOneOf(statusOptions));
@@ -60,6 +54,7 @@ export function LibraryPage({ kind, canManage = true }: { kind: Kind; canManage?
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [pendingAll, setPendingAll] = useState<"monitor" | "unmonitor" | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [confirmBulkTranscode, setConfirmBulkTranscode] = useState(false);
   const lastIndex = useRef<number | null>(null);
   const debounced = useDebounced(search);
@@ -226,77 +221,109 @@ export function LibraryPage({ kind, canManage = true }: { kind: Kind; canManage?
     const id = `library-letter-${letter === "#" ? "hash" : letter}`;
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
+  const activeFilterCount = Number(filter !== "all") + Number(statusFilter !== "all") + Number(sort !== "title");
+  const renderFilterFields = () => (
+    <>
+      <select className="select catalog-filter" aria-label="Library filter" value={filter} onChange={(event) => setFilter(event.target.value as typeof filter)}>
+        <option value="all">All titles</option>
+        {canManage && <option value="monitored">Monitored</option>}
+        {canManage && <option value="unmonitored">Unmonitored</option>}
+        <option value="missing">Missing</option>
+      </select>
+      <select className="select catalog-status-filter" aria-label="Release or airing state" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}>
+        <option value="all">{kind === "movie" ? "All release states" : "All airing states"}</option>
+        {descriptor?.statusFilters
+          .filter((entry) => entry.id !== "all")
+          .map((entry) => (
+            <option key={entry.id} value={entry.id}>{entry.label}</option>
+          ))}
+      </select>
+      <select className="select catalog-sort" aria-label="Sort library" value={sort} onChange={(event) => setSort(event.target.value as typeof sort)}>
+        <option value="title">Title A–Z</option>
+        <option value="addedAt">Recently added</option>
+        <option value="year">Year</option>
+      </select>
+    </>
+  );
 
   return (
     <>
       <PageHead
+        eyebrow="Collection index"
         title={label}
-        sub={query.data ? `${query.data.total} in library${items.length < query.data.total ? ` · showing ${items.length}` : ""}${kind === "anime" ? " · first-class anime management" : ""}` : "Loading…"}
-        actions={
-          <>
-            <div className="searchbox" style={{ flex: "0 0 240px" }}>
-              <IconSearch size={14} />
-              <input
-                className="input"
-                style={{ height: 26, background: "transparent", border: "none", padding: 0 }}
-                placeholder={`Filter ${noun}…`}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-            <select className="select" style={{ width: 140 }} value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)}>
-              <option value="all">All</option>
-              {canManage && <option value="monitored">Monitored</option>}
-              {canManage && <option value="unmonitored">Unmonitored</option>}
-              <option value="missing">Missing</option>
-            </select>
-            <select className="select" style={{ width: 165 }} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}>
-              <option value="all">{kind === "movie" ? "All release states" : "All airing states"}</option>
-              {descriptor?.statusFilters
-                .filter((entry) => entry.id !== "all")
-                .map((entry) => (
-                  <option key={entry.id} value={entry.id}>{entry.label}</option>
-                ))}
-            </select>
-            <select className="select" style={{ width: 120 }} value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
-              <option value="title">Title</option>
-              <option value="addedAt">Recently added</option>
-              <option value="year">Year</option>
-            </select>
-            <div className="row" style={{ gap: 2, border: "1px solid var(--border)", borderRadius: 6, padding: 2 }}>
-              <button className={`btn ghost icon sm ${view === "poster" ? "active" : ""}`} onClick={() => setViewPersist("poster")} title="Poster view" style={view === "poster" ? { background: "var(--accent-soft)" } : undefined}><IconGrid size={14} /></button>
-              <button className={`btn ghost icon sm`} onClick={() => setViewPersist("list")} title="List view" style={view === "list" ? { background: "var(--accent-soft)" } : undefined}><IconList size={14} /></button>
-              <button className="btn ghost icon sm" onClick={() => setViewPersist("compact")} title="Compact view" style={view === "compact" ? { background: "var(--accent-soft)" } : undefined}>
-                <svg width="14" height="14" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" fill="none"><path d="M3 7h18M3 12h18M3 17h18" /></svg>
-              </button>
-            </div>
-            {canManage && (
-              <>
-                <select
-                  className="select"
-                  style={{ width: 150 }}
-                  value=""
-                  onChange={(e) => {
-                    if (e.target.value === "monitor" || e.target.value === "unmonitor") setPendingAll(e.target.value);
-                  }}
-                >
-                  <option value="">Library actions…</option>
-                  <option value="monitor">Monitor all</option>
-                  <option value="unmonitor">Unmonitor all</option>
-                </select>
-                <button className="btn" onClick={() => setSearchOpen(true)}><IconRefresh size={14} /> Search monitored</button>
-                <button className={`btn ${selectMode ? "primary" : ""}`} disabled={items.length === 0} onClick={toggleSelectMode}>
-                  {selectMode ? "Done" : "Select"}
-                </button>
-                <button className="btn primary" onClick={() => setAdding(true)}><IconPlus size={14} /> Add {singular}</button>
-              </>
-            )}
-          </>
-        }
+        sub={query.data ? `${query.data.total} in library${items.length < query.data.total ? ` · ${items.length} shown` : ""}${kind === "anime" ? " · first-class anime management" : ""}` : "Loading…"}
+        actions={canManage ? <button className="btn primary" onClick={() => setAdding(true)}><IconPlus size={15} /> Add {singular}</button> : undefined}
       />
 
-      <div className="library-with-index">
-        <div className="library-main">
+      <Toolbar className="catalog-toolbar">
+        <label className="catalog-search">
+          <IconSearch size={16} />
+          <input
+            className="input"
+            placeholder={`Find in ${noun}…`}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </label>
+        <div className="catalog-desktop-filters">{renderFilterFields()}</div>
+        <SegmentedControl
+          label="Library view"
+          options={[
+            { id: "list", label: "Index", icon: <IconList size={15} />, title: "Metadata index" },
+            { id: "poster", label: "Posters", icon: <IconGrid size={15} />, title: "Poster wall" },
+            { id: "compact", label: "Compact", icon: <IconList size={15} />, title: "Compact table" },
+          ]}
+          value={view}
+          onChange={setViewPersist}
+        />
+        <button className="btn catalog-filter-toggle" onClick={() => setFiltersOpen(true)}>
+          <IconSettings size={15} /> Filters{activeFilterCount ? ` (${activeFilterCount})` : ""}
+        </button>
+        {canManage && (
+          <div className="catalog-management">
+            <select
+              className="select"
+              aria-label="Whole library actions"
+              value=""
+              onChange={(event) => {
+                if (event.target.value === "monitor" || event.target.value === "unmonitor") setPendingAll(event.target.value);
+              }}
+            >
+              <option value="">Library actions…</option>
+              <option value="monitor">Monitor all</option>
+              <option value="unmonitor">Unmonitor all</option>
+            </select>
+            <button className="btn" onClick={() => setSearchOpen(true)}><IconRefresh size={14} /> Search monitored</button>
+            <button className={`btn ${selectMode ? "primary" : ""}`} disabled={items.length === 0} onClick={toggleSelectMode}>
+              {selectMode ? "Done" : "Select"}
+            </button>
+          </div>
+        )}
+      </Toolbar>
+
+      {alphabetical && items.length > 0 && !query.isLoading && !query.isError && (
+        <nav className="alpha-ribbon" aria-label="Jump to letter">
+          <span className="alpha-ribbon-label">Index</span>
+          <div className="alpha-ribbon-letters">
+            {ALPHABET.map((letter) => {
+              const present = presentLetters.has(letter);
+              return (
+                <button
+                  key={letter}
+                  className={`alpha-ribbon-letter ${present ? "" : "absent"}`}
+                  disabled={!present}
+                  aria-label={`Jump to ${letter}`}
+                  onClick={() => jumpToLetter(letter)}
+                >
+                  {letter}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+
+      <div className="catalog-main">
           {canManage && selectMode && selected.size > 0 && (
             <div className="bulk-bar">
               <strong>{selected.size} selected</strong>
@@ -415,7 +442,7 @@ export function LibraryPage({ kind, canManage = true }: { kind: Kind; canManage?
             </>
           ) : (
             <div className="panel table-wrap">
-              <table className={`table ${view === "compact" ? "compact" : ""}`}>
+              <table className={`table catalog-table ${view === "compact" ? "compact" : ""}`}>
                 <thead>
                   <tr>
                     {canManage && (
@@ -447,6 +474,7 @@ export function LibraryPage({ kind, canManage = true }: { kind: Kind; canManage?
                       {group.items.map((item) => (
                         <tr
                           key={item.id}
+                          className={selected.has(item.id) ? "selected" : undefined}
                           style={{ cursor: "pointer" }}
                           onClick={(e) => {
                             if (canManage && selectMode) selectItem(item.id, e.shiftKey);
@@ -467,7 +495,31 @@ export function LibraryPage({ kind, canManage = true }: { kind: Kind; canManage?
                               )}
                             </td>
                           )}
-                          <td><div className="truncate" style={{ maxWidth: 420, fontWeight: 500 }}>{item.title}</div></td>
+                          <td className="catalog-title">
+                            <button
+                              className="catalog-title-button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                if (canManage && selectMode) selectItem(item.id, event.shiftKey);
+                                else navigate(`/${kind === "movie" ? "movies" : kind}/${item.id}`);
+                              }}
+                            >
+                              {view === "list" && (
+                                item.images.find((image) => image.type === "poster")?.url
+                                  ? <img className="catalog-poster" src={item.images.find((image) => image.type === "poster")!.url} alt="" loading="lazy" />
+                                  : <span className="catalog-poster-placeholder" aria-hidden="true">{item.title.slice(0, 1)}</span>
+                              )}
+                              <span className="catalog-title-copy">
+                                <span className="catalog-item-title">{item.title}</span>
+                                {view === "list" && (
+                                  <span className="catalog-item-detail">
+                                    {profiles.data?.find((profile) => profile.id === item.qualityProfileId)?.name ?? `${item.fileCount ?? item.episodeCount ?? 0} ${kind === "movie" ? "files" : "episodes"}`}
+                                    {item.tags.length > 0 ? ` · ${item.tags.slice(0, 2).join(" · ")}` : ""}
+                                  </span>
+                                )}
+                              </span>
+                            </button>
+                          </td>
                           <td className="num muted">{item.year ?? "—"}</td>
                           <td><Badge>{item.status}</Badge></td>
                           <td className="right num">
@@ -497,28 +549,42 @@ export function LibraryPage({ kind, canManage = true }: { kind: Kind; canManage?
               </table>
             </div>
           )}
-        </div>
-
-        {alphabetical && items.length > 0 && !query.isLoading && !query.isError && (
-          <nav className="alpha-index" aria-label="Jump to letter">
-            {ALPHABET.map((letter) => {
-              const present = presentLetters.has(letter);
-              return (
-                <button
-                  key={letter}
-                  className={`alpha-letter ${present ? "" : "absent"}`}
-                  disabled={!present}
-                  aria-label={`Jump to ${letter}`}
-                  onClick={() => jumpToLetter(letter)}
-                >
-                  {letter}
-                </button>
-              );
-            })}
-          </nav>
-        )}
       </div>
 
+      {filtersOpen && (
+        <Modal
+          title="Library controls"
+          onClose={() => setFiltersOpen(false)}
+          footer={<button className="btn primary" onClick={() => setFiltersOpen(false)}>Done</button>}
+        >
+          <div className="mobile-filter-form">
+            {renderFilterFields()}
+            {canManage && (
+              <>
+                <select
+                  className="select"
+                  aria-label="Whole library actions"
+                  value=""
+                  onChange={(event) => {
+                    if (event.target.value === "monitor" || event.target.value === "unmonitor") {
+                      setPendingAll(event.target.value);
+                      setFiltersOpen(false);
+                    }
+                  }}
+                >
+                  <option value="">Library actions…</option>
+                  <option value="monitor">Monitor all</option>
+                  <option value="unmonitor">Unmonitor all</option>
+                </select>
+                <button className="btn" onClick={() => { setFiltersOpen(false); setSearchOpen(true); }}><IconRefresh size={14} /> Search monitored</button>
+                <button className={`btn ${selectMode ? "primary" : ""}`} disabled={items.length === 0} onClick={() => { toggleSelectMode(); setFiltersOpen(false); }}>
+                  {selectMode ? "Finish selection" : "Select titles"}
+                </button>
+              </>
+            )}
+          </div>
+        </Modal>
+      )}
       {adding && <AddItemModal kind={kind} onClose={() => setAdding(false)} />}
       {pendingAll && (
         <ConfirmDialog

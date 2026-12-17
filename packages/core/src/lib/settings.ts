@@ -99,6 +99,34 @@ export const settingsSchema = z.object({
     })
     .prefault({}),
 
+  /** Music module preferences; per-album overrides live on `music_albums`. */
+  music: z
+    .object({
+      allowLossless: z.boolean().default(true),
+      minBitrate: z.number().int().min(0).max(320).default(0),
+      preferredFormats: z.array(z.string()).default(["FLAC", "ALAC", "MP3"]),
+      /** Builtin profile key or custom profile id; `original` means no conversion. */
+      downloadProfile: z.string().default("original"),
+      streamingQuality: z.enum(["auto", "data-saver", "balanced", "high", "premium", "original"]).default("balanced"),
+      originalRetention: z.enum(["keep", "delete", "ask"]).default("keep"),
+      fallbackPolicy: z.enum(["best", "skip", "approve"]).default("best"),
+      transcodingEnabled: z.boolean().default(true),
+      cacheLimitMb: z.number().int().min(64).max(4096).default(512),
+      maxConversions: z.number().int().min(1).max(4).default(2),
+      /** `automatic` = Tidal first with YouTube fallback; otherwise force one source. */
+      downloadSource: z.enum(["automatic", "tidal", "youtube"]).default("automatic"),
+      tidalQuality: z.enum(["LOW", "HIGH", "LOSSLESS", "HI_RES_LOSSLESS"]).default("HI_RES_LOSSLESS"),
+      /** Default relative root (below storage) used for music imports and downloads. */
+      defaultRoot: z.string().default("Music"),
+      /** Where the wanted-album schedule stores its state (mode/interval/next run). */
+      scheduleEnabled: z.boolean().default(false),
+      scheduleIntervalHours: z.number().int().min(1).max(168).default(24),
+      scheduleMode: z.enum(["search", "download"]).default("search"),
+      monitorEnabled: z.boolean().default(false),
+      monitorIntervalHours: z.number().int().min(1).max(168).default(24),
+    })
+    .prefault({}),
+
   transcode: z
     .object({
       /** Maximum concurrent transcode jobs; takes effect after restart. */

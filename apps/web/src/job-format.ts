@@ -33,6 +33,19 @@ const JOBS: Record<string, JobCopy> = {
   "maintenance.cleanup": { label: "Run maintenance cleanup", description: "Prunes old jobs, cache entries, logs and staging files." },
   "storage.check": { label: "Check storage roots", description: "Verifies that every root folder is reachable and records offline/online transitions." },
   "import.manual": { label: "Import uploaded files", description: "Moves browser-uploaded files into the library through the normal import pipeline." },
+  "music.scan": { label: "Scan music folders", description: "Walks the configured music roots, probes tags, hashes files and matches them against the saved catalog and complete tags." },
+  "music.match": { label: "Match music files", description: "Runs Match All: saved catalog and tag matching, AcoustID fingerprinting when configured, then MusicBrainz discovery." },
+  "music.finalize": { label: "Finalize music import", description: "Registers matched files in place, then moves and retags them into Artist/Album/NN Title with retained backups." },
+  "music.discover": { label: "Discover music catalog entries", description: "Looks up unresolved files on MusicBrainz using exact artist and album evidence." },
+  "music.edit": { label: "Organize music files", description: "Applies a reviewed move/retag plan one file at a time and keeps backups for rollback." },
+  "music.acquire": { label: "Download music", description: "Searches the configured source (Tidal, then YouTube as fallback), downloads tracks and imports them into the music library." },
+  "music.convert": { label: "Convert music quality", description: "Converts registered music files to a quality profile and publishes the result as a track variant." },
+  "music.monitor": { label: "Check music monitors", description: "Re-resolves monitored playlists and artists and queues unseen tracks for download." },
+  "music.wanted": { label: "Search wanted music", description: "Processes monitored albums with no files according to the wanted schedule." },
+  "subtitle.download": { label: "Download subtitle", description: "Downloads one selected subtitle file for a media file." },
+  "subtitle.inventory": { label: "Refresh subtitle inventory", description: "Rescans embedded and sidecar subtitle tracks." },
+  "subtitle.wanted": { label: "Search wanted subtitles", description: "Searches providers for missing subtitles on opted-in items." },
+  "subtitle.upgrades": { label: "Upgrade subtitles", description: "Checks managed sidecar subtitles for meaningful provider score improvements." },
 };
 
 export function jobLabel(type: string): string {
@@ -58,7 +71,11 @@ const PAYLOAD_LABELS: Record<string, string> = {
   id: "Target",
   options: "Options",
   itemIds: "Items",
+  scanId: "Scan",
+  jobId: "Job",
+  manual: "Manual run",
 };
+
 
 const RESULT_LABELS: Record<string, string> = {
   searched: "Titles searched",
@@ -93,6 +110,14 @@ const RESULT_LABELS: Record<string, string> = {
   unmapped: "Unmatched files",
   unresolved: "Unresolved folders",
   archived: "Archives extracted",
+  matched: "Matched",
+  deferred: "Deferred",
+  remaining: "Remaining",
+  processed: "Tracks processed",
+  checked: "Sources checked",
+  wanted: "Wanted albums",
+  mode: "Mode",
+  restored: "Files restored",
   portForward: "Forwarded port",
   categories: "Categories",
 };

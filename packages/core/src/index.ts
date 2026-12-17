@@ -112,6 +112,10 @@ export { IrcClient, parseAnnounceLine } from "./announce/irc.js";
 
 export * from "./subtitles/index.js";
 
+export * from "./music/index.js";
+
+export * from "./subsonic/index.js";
+
 export * from "./notifications/providers.js";
 export { NotificationService } from "./notifications/service.js";
 

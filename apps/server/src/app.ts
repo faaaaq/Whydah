@@ -23,6 +23,8 @@ import { filesRoutes } from "./routes/files.js";
 import { mediaFileRoutes } from "./routes/media-files.js";
 import { playbackRoutes } from "./routes/playback.js";
 import { subtitleRoutes } from "./routes/subtitles.js";
+import { musicRoutes } from "./routes/music.js";
+import { subsonicRoutes } from "./routes/subsonic.js";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 /** Endpoints reachable without a session (bootstrap + auth itself). */
@@ -39,6 +41,16 @@ function limitedAccess(path: string, method: string, scope: "limited" | "request
     return method === "GET" && (path.startsWith("/api/v1/discover/") || path.startsWith("/api/v1/people/"));
   }
   if (method !== "GET") return false;
+  const musicRead =
+    path.startsWith("/api/v1/music/artists") ||
+    path.startsWith("/api/v1/music/albums") ||
+    path.startsWith("/api/v1/music/tracks") ||
+    path.startsWith("/api/v1/music/files") ||
+    path.startsWith("/api/v1/music/playlists") ||
+    path === "/api/v1/music/preferences" ||
+    path === "/api/v1/music/roots" ||
+    path === "/api/v1/music/wanted";
+  if (musicRead) return true;
   return (
     path === "/api/v1/library" ||
     path.startsWith("/api/v1/library?") ||
@@ -80,6 +92,22 @@ export async function buildApp(container: Container, opts: { logger?: boolean; s
   registerErrorHandler(app);
   // Raw streaming bodies for browser uploads (see routes/files.ts).
   app.addContentTypeParser("application/octet-stream", (_req, payload, done) => done(null, payload));
+  // Subsonic clients sometimes POST form-encoded parameters.
+  app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, body, done) => {
+    try {
+      const search = new URLSearchParams(String(body));
+      const parsed: Record<string, string | string[]> = {};
+      for (const [key, value] of search) {
+        const existing = parsed[key];
+        if (existing === undefined) parsed[key] = value;
+        else if (Array.isArray(existing)) existing.push(value);
+        else parsed[key] = [existing, value];
+      }
+      done(null, parsed);
+    } catch (err) {
+      done(err as Error, undefined);
+    }
+  });
 
   // Simple auth rate limiting (per IP, in-memory sliding window). Registered
   // before the auth hook so it can short-circuit with 429.
@@ -168,9 +196,13 @@ export async function buildApp(container: Container, opts: { logger?: boolean; s
       await api.register(mediaFileRoutes);
       await api.register(playbackRoutes);
       await api.register(subtitleRoutes);
+      await api.register(musicRoutes);
     },
     { prefix: "/api/v1" },
   );
+
+  // Subsonic-compatible endpoint uses /rest/* on the same host/port (not /api/v1).
+  await app.register(subsonicRoutes);
 
   if (opts.serveStatic !== false) {
     const staticDir = container.config.staticDir ?? findStaticDir();

@@ -32,6 +32,13 @@ h4 {
   letter-spacing: -0.01em;
 }
 
+h1,
+h2 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+
 p {
   margin: 0;
 }

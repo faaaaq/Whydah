@@ -1,6 +1,15 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 
-export type ModuleId = "core" | "embedded-engines" | "vpn" | "anime" | "playback" | "requests" | "subtitles";
+export type ModuleId =
+  | "core"
+  | "embedded-engines"
+  | "vpn"
+  | "anime"
+  | "playback"
+  | "requests"
+  | "subtitles"
+  | "music"
+  | "music-server";
 
 export interface ModuleState {
   id: ModuleId;
@@ -85,6 +94,8 @@ export const FALLBACK_MODULES: ModulesResponse = {
     { id: "playback", name: "Playback tracking", description: "", kind: "feature", dependsOn: ["core"], available: true, enabled: true, reason: null },
     { id: "requests", name: "Requests", description: "", kind: "feature", dependsOn: ["core"], available: true, enabled: true, reason: null },
     { id: "subtitles", name: "Subtitles", description: "", kind: "feature", dependsOn: ["core"], available: true, enabled: false, reason: null },
+    { id: "music", name: "Music", description: "", kind: "feature", dependsOn: ["core"], available: true, enabled: false, reason: null },
+    { id: "music-server", name: "Music server (Subsonic)", description: "", kind: "feature", dependsOn: ["core", "music"], available: true, enabled: false, reason: "Requires Music" },
   ],
   capabilities: { libraryKinds: FALLBACK_KINDS, embeddedEngines: false, vpn: false, restartRequiredForChanges: true },
 };

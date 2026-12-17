@@ -57,6 +57,7 @@ RUN apt-get update \
  && AMD_VAAPI=""; if [ "$WHYDAH_AMD_VAAPI" = "1" ]; then AMD_VAAPI="mesa-va-drivers"; fi; \
     apt-get install -y --no-install-recommends \
      7zip mkvtoolnix ca-certificates tini util-linux \
+     libchromaprint-tools yt-dlp \
      libva2 libva-drm2 libvpl2 libmfx1 intel-media-va-driver vainfo \
      $AMD_VAAPI \
  && rm -rf /var/lib/apt/lists/* \
@@ -85,6 +86,8 @@ ENV NODE_ENV=production \
     WHYDAH_PORT=8787 \
     WHYDAH_MODULES=base \
     WHYDAH_SEED_DEFAULTS=1 \
+    WHYDAH_FPCALC_PATH=/usr/bin/fpcalc \
+    WHYDAH_YTDLP_PATH=/usr/bin/yt-dlp \
     HOME=/config
 ENV WHYDAH_VERSION=${WHYDAH_VERSION}
 RUN mkdir -p /config /storage/downloads /storage/Movies /storage/TV \

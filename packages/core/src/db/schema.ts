@@ -1006,3 +1006,561 @@ export const watchHistory = sqliteTable("watch_history", {
   index("watch_history_watched").on(t.watchedAt),
   index("watch_history_connection_state").on(t.connectionId, t.completed, t.lastSeenAt),
 ]);
+
+// ── Music ──────────────────────────────────────────────────────────────────
+// Option-gated tables (`music` / `music-server` modules). Always present in the
+// schema; routes, jobs and UI enforce enablement.
+
+export const musicArtists = sqliteTable(
+  "music_artists",
+  {
+    id: text("id").primaryKey(),
+    /** MusicBrainz artist id, or `local-artist:<hash>` for tag-derived rows. */
+    musicbrainzId: text("musicbrainz_id").notNull(),
+    name: text("name").notNull(),
+    sortName: text("sort_name").notNull().default(""),
+    disambiguation: text("disambiguation").notNull().default(""),
+    country: text("country").notNull().default(""),
+    artistType: text("artist_type").notNull().default(""),
+    overview: text("overview").notNull().default(""),
+    imageUrl: text("image_url").notNull().default(""),
+    monitored: integer("monitored", { mode: "boolean" }).notNull().default(true),
+    status: text("status", { enum: ["missing", "available"] }).notNull().default("missing"),
+    createdAt: ts("created_at").notNull(),
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [uniqueIndex("music_artists_mbid").on(t.musicbrainzId)],
+);
+
+export const musicAlbums = sqliteTable(
+  "music_albums",
+  {
+    id: text("id").primaryKey(),
+    artistId: text("artist_id").notNull(),
+    /** MusicBrainz release-group id, or `local-album:<hash>`. */
+    musicbrainzId: text("musicbrainz_id").notNull(),
+    title: text("title").notNull(),
+    primaryType: text("primary_type").notNull().default(""),
+    secondaryTypes: text("secondary_types").notNull().default(""),
+    year: integer("year"),
+    releaseDate: text("release_date").notNull().default(""),
+    coverUrl: text("cover_url").notNull().default(""),
+    monitored: integer("monitored", { mode: "boolean" }).notNull().default(true),
+    status: text("status", { enum: ["missing", "available"] }).notNull().default("missing"),
+    downloadProfile: text("download_profile"),
+    allowLossless: integer("allow_lossless", { mode: "boolean" }),
+    minBitrate: integer("min_bitrate"),
+    preferredFormats: text("preferred_formats"),
+    revision: integer("revision").notNull().default(1),
+    createdAt: ts("created_at").notNull(),
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("music_albums_artist_mbid").on(t.artistId, t.musicbrainzId),
+    index("music_albums_artist").on(t.artistId),
+  ],
+);
+
+export const musicTracks = sqliteTable(
+  "music_tracks",
+  {
+    id: text("id").primaryKey(),
+    albumId: text("album_id").notNull(),
+    musicbrainzId: text("musicbrainz_id").notNull().default(""),
+    recordingId: text("recording_id").notNull().default(""),
+    disc: integer("disc").notNull().default(1),
+    number: integer("number").notNull(),
+    title: text("title").notNull(),
+    durationMs: integer("duration_ms").notNull().default(0),
+    createdAt: ts("created_at").notNull(),
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("music_tracks_album_disc_number").on(t.albumId, t.disc, t.number),
+    index("music_tracks_album").on(t.albumId),
+  ],
+);
+
+export const musicScans = sqliteTable("music_scans", {
+  id: text("id").primaryKey(),
+  /** Comma-free JSON array of relative roots scanned by this run. */
+  roots: json("roots").notNull().default([]),
+  state: text("state", { enum: ["scanning", "review", "completed", "failed", "cancelled"] })
+    .notNull()
+    .default("scanning"),
+  fullScan: integer("full_scan", { mode: "boolean" }).notNull().default(false),
+  phase: text("phase").notNull().default("queued"),
+  progressTotal: integer("progress_total").notNull().default(0),
+  progressDone: integer("progress_done").notNull().default(0),
+  currentPath: text("current_path").notNull().default(""),
+  message: text("message").notNull().default(""),
+  fileCount: integer("file_count").notNull().default(0),
+  matchedCount: integer("matched_count").notNull().default(0),
+  unresolvedCount: integer("unresolved_count").notNull().default(0),
+  registeredCount: integer("registered_count").notNull().default(0),
+  skippedCount: integer("skipped_count").notNull().default(0),
+  request: text("request").notNull().default(""),
+  requestedAt: ts("requested_at"),
+  workOwner: text("work_owner").notNull().default(""),
+  workUntil: ts("work_until"),
+  error: text("error").notNull().default(""),
+  createdAt: ts("created_at").notNull(),
+  updatedAt: ts("updated_at").notNull(),
+});
+
+export const musicScanFiles = sqliteTable(
+  "music_scan_files",
+  {
+    id: text("id").primaryKey(),
+    scanId: text("scan_id").notNull(),
+    root: text("root").notNull().default(""),
+    relativePath: text("relative_path").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    modifiedAt: ts("modified_at").notNull(),
+    sha256: text("sha256").notNull().default(""),
+    format: text("format").notNull().default(""),
+    durationMs: integer("duration_ms").notNull().default(0),
+    bitrate: integer("bitrate").notNull().default(0),
+    sampleRate: integer("sample_rate").notNull().default(0),
+    channels: integer("channels").notNull().default(0),
+    tagArtist: text("tag_artist").notNull().default(""),
+    tagAlbumArtist: text("tag_album_artist").notNull().default(""),
+    tagAlbum: text("tag_album").notNull().default(""),
+    tagTitle: text("tag_title").notNull().default(""),
+    tagTrack: integer("tag_track"),
+    tagDisc: integer("tag_disc"),
+    tagYear: integer("tag_year"),
+    tagMusicbrainzArtist: text("tag_musicbrainz_artist").notNull().default(""),
+    tagMusicbrainzAlbum: text("tag_musicbrainz_album").notNull().default(""),
+    tagMusicbrainzReleaseGroup: text("tag_musicbrainz_release_group").notNull().default(""),
+    tagMusicbrainzTrack: text("tag_musicbrainz_track").notNull().default(""),
+    tagMusicbrainzRecording: text("tag_musicbrainz_recording").notNull().default(""),
+    tagJson: text("tag_json").notNull().default("{}"),
+    artistId: text("artist_id"),
+    albumId: text("album_id"),
+    trackId: text("track_id"),
+    ambiguous: integer("ambiguous", { mode: "boolean" }).notNull().default(false),
+    state: text("state", { enum: ["matched", "unresolved", "registered", "skipped"] }).notNull().default("unresolved"),
+    error: text("error").notNull().default(""),
+    createdAt: ts("created_at").notNull(),
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("music_scan_files_scan_path").on(t.scanId, t.root, t.relativePath),
+    index("music_scan_files_scan_state").on(t.scanId, t.state),
+  ],
+);
+
+export const musicFiles = sqliteTable(
+  "music_files",
+  {
+    id: text("id").primaryKey(),
+    artistId: text("artist_id").notNull(),
+    albumId: text("album_id").notNull(),
+    trackId: text("track_id"),
+    root: text("root").notNull().default(""),
+    relativePath: text("relative_path").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256: text("sha256").notNull().default(""),
+    format: text("format").notNull().default(""),
+    bitrate: integer("bitrate").notNull().default(0),
+    sampleRate: integer("sample_rate").notNull().default(0),
+    channels: integer("channels").notNull().default(0),
+    durationMs: integer("duration_ms").notNull().default(0),
+    tagJson: text("tag_json").notNull().default("{}"),
+    importedAt: ts("imported_at").notNull(),
+    origin: text("origin").notNull().default("existing"),
+    sourceName: text("source_name").notNull().default(""),
+    variantRole: text("variant_role", { enum: ["primary", "archive", "variant"] }).notNull().default("primary"),
+    variantProfile: text("variant_profile").notNull().default(""),
+  },
+  (t) => [
+    uniqueIndex("music_files_path").on(t.root, t.relativePath),
+    index("music_files_album").on(t.albumId),
+    index("music_files_artist").on(t.artistId),
+    index("music_files_track").on(t.trackId),
+  ],
+);
+
+export const musicFingerprints = sqliteTable(
+  "music_fingerprints",
+  {
+    id: text("id").primaryKey(),
+    root: text("root").notNull().default(""),
+    relativePath: text("relative_path").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    modifiedAt: ts("modified_at").notNull(),
+    durationMs: integer("duration_ms").notNull().default(0),
+    fingerprint: text("fingerprint").notNull(),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("music_fingerprints_path").on(t.root, t.relativePath)],
+);
+
+export const musicbrainzCache = sqliteTable(
+  "musicbrainz_cache",
+  {
+    key: text("key").primaryKey(),
+    baseUrl: text("base_url").notNull(),
+    endpoint: text("endpoint").notNull(),
+    query: text("query").notNull().default(""),
+    body: text("body").notNull(),
+    expiresAt: ts("expires_at").notNull(),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [index("musicbrainz_cache_expires").on(t.expiresAt)],
+);
+
+export const musicbrainzProviderState = sqliteTable("musicbrainz_provider_state", {
+  id: integer("id").primaryKey(),
+  cooldownUntil: ts("cooldown_until").notNull().default(0),
+  message: text("message").notNull().default(""),
+  updatedAt: ts("updated_at").notNull(),
+});
+
+export const musicArtistAliases = sqliteTable(
+  "music_artist_aliases",
+  {
+    id: text("id").primaryKey(),
+    groupKey: text("group_key").notNull(),
+    name: text("name").notNull(),
+    normalized: text("normalized").notNull(),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("music_artist_aliases_normalized").on(t.normalized)],
+);
+
+export const musicIntegrations = sqliteTable("music_integrations", {
+  /** `acoustid`, `musicbrainz`, `tidal` or `music-server-token`. */
+  kind: text("kind").primaryKey(),
+  settingsEnc: text("settings_enc"),
+  updatedAt: ts("updated_at").notNull(),
+});
+
+export const musicEditJobs = sqliteTable("music_edit_jobs", {
+  id: text("id").primaryKey(),
+  /** move | retag | move_retag */
+  kind: text("kind").notNull().default("move_retag"),
+  state: text("state", {
+    enum: ["queued", "running", "completed", "failed", "rolled_back", "cancelled"],
+  })
+    .notNull()
+    .default("queued"),
+  fileCount: integer("file_count").notNull().default(0),
+  completedCount: integer("completed_count").notNull().default(0),
+  message: text("message").notNull().default(""),
+  error: text("error").notNull().default(""),
+  planHash: text("plan_hash").notNull().default(""),
+  createdAt: ts("created_at").notNull(),
+  startedAt: ts("started_at"),
+  finishedAt: ts("finished_at"),
+  updatedAt: ts("updated_at").notNull(),
+});
+
+export const musicEditFiles = sqliteTable(
+  "music_edit_files",
+  {
+    id: text("id").primaryKey(),
+    jobId: text("job_id").notNull(),
+    fileId: text("file_id").notNull(),
+    relativePath: text("relative_path").notNull().default(""),
+    sourcePath: text("source_path").notNull().default(""),
+    destinationPath: text("destination_path").notNull().default(""),
+    action: text("action").notNull().default("move_retag"),
+    state: text("state", { enum: ["pending", "completed", "failed", "rolled_back"] }).notNull().default("pending"),
+    phase: text("phase").notNull().default(""),
+    error: text("error").notNull().default(""),
+    backupPath: text("backup_path").notNull().default(""),
+    previousPath: text("previous_path").notNull().default(""),
+    previousTagsJson: text("previous_tags_json").notNull().default("{}"),
+    sha256Before: text("sha256_before").notNull().default(""),
+    sha256After: text("sha256_after").notNull().default(""),
+    planJson: text("plan_json").notNull().default("{}"),
+    createdAt: ts("created_at").notNull(),
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [index("music_edit_files_job").on(t.jobId)],
+);
+
+export const musicAcquisitionJobs = sqliteTable("music_acquisition_jobs", {
+  id: text("id").primaryKey(),
+  dedupKey: text("dedup_key").notNull().default(""),
+  sourceUrl: text("source_url").notNull().default(""),
+  sourceKind: text("source_kind").notNull().default("link"),
+  title: text("title").notNull().default(""),
+  root: text("root").notNull().default(""),
+  format: text("format").notNull().default(""),
+  audioSource: text("audio_source").notNull().default(""),
+  state: text("state").notNull().default("queued"),
+  trackCount: integer("track_count").notNull().default(0),
+  completedCount: integer("completed_count").notNull().default(0),
+  error: text("error").notNull().default(""),
+  acknowledgedAt: ts("acknowledged_at"),
+  createdAt: ts("created_at").notNull(),
+  updatedAt: ts("updated_at").notNull(),
+}, (t) => [index("music_acquisition_jobs_state").on(t.state, t.id), index("music_acquisition_jobs_dedup").on(t.dedupKey)]);
+
+export const musicAcquisitionTracks = sqliteTable("music_acquisition_tracks", {
+  id: text("id").primaryKey(),
+  jobId: text("job_id").notNull(),
+  position: integer("position").notNull(),
+  title: text("title").notNull(),
+  artist: text("artist").notNull(),
+  album: text("album").notNull(),
+  albumArtist: text("album_artist").notNull().default(""),
+  year: integer("year"),
+  trackNumber: integer("track_number").notNull().default(1),
+  discNumber: integer("disc_number").notNull().default(1),
+  durationMs: integer("duration_ms").notNull().default(0),
+  coverUrl: text("cover_url").notNull().default(""),
+  sourceUrl: text("source_url").notNull().default(""),
+  searchQuery: text("search_query").notNull().default(""),
+  versionQualifiers: text("version_qualifiers").notNull().default(""),
+  targetAlbumId: text("target_album_id"),
+  targetTrackId: text("target_track_id"),
+  recordingId: text("recording_id").notNull().default(""),
+  releaseGroupId: text("release_group_id").notNull().default(""),
+  state: text("state").notNull().default("queued"),
+  error: text("error").notNull().default(""),
+  candidateEvidenceJson: text("candidate_evidence_json").notNull().default("{}"),
+  selectedSourceId: text("selected_source_id").notNull().default(""),
+  selectedSourceUrl: text("selected_source_url").notNull().default(""),
+  musicFileId: text("music_file_id"),
+  importJobId: text("import_job_id"),
+  createdAt: ts("created_at").notNull(),
+  updatedAt: ts("updated_at").notNull(),
+}, (t) => [uniqueIndex("music_acquisition_tracks_job_position").on(t.jobId, t.position), index("music_acquisition_tracks_state").on(t.state, t.id)]);
+
+export const musicAcquisitionAttempts = sqliteTable("music_acquisition_attempts", {
+  id: text("id").primaryKey(),
+  trackId: text("track_id").notNull(),
+  attemptedAt: ts("attempted_at").notNull(),
+  sourceId: text("source_id").notNull().default(""),
+  sourceUrl: text("source_url").notNull().default(""),
+  outcome: text("outcome").notNull().default(""),
+  evidenceJson: text("evidence_json").notNull().default("[]"),
+}, (t) => [index("music_acquisition_attempts_track").on(t.trackId, t.attemptedAt)]);
+
+export const musicImportJobs = sqliteTable("music_import_jobs", {
+  id: text("id").primaryKey(),
+  albumId: text("album_id"),
+  root: text("root").notNull().default(""),
+  sourcePath: text("source_path").notNull().default(""),
+  state: text("state").notNull().default("running"),
+  fileCount: integer("file_count").notNull().default(0),
+  importedCount: integer("imported_count").notNull().default(0),
+  error: text("error").notNull().default(""),
+  createdAt: ts("created_at").notNull(),
+  updatedAt: ts("updated_at").notNull(),
+});
+
+export const musicImportFiles = sqliteTable("music_import_files", {
+  id: text("id").primaryKey(),
+  jobId: text("job_id").notNull(),
+  sourcePath: text("source_path").notNull().default(""),
+  trackId: text("track_id"),
+  state: text("state").notNull().default("pending"),
+  destinationPath: text("destination_path").notNull().default(""),
+  error: text("error").notNull().default(""),
+  createdAt: ts("created_at").notNull(),
+  updatedAt: ts("updated_at").notNull(),
+}, (t) => [index("music_import_files_job").on(t.jobId)]);
+
+export const musicMonitorSettings = sqliteTable("music_monitor_settings", {
+  id: integer("id").primaryKey(),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(false),
+  intervalHours: integer("interval_hours").notNull().default(24),
+  nextRun: ts("next_run").notNull().default(0),
+  lastRun: ts("last_run").notNull().default(0),
+  lastError: text("last_error").notNull().default(""),
+  updatedAt: ts("updated_at").notNull(),
+});
+
+export const musicMonitorSources = sqliteTable("music_monitor_sources", {
+  id: text("id").primaryKey(),
+  url: text("url").notNull(),
+  title: text("title").notNull().default(""),
+  kind: text("kind").notNull().default("playlist"),
+  provider: text("provider").notNull().default(""),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  lastChecked: ts("last_checked").notNull().default(0),
+  lastError: text("last_error").notNull().default(""),
+  createdAt: ts("created_at").notNull(),
+  updatedAt: ts("updated_at").notNull(),
+}, (t) => [uniqueIndex("music_monitor_sources_url").on(t.url)]);
+
+export const musicMonitorSeen = sqliteTable("music_monitor_seen", {
+  sourceId: text("source_id").notNull(),
+  trackKey: text("track_key").notNull(),
+  firstSeen: ts("first_seen").notNull(),
+}, (t) => [primaryKey({ columns: [t.sourceId, t.trackKey] })]);
+
+export const musicQualityProfiles = sqliteTable("music_quality_profiles", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  codec: text("codec", { enum: ["original", "flac", "mp3", "aac", "opus"] }).notNull(),
+  bitrateKbps: integer("bitrate_kbps"),
+  compressionLevel: integer("compression_level"),
+  vbr: integer("vbr", { mode: "boolean" }).notNull().default(false),
+  requireLossless: integer("require_lossless", { mode: "boolean" }).notNull().default(false),
+  keepOriginal: integer("keep_original", { mode: "boolean" }).notNull().default(false),
+  createdAt: ts("created_at").notNull(),
+  updatedAt: ts("updated_at").notNull(),
+}, (t) => [uniqueIndex("music_quality_profiles_name").on(t.name)]);
+
+export const musicConversionJobs = sqliteTable("music_conversion_jobs", {
+  id: text("id").primaryKey(),
+  fileId: text("file_id").notNull(),
+  kind: text("kind").notNull().default("library"),
+  profileKey: text("profile_key").notNull(),
+  state: text("state").notNull().default("queued"),
+  progress: integer("progress").notNull().default(0),
+  attempts: integer("attempts").notNull().default(0),
+  nextRun: ts("next_run").notNull().default(0),
+  leaseUntil: ts("lease_until").notNull().default(0),
+  error: text("error").notNull().default(""),
+  message: text("message").notNull().default(""),
+  outputFileId: text("output_file_id"),
+  createdAt: ts("created_at").notNull(),
+  updatedAt: ts("updated_at").notNull(),
+}, (t) => [index("music_conversion_jobs_state").on(t.state, t.nextRun), index("music_conversion_jobs_file").on(t.fileId)]);
+
+export const musicStreamCache = sqliteTable("music_stream_cache", {
+  id: text("id").primaryKey(),
+  fileId: text("file_id").notNull(),
+  profileKey: text("profile_key").notNull(),
+  relativePath: text("relative_path").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  sourceSha256: text("source_sha256").notNull().default(""),
+  codec: text("codec").notNull().default(""),
+  bitrateKbps: integer("bitrate_kbps").notNull().default(0),
+  createdAt: ts("created_at").notNull(),
+  lastUsedAt: ts("last_used_at").notNull(),
+}, (t) => [uniqueIndex("music_stream_cache_key").on(t.fileId, t.profileKey)]);
+
+export const musicLibraryPlaylists = sqliteTable("music_library_playlists", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  revision: integer("revision").notNull().default(1),
+  createdAt: ts("created_at").notNull(),
+  updatedAt: ts("updated_at").notNull(),
+});
+
+export const musicLibraryPlaylistEntries = sqliteTable("music_library_playlist_entries", {
+  playlistId: text("playlist_id").notNull(),
+  trackId: text("track_id").notNull(),
+  position: integer("position").notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.playlistId, t.trackId] }),
+  uniqueIndex("music_library_playlist_entries_position").on(t.playlistId, t.position),
+]);
+
+export const musicServerSettings = sqliteTable("music_server_settings", {
+  id: integer("id").primaryKey(),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(false),
+  revision: integer("revision").notNull().default(1),
+  updatedAt: ts("updated_at").notNull(),
+});
+
+export const musicServerUsers = sqliteTable(
+  "music_server_users",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    username: text("username").notNull(),
+    passwordEnc: text("password_enc").notNull(),
+    passwordGenerated: integer("password_generated", { mode: "boolean" }).notNull().default(false),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    scrobblingEnabled: integer("scrobbling_enabled", { mode: "boolean" }).notNull().default(true),
+    adminRole: integer("admin_role", { mode: "boolean" }).notNull().default(false),
+    settingsRole: integer("settings_role", { mode: "boolean" }).notNull().default(false),
+    downloadRole: integer("download_role", { mode: "boolean" }).notNull().default(true),
+    uploadRole: integer("upload_role", { mode: "boolean" }).notNull().default(false),
+    playlistRole: integer("playlist_role", { mode: "boolean" }).notNull().default(true),
+    coverArtRole: integer("cover_art_role", { mode: "boolean" }).notNull().default(true),
+    shareRole: integer("share_role", { mode: "boolean" }).notNull().default(false),
+    streamQuality: text("stream_quality").notNull().default(""),
+    downloadProfile: text("download_profile").notNull().default(""),
+    createdAt: ts("created_at").notNull(),
+    updatedAt: ts("updated_at").notNull(),
+    lastUsedAt: ts("last_used_at").notNull().default(0),
+  },
+  (t) => [
+    uniqueIndex("music_server_users_username").on(t.username),
+    uniqueIndex("music_server_users_user").on(t.userId),
+  ],
+);
+
+export const musicPlaybackMarks = sqliteTable(
+  "music_playback_marks",
+  {
+    id: text("id").primaryKey(),
+    serverUserId: text("server_user_id").notNull(),
+    kind: text("kind").notNull(),
+    objectId: text("object_id").notNull(),
+    starredAt: ts("starred_at").notNull().default(0),
+    rating: integer("rating").notNull().default(0),
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [uniqueIndex("music_playback_marks_key").on(t.serverUserId, t.kind, t.objectId)],
+);
+
+export const musicPlaylists = sqliteTable("music_playlists", {
+  id: text("id").primaryKey(),
+  serverUserId: text("server_user_id").notNull(),
+  name: text("name").notNull(),
+  comment: text("comment").notNull().default(""),
+  public: integer("public", { mode: "boolean" }).notNull().default(false),
+  createdAt: ts("created_at").notNull(),
+  updatedAt: ts("updated_at").notNull(),
+});
+
+export const musicPlaylistEntries = sqliteTable(
+  "music_playlist_entries",
+  {
+    id: text("id").primaryKey(),
+    playlistId: text("playlist_id").notNull(),
+    fileId: text("file_id").notNull(),
+    position: integer("position").notNull(),
+  },
+  (t) => [index("music_playlist_entries_playlist").on(t.playlistId, t.position)],
+);
+
+export const musicPlayQueue = sqliteTable("music_play_queue", {
+  serverUserId: text("server_user_id").primaryKey(),
+  currentFileId: text("current_file_id"),
+  currentIndex: integer("current_index").notNull().default(-1),
+  positionMs: integer("position_ms").notNull().default(0),
+  changedAt: ts("changed_at").notNull(),
+  changedBy: text("changed_by").notNull().default(""),
+});
+
+export const musicPlayQueueEntries = sqliteTable(
+  "music_play_queue_entries",
+  {
+    serverUserId: text("server_user_id").notNull(),
+    position: integer("position").notNull(),
+    fileId: text("file_id").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.serverUserId, t.position] })],
+);
+
+export const musicPlayEvents = sqliteTable(
+  "music_play_events",
+  {
+    id: text("id").primaryKey(),
+    serverUserId: text("server_user_id").notNull(),
+    fileId: text("file_id").notNull(),
+    playedAt: ts("played_at").notNull(),
+    client: text("client").notNull().default(""),
+    submission: integer("submission", { mode: "boolean" }).notNull().default(true),
+  },
+  (t) => [index("music_play_events_user").on(t.serverUserId, t.playedAt)],
+);
+
+export const musicNowPlaying = sqliteTable("music_now_playing", {
+  serverUserId: text("server_user_id").primaryKey(),
+  fileId: text("file_id").notNull(),
+  startedAt: ts("started_at").notNull(),
+  client: text("client").notNull().default(""),
+});

@@ -168,7 +168,6 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
   if (detail.isError || !detail.data) return <Empty title="Item not found">{(detail.error as Error)?.message}</Empty>;
   const { item, versions, seasons, files } = detail.data;
   const poster = item.images.find((i) => i.type === "poster")?.url;
-  const fanart = item.images.find((i) => i.type === "fanart")?.url;
   const transcodeProfileName = transcodeProfiles.data?.find((profile) => profile.id === item.transcodeProfileId)?.name;
   const transcodeFileCount = files.length;
   const activeFiles = files.filter((file) => file.status !== "missing");
@@ -176,24 +175,22 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
 
   return (
     <>
-      <div className="panel" style={{ overflow: "hidden", marginBottom: 16 }}>
-        {fanart && (
-          <div style={{ height: 140, backgroundImage: `url(${fanart})`, backgroundSize: "cover", backgroundPosition: "center 25%", opacity: 0.55, maskImage: "linear-gradient(#000, transparent)" }} />
-        )}
-        <div className="row" style={{ padding: 20, gap: 20, alignItems: "flex-start", marginTop: fanart ? -60 : 0, position: "relative" }}>
-          {poster && <img src={poster} alt="" style={{ width: 120, borderRadius: 8, boxShadow: "var(--shadow-2)", border: "1px solid var(--border)" }} />}
-          <div className="col" style={{ flex: 1, minWidth: 0, gap: 6 }}>
-            <h1 style={{ fontSize: 22 }}>{item.title} {item.year ? <span className="dim" style={{ fontWeight: 400 }}>({item.year})</span> : null}</h1>
+      <div className="item-dossier">
+        <div className="item-hero">
+          {poster && <img className="item-poster" src={poster} alt="" />}
+          <div className="item-heading">
+            <div className="eyebrow">{kind === "movie" ? "Movie dossier" : kind === "anime" ? "Anime dossier" : "Series dossier"}</div>
+            <h1 className="item-title">{item.title} {item.year ? <span>{item.year}</span> : null}</h1>
             <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
               {canManage && <Badge tone={item.monitored ? "accent" : undefined}>{item.monitored ? "Monitored" : "Unmonitored"}</Badge>}
               <Badge>{item.status}</Badge>
               {item.tags.map((t) => <Badge key={t}>{t}</Badge>)}
               {kind === "anime" && <Badge tone="info">Anime</Badge>}
             </div>
-            <p className="small muted" style={{ maxWidth: 720, marginTop: 6 }}>{item.overview}</p>
+            <p className="item-overview">{item.overview}</p>
             {canManage && (
               <>
-                <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: "wrap" }}>
+                <div className="item-primary-actions">
                   <button className="btn primary" onClick={() => searchNow.mutate(undefined)} disabled={searchNow.isPending}><IconRefresh size={14} /> Search</button>
                   <button className="btn" onClick={() => setSearchOpen({ scope: "series" })}><IconSearch size={14} /> Manual search</button>
                   {kind === "movie" && (
@@ -213,7 +210,15 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
                   <button className="btn" onClick={() => update.mutate({ monitored: !item.monitored })}>{item.monitored ? "Unmonitor" : "Monitor"}</button>
                   <button className="btn danger" onClick={() => setConfirmDelete(true)}><IconTrash size={14} /> Remove</button>
                 </div>
-                <div className="form-row" style={{ marginTop: 10, alignItems: "flex-start" }}>
+                <section className="item-automation">
+                  <div className="item-automation-head">
+                    <div>
+                      <div className="eyebrow">Automation</div>
+                      <h2>Profiles & file handling</h2>
+                    </div>
+                    <span className="small muted">Changes to monitoring and acquisition policy</span>
+                  </div>
+                <div className="item-profile-grid">
                   <div className="field">
                     <label>Quality profile</label>
                     <select
@@ -244,7 +249,7 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
                     <span className="hint">Preferred groups, codecs and sources add score; blocked/required terms still apply.</span>
                   </div>
                 </div>
-                <div className="form-row" style={{ marginTop: 10, alignItems: "flex-start" }}>
+                <div className="item-profile-grid item-profile-grid-secondary">
                   <div className="field">
                     <label>Transcode profile</label>
                     <select
@@ -279,7 +284,7 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
                     </span>
                   </div>
                 </div>
-                <div className="row" style={{ marginTop: 6, gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <div className="item-folder-line">
                   <span className="small dim">Destination folder</span>
                   <span className="mono small truncate" style={{ maxWidth: 520 }}>{folder.data?.path ?? (folder.isLoading ? "Loading…" : "—")}</span>
                   {folder.data?.exists && <Badge tone="ok">exists</Badge>}
@@ -300,6 +305,7 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
                   )}
                   {folder.isError && <span className="hint" style={{ color: "var(--warn)", margin: 0 }}>{(folder.error as Error).message}</span>}
                 </div>
+                </section>
               </>
             )}
             <CastSection itemId={id} canManage={canManage} canRequest={canRequest} />
@@ -307,7 +313,7 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
             {kind === "movie" && <FranchiseSection data={franchise.data} canManage={canManage} canRequest={canRequest} />}
           </div>
           {canManage ? (
-            <dl className="kv" style={{ width: 240, flex: "none" }}>
+            <dl className="kv item-facts" style={{ width: 240, flex: "none" }}>
               <dt>Added</dt><dd>{formatDate(item.addedAt)}</dd>
               <dt>On disk</dt>
               <dd className="num">

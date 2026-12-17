@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatRelative } from "../api.js";
+import { IconCheck, IconInfo, IconX } from "./icons.js";
 
 // ── Toasts ──────────────────────────────────────────────────────────────────
 
@@ -31,14 +32,49 @@ export const useToast = () => useContext(ToastContext);
 
 // ── Layout primitives ──────────────────────────────────────────────────────
 
-export function PageHead({ title, sub, actions }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode }) {
+export function PageHead({ title, sub, actions, eyebrow }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; eyebrow?: ReactNode }) {
   return (
     <div className="page-head">
       <div className="col">
+        {eyebrow && <div className="page-eyebrow">{eyebrow}</div>}
         <h1 className="page-title">{title}</h1>
         {sub && <div className="page-sub">{sub}</div>}
       </div>
       {actions && <div className="row page-head-actions">{actions}</div>}
+    </div>
+  );
+}
+
+export function Toolbar({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={`toolbar ${className ?? ""}`}>{children}</div>;
+}
+
+export function SegmentedControl<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { id: T; label: string; icon?: ReactNode; title?: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="segmented" role="group" aria-label={label}>
+      {options.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          className={`segment ${value === option.id ? "active" : ""}`}
+          aria-pressed={value === option.id}
+          title={option.title ?? option.label}
+          onClick={() => onChange(option.id)}
+        >
+          {option.icon}
+          <span>{option.label}</span>
+        </button>
+      ))}
     </div>
   );
 }
@@ -129,34 +165,98 @@ export function Loading({ rows = 3 }: { rows?: number }) {
 
 // ── Modal ──────────────────────────────────────────────────────────────────
 
+const dialogStack: symbol[] = [];
+let bodyOverflowBeforeModal = "";
+
+function focusableElements(node: HTMLElement): HTMLElement[] {
+  return [...node.querySelectorAll<HTMLElement>(
+    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  )].filter((element) => element.getAttribute("aria-hidden") !== "true");
+}
+
 export function Modal({
   title,
   children,
   onClose,
   footer,
   wide,
+  className,
 }: {
   title: ReactNode;
   children: ReactNode;
   onClose: () => void;
   footer?: ReactNode;
   wide?: boolean;
+  className?: string;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const token = useRef(Symbol("modal"));
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+    const dialogToken = token.current;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (dialogStack.length === 0) bodyOverflowBeforeModal = document.body.style.overflow;
+    dialogStack.push(dialogToken);
+    document.body.style.overflow = "hidden";
+
+    const dialog = dialogRef.current;
+    const initialFocus = dialog?.querySelector<HTMLElement>("[data-autofocus]")
+      ?? dialog?.querySelector<HTMLElement>("input:not([disabled]), select:not([disabled]), textarea:not([disabled])")
+      ?? focusableElements(dialog ?? document.body)[0]
+      ?? dialog;
+    initialFocus?.focus();
+
+    const onKey = (event: KeyboardEvent) => {
+      if (dialogStack[dialogStack.length - 1] !== dialogToken || !dialog) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = focusableElements(dialog);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog)) {
+        event.preventDefault();
+        first.focus();
+      }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      const index = dialogStack.lastIndexOf(dialogToken);
+      if (index >= 0) dialogStack.splice(index, 1);
+      if (dialogStack.length === 0) document.body.style.overflow = bodyOverflowBeforeModal;
+      if (previousFocus?.isConnected) previousFocus.focus();
+    };
+  }, []);
+
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true">
+    <div
+      className="modal-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && dialogStack[dialogStack.length - 1] === token.current) onClose();
+      }}
+    >
+      <div ref={dialogRef} className={`modal ${wide ? "wide" : ""} ${className ?? ""}`} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
         <div className="modal-head">
-          <h2 style={{ fontSize: 16 }}>{title}</h2>
+          <h2 id={titleId}>{title}</h2>
           <div className="spacer" />
           <button className="btn ghost icon" onClick={onClose} aria-label="Close">
-            ×
+            <IconX size={17} />
           </button>
         </div>
         <div className="modal-body">{children}</div>
@@ -170,9 +270,34 @@ export function Modal({
 
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string }[]; value: T; onChange: (v: T) => void }) {
   return (
-    <div className="tabs" role="tablist">
+    <div
+      className="tabs"
+      role="tablist"
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") return;
+        event.preventDefault();
+        const index = tabs.findIndex((tab) => tab.id === value);
+        const nextIndex = event.key === "Home"
+          ? 0
+          : event.key === "End"
+            ? tabs.length - 1
+            : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+        const next = tabs[nextIndex];
+        if (!next) return;
+        onChange(next.id);
+        const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+        buttons[nextIndex]?.focus();
+      }}
+    >
       {tabs.map((t) => (
-        <button key={t.id} role="tab" aria-selected={value === t.id} className={`tab ${value === t.id ? "active" : ""}`} onClick={() => onChange(t.id)}>
+        <button
+          key={t.id}
+          role="tab"
+          aria-selected={value === t.id}
+          tabIndex={value === t.id ? 0 : -1}
+          className={`tab ${value === t.id ? "active" : ""}`}
+          onClick={() => onChange(t.id)}
+        >
           {t.label}
         </button>
       ))}
@@ -182,14 +307,21 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
 
 // ── Reasons (explainability) ───────────────────────────────────────────────
 
-const MARKS = { pass: "✓", fail: "✕", info: "•", skip: "–" } as const;
+type ReasonStatus = "pass" | "fail" | "info" | "skip";
 
-export function Reasons({ reasons }: { reasons: { rule: string; status: keyof typeof MARKS; detail: string; scoreDelta?: number }[] }) {
+function ReasonMark({ status }: { status: ReasonStatus }) {
+  if (status === "pass") return <IconCheck size={14} />;
+  if (status === "fail") return <IconX size={14} />;
+  if (status === "info") return <IconInfo size={14} />;
+  return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14" /></svg>;
+}
+
+export function Reasons({ reasons }: { reasons: { rule: string; status: ReasonStatus; detail: string; scoreDelta?: number }[] }) {
   return (
     <div className="reasons">
       {reasons.map((r, i) => (
         <div key={i} className={`reason ${r.status}`}>
-          <span className="mark">{MARKS[r.status]}</span>
+          <span className="mark"><ReasonMark status={r.status} /></span>
           <span>
             <strong style={{ fontWeight: 600 }}>{r.rule}</strong>
             <span className="muted"> — {r.detail}</span>
@@ -244,7 +376,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <div style={{ fontSize: 14 }}>{message}</div>
+      <div className="dialog-copy">{message}</div>
     </Modal>
   );
 }

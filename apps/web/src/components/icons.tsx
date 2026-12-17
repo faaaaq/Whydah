@@ -224,3 +224,47 @@ export const IconImage = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
     <path d="M21 15l-5-5L5 20" />
   </Icon>
 );
+export const IconMusic = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <path d="M9 18V5l10-2v13" />
+    <circle cx="6" cy="18" r="3" />
+    <circle cx="16" cy="16" r="3" />
+  </Icon>
+);
+export const IconDisc = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <circle cx="12" cy="12" r="2.5" />
+  </Icon>
+);
+export const IconShuffle = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <path d="M4 7h3c4 0 6 10 10 10h3M17 4l3 3-3 3M4 17h3c1.5 0 2.7-1.4 3.8-3M14 8c1-1 2-1 3-1h3M17 14l3 3-3 3" />
+  </Icon>
+);
+export const IconPrevious = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <path d="M6 5v14M18 6l-9 6 9 6z" />
+  </Icon>
+);
+export const IconNext = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <path d="M18 5v14M6 6l9 6-9 6z" />
+  </Icon>
+);
+export const IconRepeat = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <path d="M17 2l3 3-3 3M3 11V9a4 4 0 014-4h13M7 22l-3-3 3-3M21 13v2a4 4 0 01-4 4H4" />
+  </Icon>
+);
+export const IconRepeatOne = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <path d="M17 2l3 3-3 3M3 11V9a4 4 0 014-4h13M7 22l-3-3 3-3M21 13v2a4 4 0 01-4 4H4" />
+    <path d="M11 10l2-1v6" />
+  </Icon>
+);
+export const IconVolume = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <path d="M11 5L6 9H3v6h3l5 4zM15 9a4 4 0 010 6M17.5 6.5a8 8 0 010 11" />
+  </Icon>
+);

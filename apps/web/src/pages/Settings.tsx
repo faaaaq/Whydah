@@ -4,6 +4,7 @@ import { navigate } from "../App.js";
 import { IconCheck, IconPlus, IconRefresh, IconShield, IconX } from "../components/icons.js";
 import { Badge, ConfirmDialog, Empty, Loading, Modal, PageHead, Panel, StatusDot, Tabs, TimeAgo, useDebounced, useToast } from "../components/ui.js";
 import { PathInput } from "../components/FileBrowser.js";
+import { TidalSettings } from "../components/TidalSettings.js";
 import { useModules, useModuleEnabled, type ModuleId, type ModulesResponse } from "../modules.js";
 
 const SECTIONS = [
@@ -14,6 +15,7 @@ const SECTIONS = [
   { id: "vpn", label: "VPN", module: "vpn" },
   { id: "metadata", label: "Metadata" },
   { id: "subtitles", label: "Subtitles", module: "subtitles" },
+  { id: "music", label: "Music", module: "music" },
   { id: "automation", label: "Automation" },
   { id: "notifications", label: "Notifications" },
   { id: "media-analysis", label: "Media Analysis" },
@@ -33,18 +35,30 @@ export function SettingsPage({ section, user }: { section: string; user: { id: s
   const { modules } = useModules();
   const visible = SECTIONS.filter((entry) => !("module" in entry) || modules.find((module) => module.id === entry.module)?.enabled);
   const current = (visible.find((s) => s.id === section)?.id ?? "general") as SectionId;
+  const currentLabel = visible.find((entry) => entry.id === current)?.label ?? "General";
   return (
     <>
-      <PageHead title="Settings" sub="Everything is in one place — no hunting across five apps" />
-      <div className="grid" style={{ gridTemplateColumns: "200px minmax(0, 1fr)", alignItems: "start" }}>
-        <nav className="panel" style={{ padding: 6 }}>
-          {visible.map((s) => (
-            <button key={s.id} className={`nav-item ${current === s.id ? "active" : ""}`} style={{ height: 34, fontSize: 14 }} onClick={() => navigate(`/settings/${s.id}`)}>
-              {s.label}
-            </button>
-          ))}
-        </nav>
-        <div>
+      <PageHead eyebrow="Configuration" title="Settings" sub={`${currentLabel} · Everything is in one place — no hunting across five apps`} />
+      <div className="settings-switcher">
+        <label>
+          <span className="settings-switcher-label">Settings section</span>
+          <select className="select" value={current} onChange={(event) => navigate(`/settings/${event.target.value}`)}>
+            {visible.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
+          </select>
+        </label>
+        <details className="settings-browser">
+          <summary>Browse all sections</summary>
+          <div className="settings-browser-grid">
+            {visible.map((entry) => (
+              <button key={entry.id} className={`settings-section-link ${current === entry.id ? "active" : ""}`} onClick={() => navigate(`/settings/${entry.id}`)}>
+                {entry.label}
+              </button>
+            ))}
+          </div>
+        </details>
+      </div>
+      <div className="settings-layout">
+        <div className="settings-content">
           {current === "general" && <GeneralSection />}
           {current === "media" && <MediaSection />}
           {current === "quality" && <QualitySection />}
@@ -52,6 +66,7 @@ export function SettingsPage({ section, user }: { section: string; user: { id: s
           {current === "vpn" && <VpnSection />}
           {current === "metadata" && <MetadataSection />}
           {current === "subtitles" && <SubtitlesSection />}
+          {current === "music" && <MusicSection />}
           {current === "automation" && <AutomationSection />}
           {current === "notifications" && <NotificationsSection />}
           {current === "media-analysis" && <MediaAnalysisSection />}
@@ -3459,5 +3474,120 @@ function NotificationsSection() {
         </Modal>
       )}
     </>
+  );
+}
+
+
+function MusicSection() {
+  const toast = useToast();
+  const prefs = useApi<{ preferences: Record<string, any> }>(["music", "preferences"], "/music/preferences");
+  const [form, setForm] = useState<Record<string, any> | null>(null);
+  useEffect(() => {
+    if (prefs.data?.preferences) setForm(prefs.data.preferences);
+  }, [prefs.data]);
+  const save = useMutate(
+    (patch: Record<string, unknown>) => api("/music/preferences", { method: "PUT", body: patch }),
+    { invalidate: [["music", "preferences"]], onSuccess: () => toast("ok", "Music settings saved"), onError: (e) => toast("error", e.message) },
+  );
+  if (!form) return <Loading />;
+  const set = (key: string, value: unknown) => setForm({ ...form, [key]: value });
+  return (
+    <div className="col" style={{ gap: 16 }}>
+      <Panel title="Music playback & delivery">
+        <div className="form-row">
+          <div className="field">
+            <label>Streaming quality</label>
+            <select className="select" value={form.streamingQuality} onChange={(e) => set("streamingQuality", e.target.value)}>
+              <option value="auto">Auto</option>
+              <option value="data-saver">Data saver</option>
+              <option value="balanced">Balanced</option>
+              <option value="high">High</option>
+              <option value="premium">Premium</option>
+              <option value="original">Original (no conversion)</option>
+            </select>
+          </div>
+          <div className="field">
+            <label>Download quality profile</label>
+            <input className="input" value={form.downloadProfile} onChange={(e) => set("downloadProfile", e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Original retention</label>
+            <select className="select" value={form.originalRetention} onChange={(e) => set("originalRetention", e.target.value)}>
+              <option value="keep">Keep originals</option>
+              <option value="delete">Delete originals after conversion</option>
+              <option value="ask">Keep and mark for review</option>
+            </select>
+          </div>
+          <div className="field">
+            <label>Lossless fallback</label>
+            <select className="select" value={form.fallbackPolicy} onChange={(e) => set("fallbackPolicy", e.target.value)}>
+              <option value="best">Keep best available source</option>
+              <option value="skip">Skip the track</option>
+              <option value="approve">Keep for review</option>
+            </select>
+          </div>
+        </div>
+        <div className="form-row">
+          <div className="field">
+            <label>Download source</label>
+            <select className="select" value={form.downloadSource} onChange={(e) => set("downloadSource", e.target.value)}>
+              <option value="automatic">Automatic (Tidal → YouTube)</option>
+              <option value="tidal">Tidal only</option>
+              <option value="youtube">YouTube only</option>
+            </select>
+          </div>
+          <div className="field">
+            <label>Tidal quality</label>
+            <select className="select" value={form.tidalQuality} onChange={(e) => set("tidalQuality", e.target.value)}>
+              <option value="HI_RES_LOSSLESS">Hi-Res Lossless</option>
+              <option value="LOSSLESS">Lossless</option>
+              <option value="HIGH">High</option>
+              <option value="LOW">Low</option>
+            </select>
+          </div>
+          <div className="field">
+            <label>Default music folder (relative to storage)</label>
+            <input className="input" value={form.defaultRoot} onChange={(e) => set("defaultRoot", e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Stream cache (MB)</label>
+            <input className="input" type="number" min={64} max={4096} value={form.cacheLimitMb} onChange={(e) => set("cacheLimitMb", Number(e.target.value))} />
+          </div>
+        </div>
+        <div className="row" style={{ gap: 12, alignItems: "center", marginTop: 8 }}>
+          <label className="row" style={{ gap: 8 }}>
+            <input type="checkbox" checked={!!form.transcodingEnabled} onChange={(e) => set("transcodingEnabled", e.target.checked)} />
+            Enable transcoding on downloads/imports
+          </label>
+          <button
+            className="btn primary"
+            disabled={save.isPending}
+            onClick={() => save.mutate({
+              streamingQuality: form.streamingQuality,
+              downloadProfile: form.downloadProfile,
+              originalRetention: form.originalRetention,
+              fallbackPolicy: form.fallbackPolicy,
+              downloadSource: form.downloadSource,
+              tidalQuality: form.tidalQuality,
+              defaultRoot: form.defaultRoot,
+              cacheLimitMb: form.cacheLimitMb,
+              transcodingEnabled: !!form.transcodingEnabled,
+            })}
+          >
+            Save music settings
+          </button>
+        </div>
+      </Panel>
+      <TidalSettings />
+      <Panel title="Shortcuts">
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <button className="btn" onClick={() => navigate("/music/discover")}>Download links & TIDAL</button>
+          <button className="btn" onClick={() => navigate("/music/import")}>Music import & providers</button>
+          <button className="btn" onClick={() => navigate("/music/wanted")}>Wanted & audio preferences</button>
+          <button className="btn" onClick={() => navigate("/music/organize")}>Organize files</button>
+          <button className="btn" onClick={() => navigate("/music")}>Open music library</button>
+        </div>
+      </Panel>
+    </div>
   );
 }

@@ -58,6 +58,10 @@ import {
   migrate,
   SubtitleService,
   SubtitleInventoryService,
+  MusicService,
+  MusicServerService,
+  MusicServerData,
+  MusicServerState,
   type Db,
   type DownloadClientAdapter,
   type Logger,
@@ -115,6 +119,10 @@ export interface Container {
   scanner: LibraryScanner;
   subtitles: SubtitleService;
   subtitleInventory: SubtitleInventoryService;
+  music: MusicService;
+  musicServerAuth: MusicServerService;
+  musicServerData: MusicServerData;
+  musicServerState: MusicServerState;
   startedAt: number;
 }
 
@@ -341,6 +349,33 @@ export async function createContainer(config: ServerConfig): Promise<Container> 
     }
   });
 
+  const music = new MusicService({
+    db,
+    logger,
+    secrets,
+    settings,
+    configDir: config.configDir,
+    storageDir: process.env.WHYDAH_STORAGE_DIR,
+    ffmpegPath: config.ffmpegPath,
+    ffprobePath: config.ffprobePath,
+    fpcalcPath: process.env.WHYDAH_FPCALC_PATH,
+    events,
+  });
+  await music.init();
+  if (modules.isEnabled("music")) {
+    await music.ensureMusicRoots().catch((err) => logger.warn({ err }, "could not ensure music root"));
+  }
+  const musicServerAuth = new MusicServerService({
+    db,
+    secrets,
+    logger,
+    getIntegration: (kind) => music.getIntegration(kind),
+    saveIntegration: (kind, value) => music.saveIntegration(kind, value),
+    deleteIntegration: (kind) => music.deleteIntegration(kind),
+  });
+  const musicServerData = new MusicServerData({ db });
+  const musicServerState = new MusicServerState({ db });
+
   return {
     config,
     logger,
@@ -384,6 +419,10 @@ export async function createContainer(config: ServerConfig): Promise<Container> 
     scanner,
     subtitles,
     subtitleInventory,
+    music,
+    musicServerAuth,
+    musicServerData,
+    musicServerState,
     startedAt: Date.now(),
   };
 }

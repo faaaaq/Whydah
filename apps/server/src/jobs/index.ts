@@ -9,6 +9,7 @@ import { uploadRoot } from "../storage-paths.js";
 import { mediaGet } from "../media-http.js";
 import { syncWatchedState } from "../watch-sync.js";
 import { performSubtitleDownload, runSubtitleWanted, runSubtitleUpgrades, type SubtitleDownloadPayload } from "./subtitles.js";
+import { musicJobDefinitions } from "./music.js";
 
 
 
@@ -1283,10 +1284,12 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
         return runSubtitleUpgrades(c, ctx.jobId, ctx.signal);
       },
     },
+    ...musicJobDefinitions(c),
   ];
   return jobs
     .filter((job) => !job.type.startsWith("vpn.") || c.modules.isEnabled("vpn"))
-    .filter((job) => !job.type.startsWith("subtitle.") || c.modules.isEnabled("subtitles"));
+    .filter((job) => !job.type.startsWith("subtitle.") || c.modules.isEnabled("subtitles"))
+    .filter((job) => !job.type.startsWith("music.") || c.modules.isEnabled("music"));
 }
 
 export function registerSchedules(scheduler: Scheduler, modules: Container["modules"]): void {
@@ -1335,6 +1338,15 @@ export function registerSchedules(scheduler: Scheduler, modules: Container["modu
   for (const schedule of subtitleSchedules) {
     void scheduler.ensure(schedule);
     if (modules.isEnabled("subtitles")) void scheduler.enable(schedule.jobType);
+    else void scheduler.disable(schedule.jobType);
+  }
+  const musicSchedules = [
+    { jobType: "music.wanted", cron: "29 * * * *" },
+    { jobType: "music.monitor", cron: "19 * * * *" },
+  ];
+  for (const schedule of musicSchedules) {
+    void scheduler.ensure(schedule);
+    if (modules.isEnabled("music")) void scheduler.enable(schedule.jobType);
     else void scheduler.disable(schedule.jobType);
   }
   void scheduler.ensure({ jobType: "scan.reconcile", cron: "0 */6 * * *" });

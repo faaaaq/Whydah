@@ -1,7 +1,7 @@
 import { formatBytes, formatSpeed, useApi, type ActivityRow } from "../api.js";
 import { navigate } from "../App.js";
 import { IconActivity, IconBroadcast, IconCalendar, IconDownload, IconFolder, IconInfo, IconShield } from "../components/icons.js";
-import { Badge, Empty, Loading, PageHead, Panel, Progress, Stat, StatusDot, TimeAgo } from "../components/ui.js";
+import { Badge, Empty, Loading, PageHead, Panel, Progress, StatusDot, TimeAgo } from "../components/ui.js";
 import { useLibraryKinds, useModuleEnabled } from "../modules.js";
 
 interface DashboardData {
@@ -9,16 +9,14 @@ interface DashboardData {
   recentMovies: { id: string; title: string; year: number | null; images: { url: string; type: string }[]; added_at: number }[];
   recentEpisodes: { id: string; item_id: string; series: string; season_number: number; episode_number: number; episode_title: string | null; has_file: number; air_date: number }[];
   downloads: { id: string; title: string; kind: string; size: number; downloaded: number; speed: number; status: string; info: { progress?: number } | null }[];
-  wanted: { item_id: string; series: string; kind: string; missing: number }[];
-  storage: { roots: { path: string; freeBytes: number | null; totalBytes: number | null; libraryBytes: number }[]; byKind: { kind: string; bytes: number; files: number }[]; totalLibraryBytes: number } | null;
+  wanted: { item_id: string; series: string; kind: "movie" | "series" | "anime"; missing: number }[];
+  storage: { roots: { path: string; freeBytes: number | null; totalBytes: number | null; libraryBytes: number }[]; byKind: { kind: "movie" | "series" | "anime"; bytes: number; files: number }[]; totalLibraryBytes: number } | null;
   activity: ActivityRow[];
   grabs: { id: string; status: string; added_at: number }[];
   jobs: { queued: number; running: number; failed: number; byType: { type: string; queued: number; running: number; failed: number }[] };
   vpn: { state: string; provider: string | null; publicIp?: string; isolationVerified: boolean };
   indexers: { id: string; name: string; health: { ok?: boolean; latencyMs?: number; error?: string | null } | null; enabled: number }[];
 }
-
-const KIND_PATH = { movie: "movies", series: "series", anime: "anime" } as const;
 
 export function DashboardPage() {
   const dash = useApi<DashboardData>(["dashboard"], "/dashboard", { refetchInterval: 15_000 });
@@ -28,191 +26,237 @@ export function DashboardPage() {
   if (dash.isLoading) return <Loading rows={6} />;
   if (dash.isError || !dash.data) return <Empty title="Dashboard unavailable">{(dash.error as Error)?.message ?? "Could not load dashboard data."}</Empty>;
   const d = dash.data;
-  const totalMissing = d.wanted.reduce((a, w) => a + Number(w.missing), 0);
+  const totalMissing = d.wanted.reduce((sum, item) => sum + Number(item.missing), 0);
   const activeDownloads = d.downloads.length;
-  const totalSpeed = d.downloads.reduce((a, x) => a + (x.speed ?? 0), 0);
+  const totalSpeed = d.downloads.reduce((sum, item) => sum + (item.speed ?? 0), 0);
+  const totalTitles = kinds.reduce((sum, kind) => sum + (d.counts[kind.id] ?? 0), 0);
   const vpnTone = d.vpn.state === "connected" ? (d.vpn.isolationVerified ? "ok" : "warn") : "danger";
+  const today = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(new Date());
 
   return (
-    <>
+    <div className="today-page">
       <PageHead
-        title="Dashboard"
-        sub={kinds.map((kind) => `${d.counts[kind.id] ?? 0} ${kind.noun}`).join(" · ")}
+        eyebrow={today}
+        title="Today"
+        sub={`${totalTitles.toLocaleString()} titles across ${kinds.map((kind) => `${d.counts[kind.id] ?? 0} ${kind.noun}`).join(", ")}`}
         actions={
           <>
             <button className="btn" onClick={() => navigate("/activity")}>Activity</button>
-            <button className="btn primary" onClick={() => navigate("/discover")}>Discover</button>
+            <button className="btn primary" onClick={() => navigate("/discover")}>Discover something new</button>
           </>
         }
       />
 
-      <div className="grid cols-4" style={{ marginBottom: 16 }}>
-        <Stat label="Active downloads" value={activeDownloads} detail={`${formatSpeed(totalSpeed)} total`} />
-        <Stat label="Missing" value={totalMissing} detail={`${d.wanted.length} shows affected`} tone={totalMissing > 0 ? "warn" : undefined} />
-        {vpnEnabled && (
-          <Stat
-            label="VPN"
-            value={<span className="row" style={{ fontSize: 20, gap: 8 }}><span className={`dot ${vpnTone}`} />{d.vpn.state === "connected" ? "Connected" : d.vpn.provider ? d.vpn.state : "None"}</span>}
-            detail={d.vpn.isolationVerified ? `Verified · ${d.vpn.publicIp ?? "IP unknown"}` : d.vpn.provider ? "Isolation not verified" : "Configure in Settings → VPN"}
-          />
-        )}
-        <Stat
-          label="Background jobs"
-          value={d.jobs.running + d.jobs.queued}
-          detail={d.jobs.failed > 0 ? `${d.jobs.failed} failed` : "All healthy"}
-          tone={d.jobs.failed > 0 ? "danger" : undefined}
-        />
-      </div>
-
-      <div className="dashboard-grid">
-        <div className="col" style={{ gap: 16 }}>
-        <Panel
-          title={<span className="row"><IconDownload size={14} /> Active downloads</span>}
-          flush
-          actions={<button className="btn sm ghost" onClick={() => navigate("/torrents")}>Open clients</button>}
-        >
-          {d.downloads.length === 0 ? (
-            <Empty title="Nothing downloading">Grabs from search, RSS or announcements will appear here.</Empty>
+      <div className="today-overview">
+        <section className="today-schedule">
+          <header className="today-section-head">
+            <div>
+              <div className="eyebrow">Your schedule</div>
+              <h2>Recent & upcoming</h2>
+            </div>
+            <button className="btn ghost sm" onClick={() => navigate("/calendar")}>Open calendar</button>
+          </header>
+          {d.recentEpisodes.length === 0 ? (
+            <div className="today-schedule-empty">
+              <IconCalendar size={24} />
+              <div>
+                <h3>No episodes on the horizon</h3>
+                <p>Add a TV show to see its recent and upcoming schedule here.</p>
+              </div>
+              <button className="btn sm" onClick={() => navigate("/series")}>Browse TV Shows</button>
+            </div>
           ) : (
-            <div className="list">
-              {d.downloads.map((dl) => {
-                const progress = dl.info?.progress ?? (dl.size ? dl.downloaded / dl.size : 0);
+            <div className="today-schedule-list">
+              {d.recentEpisodes.slice(0, 6).map((episode) => {
+                const date = new Date(episode.air_date);
                 return (
-                  <div key={dl.id} className="list-row">
-                    <div className="col" style={{ minWidth: 0, flex: 1 }}>
-                      <div className="truncate" style={{ fontSize: 14 }}>{dl.title}</div>
-                      <div className="row" style={{ gap: 8 }}>
-                        <div style={{ flex: 1, maxWidth: 220 }}><Progress value={progress} /></div>
-                        <span className="small dim num">{Math.round(progress * 100)}%</span>
-                        <span className="small dim num">{formatSpeed(dl.speed)}</span>
-                      </div>
-                    </div>
-                    <Badge>{dl.kind}</Badge>
-                  </div>
+                  <button key={episode.id} className="today-episode" onClick={() => navigate(`/series/${episode.item_id}`)}>
+                    <span className="today-date">
+                      <strong>{date.toLocaleDateString(undefined, { day: "numeric" })}</strong>
+                      <span>{date.toLocaleDateString(undefined, { month: "short" })}</span>
+                    </span>
+                    <span className="today-episode-copy">
+                      <strong>{episode.series}</strong>
+                      <span>S{String(episode.season_number).padStart(2, "0")}E{String(episode.episode_number).padStart(2, "0")}{episode.episode_title ? ` · ${episode.episode_title}` : ""}</span>
+                    </span>
+                    {episode.has_file ? <Badge tone="ok">On disk</Badge> : <Badge>Missing</Badge>}
+                  </button>
                 );
               })}
             </div>
           )}
-        </Panel>
+        </section>
 
-        <Panel className="dashboard-activity" title={<span className="row"><IconActivity size={14} /> Recent activity</span>} flush actions={<button className="btn sm ghost" onClick={() => navigate("/activity")}>All</button>}>
-          {d.activity.length === 0 ? (
-            <Empty title="No activity yet">Add media or run a search to populate the feed.</Empty>
-          ) : (
-            <div className="list">
-              {d.activity.slice(0, 8).map((a) => (
-                <div key={a.id} className="list-row" style={{ alignItems: "flex-start" }}>
-                  <StatusDot tone={a.level === "error" ? "danger" : a.level === "warn" ? "warn" : "accent"} />
-                  <div className="col" style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: 14 }}>{a.title}</div>
-                    {a.message && <div className="small dim truncate">{a.message}</div>}
-                  </div>
-                  <span className="small dim"><TimeAgo ts={a.at} /></span>
-                </div>
-              ))}
+        <aside className="today-pulse">
+          <div className="eyebrow">Library pulse</div>
+          <div className="today-pulse-total">
+            <strong>{totalTitles.toLocaleString()}</strong>
+            <span>titles in your collection</span>
+          </div>
+          <div className="today-pulse-row">
+            <span><IconDownload size={16} /> Downloading</span>
+            <strong>{activeDownloads}<small>{formatSpeed(totalSpeed)}</small></strong>
+          </div>
+          <div className="today-pulse-row">
+            <span><IconInfo size={16} /> Missing</span>
+            <strong className={totalMissing ? "warning-text" : undefined}>{totalMissing}<small>{d.wanted.length} affected</small></strong>
+          </div>
+          <button className="today-pulse-row today-pulse-link" onClick={() => navigate("/jobs")}>
+            <span><IconActivity size={16} /> Background jobs</span>
+            <strong className={d.jobs.failed ? "danger-text" : undefined}>{d.jobs.running + d.jobs.queued}<small>{d.jobs.failed ? `${d.jobs.failed} failed` : "All healthy"}</small></strong>
+          </button>
+        </aside>
+      </div>
+
+      {d.recentMovies.length > 0 && (
+        <section className="today-additions">
+          <header className="today-section-head">
+            <div>
+              <div className="eyebrow">New on the shelf</div>
+              <h2>Recently added movies</h2>
             </div>
-          )}
-        </Panel>
-
-        <Panel
-          className="dashboard-episodes"
-          title={<span className="row"><IconCalendar size={14} /> Recent & upcoming episodes</span>}
-          flush
-          actions={<button className="btn sm ghost" onClick={() => navigate("/series")}>TV Shows</button>}
-        >
-          {d.recentEpisodes.length === 0 ? (
-            <Empty title="No episodes yet">Add a TV show to see its schedule.</Empty>
-          ) : (
-            <div className="list">
-              {d.recentEpisodes.map((e) => (
-                <button key={e.id} className="list-row" style={{ background: "none", border: "none", width: "100%", textAlign: "left", cursor: "pointer", color: "inherit" }} onClick={() => navigate(`/series/${e.item_id}`)}>
-                  <span className="mono small dim" style={{ width: 64 }}>S{String(e.season_number).padStart(2, "0")}E{String(e.episode_number).padStart(2, "0")}</span>
-                  <div className="col" style={{ minWidth: 0, flex: 1 }}>
-                    <div className="truncate" style={{ fontSize: 14 }}>{e.series}</div>
-                    {e.episode_title && <div className="small dim truncate">{e.episode_title}</div>}
-                  </div>
-                  <span className="small dim">{new Date(e.air_date).toLocaleDateString()}</span>
-                  {e.has_file ? <Badge tone="ok">on disk</Badge> : <Badge>missing</Badge>}
+            <button className="btn ghost sm" onClick={() => navigate("/movies")}>All movies</button>
+          </header>
+          <div className="today-artwork-rail">
+            {d.recentMovies.slice(0, 10).map((movie) => {
+              const poster = movie.images.find((image) => image.type === "poster")?.url;
+              return (
+                <button key={movie.id} className="today-artwork" onClick={() => navigate(`/movies/${movie.id}`)}>
+                  {poster ? <img src={poster} alt="" loading="lazy" /> : <span className="today-artwork-placeholder">{movie.title}</span>}
+                  <span className="today-artwork-copy">
+                    <strong>{movie.title}</strong>
+                    <span>{movie.year ?? "Year unknown"}</span>
+                  </span>
                 </button>
-              ))}
-            </div>
-          )}
-        </Panel>
-        </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
-        <div className="col" style={{ gap: 16 }}>
-        <Panel title={<span className="row"><IconInfo size={14} /> Wanted</span>} flush actions={<button className="btn sm ghost" onClick={() => navigate(kindById.has("series") ? "/series" : `/${kinds[0]?.route ?? "movies"}`)}>Browse</button>}>
-          {d.wanted.length === 0 ? (
-            <Empty title="Nothing missing">Monitored episodes and movies are all present.</Empty>
-          ) : (
-            <div className="list">
-              {d.wanted.map((w) => (
-                <button key={w.item_id} className="list-row" style={{ background: "none", border: "none", width: "100%", textAlign: "left", cursor: "pointer", color: "inherit" }} onClick={() => navigate(`/${kindById.get(w.kind as keyof typeof KIND_PATH)?.route ?? "series"}/${w.item_id}`)}>
-                  <div style={{ flex: 1 }} className="truncate">{w.series}</div>
-                  <Badge tone="warn">{w.missing} missing</Badge>
-                </button>
-              ))}
-            </div>
-          )}
-        </Panel>
-
-        <Panel title={<span className="row"><IconFolder size={14} /> Storage</span>} actions={<button className="btn sm ghost" onClick={() => navigate("/settings/storage")}>Details</button>}>
-          {!d.storage || d.storage.roots.length === 0 ? (
-            <Empty title="No root folders">Add library root folders in Settings → Media Management.</Empty>
-          ) : (
-            <div className="col" style={{ gap: 12 }}>
-              <div className="row" style={{ justifyContent: "space-between" }}>
-                <span className="small muted">Library size</span>
-                <span className="num" style={{ fontWeight: 600 }}>{formatBytes(d.storage.totalLibraryBytes)}</span>
-              </div>
-              {d.storage.byKind.map((k) => (
-                <div key={k.kind} className="row" style={{ justifyContent: "space-between" }}>
-                  <span className="small muted">{k.kind} · {k.files} files</span>
-                  <span className="num small">{formatBytes(k.bytes)}</span>
-                </div>
-              ))}
-              <div style={{ height: 1, background: "var(--border)" }} />
-              {d.storage.roots.map((r) => (
-                <div key={r.path} className="col" style={{ gap: 4 }}>
-                  <div className="row small" style={{ justifyContent: "space-between" }}>
-                    <span className="mono truncate" style={{ maxWidth: 260 }}>{r.path}</span>
-                    <span className="dim num">{formatBytes(r.freeBytes)} free</span>
-                  </div>
-                  {r.totalBytes ? <Progress value={1 - (r.freeBytes ?? 0) / r.totalBytes} tone={(r.freeBytes ?? 0) / r.totalBytes < 0.1 ? "danger" : undefined} /> : null}
-                </div>
-              ))}
-            </div>
-          )}
-        </Panel>
-
-        <Panel title={<span className="row"><IconShield size={14} /> Health</span>} flush actions={<button className="btn sm ghost" onClick={() => navigate("/settings/system")}>System</button>}>
-          <div className="list">
-            {vpnEnabled && (
-              <div className="list-row">
-                <StatusDot tone={vpnTone} />
-                <span style={{ flex: 1 }}>VPN</span>
-                <span className="small dim">{d.vpn.provider ? (d.vpn.isolationVerified ? "verified" : "unverified") : "not configured"}</span>
+      <div className="today-workspace">
+        <div className="today-main-column">
+          <Panel
+            title={<span className="row"><IconDownload size={15} /> Active downloads</span>}
+            flush
+            actions={<button className="btn sm ghost" onClick={() => navigate("/activity")}>Open activity</button>}
+          >
+            {d.downloads.length === 0 ? (
+              <Empty title="Nothing downloading">Grabs from search, RSS or announcements will appear here.</Empty>
+            ) : (
+              <div className="list">
+                {d.downloads.map((download) => {
+                  const progress = download.info?.progress ?? (download.size ? download.downloaded / download.size : 0);
+                  return (
+                    <div key={download.id} className="list-row">
+                      <div className="col" style={{ minWidth: 0, flex: 1 }}>
+                        <div className="truncate">{download.title}</div>
+                        <div className="row" style={{ gap: 8 }}>
+                          <div style={{ flex: 1, maxWidth: 260 }}><Progress value={progress} /></div>
+                          <span className="small dim num">{Math.round(progress * 100)}%</span>
+                          <span className="small dim num">{formatSpeed(download.speed)}</span>
+                        </div>
+                      </div>
+                      <Badge>{download.kind}</Badge>
+                    </div>
+                  );
+                })}
               </div>
             )}
-            {d.indexers.map((i) => (
-              <div key={i.id} className="list-row">
-                <StatusDot tone={!i.enabled ? "idle" : i.health?.ok === false ? "danger" : i.health ? "ok" : "idle"} />
-                <span style={{ flex: 1 }}>{i.name}</span>
-                <span className="small dim">{i.health?.latencyMs ? `${i.health.latencyMs} ms` : i.health?.error ?? "untested"}</span>
+          </Panel>
+
+          <Panel title={<span className="row"><IconActivity size={15} /> Latest activity</span>} flush actions={<button className="btn sm ghost" onClick={() => navigate("/activity")}>View all</button>}>
+            {d.activity.length === 0 ? (
+              <Empty title="No activity yet">Add media or run a search to populate the feed.</Empty>
+            ) : (
+              <div className="list">
+                {d.activity.slice(0, 8).map((event) => (
+                  <div key={event.id} className="list-row" style={{ alignItems: "flex-start" }}>
+                    <StatusDot tone={event.level === "error" ? "danger" : event.level === "warn" ? "warn" : "accent"} />
+                    <div className="col" style={{ minWidth: 0, flex: 1 }}>
+                      <div>{event.title}</div>
+                      {event.message && <div className="small dim truncate">{event.message}</div>}
+                    </div>
+                    <span className="small dim"><TimeAgo ts={event.at} /></span>
+                  </div>
+                ))}
               </div>
-            ))}
-            {d.jobs.byType.filter((j) => j.failed > 0).map((j) => (
-              <div key={j.type} className="list-row">
-                <StatusDot tone="danger" />
-                <span style={{ flex: 1 }} className="mono small">{j.type}</span>
-                <Badge tone="danger">{j.failed} failed</Badge>
+            )}
+          </Panel>
+        </div>
+
+        <div className="today-side-column">
+          <Panel title={<span className="row"><IconInfo size={15} /> Wanted</span>} flush actions={<button className="btn sm ghost" onClick={() => navigate(kindById.has("series") ? "/series" : `/${kinds[0]?.route ?? "movies"}`)}>Browse</button>}>
+            {d.wanted.length === 0 ? (
+              <Empty title="Nothing missing">Monitored episodes and movies are all present.</Empty>
+            ) : (
+              <div className="list">
+                {d.wanted.map((item) => (
+                  <button key={item.item_id} className="list-row wanted-link" onClick={() => navigate(`/${kindById.get(item.kind)?.route ?? "series"}/${item.item_id}`)}>
+                    <div className="truncate" style={{ flex: 1 }}>{item.series}</div>
+                    <Badge tone="warn">{item.missing} missing</Badge>
+                  </button>
+                ))}
               </div>
-            ))}
-            {d.indexers.length === 0 && <div className="list-row"><IconBroadcast size={14} /><span className="small dim">No indexers configured</span></div>}
-          </div>
-        </Panel>
+            )}
+          </Panel>
+
+          <Panel title={<span className="row"><IconFolder size={15} /> Storage</span>} actions={<button className="btn sm ghost" onClick={() => navigate("/settings/storage")}>Details</button>}>
+            {!d.storage || d.storage.roots.length === 0 ? (
+              <Empty title="No root folders">Add library root folders in Settings → Media Management.</Empty>
+            ) : (
+              <div className="storage-summary">
+                <div className="storage-total">
+                  <span>Library size</span>
+                  <strong>{formatBytes(d.storage.totalLibraryBytes)}</strong>
+                </div>
+                {d.storage.byKind.map((kind) => (
+                  <div key={kind.kind} className="storage-kind">
+                    <span>{kindById.get(kind.kind)?.label ?? kind.kind} · {kind.files} files</span>
+                    <span className="num">{formatBytes(kind.bytes)}</span>
+                  </div>
+                ))}
+                {d.storage.roots.map((root) => (
+                  <div key={root.path} className="storage-root">
+                    <div className="row small" style={{ justifyContent: "space-between" }}>
+                      <span className="mono truncate" style={{ maxWidth: 260 }}>{root.path}</span>
+                      <span className="dim num">{formatBytes(root.freeBytes)} free</span>
+                    </div>
+                    {root.totalBytes ? <Progress value={1 - (root.freeBytes ?? 0) / root.totalBytes} tone={(root.freeBytes ?? 0) / root.totalBytes < 0.1 ? "danger" : undefined} /> : null}
+                  </div>
+                ))}
+              </div>
+            )}
+          </Panel>
+
+          <Panel title={<span className="row"><IconShield size={15} /> Health</span>} flush actions={<button className="btn sm ghost" onClick={() => navigate("/settings/system")}>System</button>}>
+            <div className="list">
+              {vpnEnabled && (
+                <div className="list-row">
+                  <StatusDot tone={vpnTone} />
+                  <span style={{ flex: 1 }}>VPN</span>
+                  <span className="small dim">{d.vpn.provider ? (d.vpn.isolationVerified ? "Verified" : "Unverified") : "Not configured"}</span>
+                </div>
+              )}
+              {d.indexers.map((indexer) => (
+                <div key={indexer.id} className="list-row">
+                  <StatusDot tone={!indexer.enabled ? "idle" : indexer.health?.ok === false ? "danger" : indexer.health ? "ok" : "idle"} />
+                  <span style={{ flex: 1 }}>{indexer.name}</span>
+                  <span className="small dim">{indexer.health?.latencyMs ? `${indexer.health.latencyMs} ms` : indexer.health?.error ?? "Untested"}</span>
+                </div>
+              ))}
+              {d.jobs.byType.filter((job) => job.failed > 0).map((job) => (
+                <div key={job.type} className="list-row">
+                  <StatusDot tone="danger" />
+                  <span style={{ flex: 1 }} className="mono small">{job.type}</span>
+                  <Badge tone="danger">{job.failed} failed</Badge>
+                </div>
+              ))}
+              {d.indexers.length === 0 && <div className="list-row"><IconBroadcast size={15} /><span className="small dim">No indexers configured</span></div>}
+            </div>
+          </Panel>
         </div>
       </div>
-    </>
+    </div>
   );
 }

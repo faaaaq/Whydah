@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api, apiUpload, formatBytes, useApi, useMutate } from "../api.js";
 import { navigate } from "../App.js";
 import { Badge, ConfirmDialog, Empty, Loading, Modal, Panel, useToast } from "./ui.js";
+import { IconX } from "./icons.js";
 
 export interface SubtitleLanguageRequirement {
   language: string;
@@ -166,7 +167,7 @@ export function SubtitleFileTable({
                         <Badge tone="ok">
                           {track.language?.toUpperCase() ?? "?"}{track.forced ? " · forced" : ""}{track.hearingImpaired ? " · SDH" : ""} · {track.kind === "embedded" ? "embedded" : track.format}
                           {canManage && track.kind === "external" && (
-                            <button className="btn ghost icon sm" style={{ marginLeft: 4 }} title="Delete sidecar" onClick={() => setDeleteTrack(track)}>×</button>
+                            <button className="btn ghost icon sm" style={{ marginLeft: 4 }} title="Delete sidecar" aria-label="Delete sidecar" onClick={() => setDeleteTrack(track)}><IconX size={14} /></button>
                           )}
                         </Badge>
                       </span>
