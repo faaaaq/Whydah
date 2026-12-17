@@ -331,7 +331,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
         ref={audioRef}
         preload="metadata"
         onLoadedMetadata={() => setState((prev) => ({ ...prev, loading: false, error: null }))}
-        onPlay={() => setState((prev) => ({ ...prev, playing: true }))}
+        onPlay={() => setState((prev) => ({ ...prev, playing: true, loading: false, error: null }))}
         onPause={() => {
           const audio = audioRef.current;
           if (audio && !audio.ended) setState((prev) => ({ ...prev, playing: false }));
