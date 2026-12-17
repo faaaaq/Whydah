@@ -143,6 +143,29 @@ describe.skipIf(!ffmpegAvailable)("music delivery", () => {
     expect(stream.headers["content-type"]).toContain("audio/ogg");
     expect(stream.rawPayload.length).toBeGreaterThan(100);
 
+    const unauthenticated = await app.inject({
+      method: "GET",
+      url: `/api/v1/music/files/${fileId}/stream`,
+    });
+    expect(unauthenticated.statusCode).toBe(401);
+
+    const tokenRes = await call("GET", "/music/stream-token");
+    expect(tokenRes.statusCode).toBe(200);
+    const streamToken = tokenRes.json().token as string;
+    expect(streamToken).toBeTruthy();
+    const tokenStream = await app.inject({
+      method: "GET",
+      url: `/api/v1/music/files/${fileId}/stream?stream_token=${encodeURIComponent(streamToken)}`,
+    });
+    expect(tokenStream.statusCode).toBe(200);
+    expect(tokenStream.headers["content-type"]).toContain("audio/ogg");
+    expect(tokenStream.rawPayload.length).toBeGreaterThan(100);
+    const forged = await app.inject({
+      method: "GET",
+      url: `/api/v1/music/files/${fileId}/stream?stream_token=forged`,
+    });
+    expect(forged.statusCode).toBe(401);
+
     const exportMp3 = await app.inject({
       method: "GET",
       url: `/api/v1/music/files/${fileId}/export?profile=mp3-maximum`,

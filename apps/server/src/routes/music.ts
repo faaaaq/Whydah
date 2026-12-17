@@ -3,8 +3,9 @@ import { mkdir, stat, unlink } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { badRequest, notFound, profileContentType, profileFileExtension, ulid } from "@whydah/core";
-import { guard, parse } from "../http.js";
+import { badRequest, notFound, profileContentType, profileFileExtension, unauthorized, ulid } from "@whydah/core";
+import { guard, parse, SESSION_COOKIE } from "../http.js";
+import { createMusicStreamToken } from "../stream-token.js";
 
 const pageQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -264,6 +265,13 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
       req.query ?? {},
     );
     return c.music.library.listFiles(query);
+  });
+
+  app.get("/music/stream-token", async (req) => {
+    guard(req, "readonly");
+    const sessionToken = req.cookies[SESSION_COOKIE] ?? (req.headers["x-whydah-session"] as string | undefined);
+    if (!sessionToken) throw unauthorized("Sign in to authorize music playback");
+    return createMusicStreamToken(c.secrets, sessionToken);
   });
 
   app.get("/music/files/:id/stream", async (req, reply) => {

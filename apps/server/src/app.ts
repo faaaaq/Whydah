@@ -25,6 +25,7 @@ import { playbackRoutes } from "./routes/playback.js";
 import { subtitleRoutes } from "./routes/subtitles.js";
 import { musicRoutes } from "./routes/music.js";
 import { subsonicRoutes } from "./routes/subsonic.js";
+import { isMusicMediaPath, readMusicStreamToken } from "./stream-token.js";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 /** Endpoints reachable without a session (bootstrap + auth itself). */
@@ -132,7 +133,11 @@ export async function buildApp(container: Container, opts: { logger?: boolean; s
     if (!path.startsWith("/api/")) return;
     // Resolve the caller on every API request so /auth/status can report it;
     // public endpoints simply do not require the result.
-    const sessionToken = req.cookies[SESSION_COOKIE] ?? (req.headers["x-whydah-session"] as string | undefined);
+    let sessionToken = req.cookies[SESSION_COOKIE] ?? (req.headers["x-whydah-session"] as string | undefined);
+    if (!sessionToken && req.method === "GET" && isMusicMediaPath(path)) {
+      const queryToken = new URL(req.url, "http://localhost").searchParams.get("stream_token");
+      sessionToken = readMusicStreamToken(container.secrets, queryToken)?.session;
+    }
     // `apikey` as a query parameter is the Torznab convention (Prowlarr/Jackett
     // clients append it), so accept it for the proxy endpoint.
     const queryKey = path.startsWith("/api/v1/proxy/")

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { IconNext, IconPause, IconPlay, IconPrevious, IconRepeat, IconRepeatOne, IconShuffle, IconVolume, IconX } from "./icons.js";
+import { api as apiRequest } from "../api.js";
 
 export interface PlayableTrack {
   /** Catalog file id used by the stream endpoint. */
@@ -29,6 +30,8 @@ interface PlayerState {
 
 interface PlayerApi extends PlayerState {
   current: PlayableTrack | null;
+  /** Signed token for music stream and artwork URLs when cookies are unavailable. */
+  streamToken: string | null;
   play(track: PlayableTrack, queue?: PlayableTrack[]): void;
   playQueue(queue: PlayableTrack[], startIndex: number, opts?: { shuffle?: boolean }): void;
   toggle(): void;
@@ -82,9 +85,10 @@ export function useMusicPlayer(): PlayerApi {
   return ctx;
 }
 
-function streamUrl(track: PlayableTrack): string {
+function streamUrl(track: PlayableTrack, streamToken: string | null): string {
   const id = Math.random().toString(16).slice(2).padEnd(32, "0").slice(0, 32);
-  return `/api/v1/music/files/${encodeURIComponent(track.fileId)}/stream?stream_id=${id}`;
+  const token = streamToken ? `&stream_token=${encodeURIComponent(streamToken)}` : "";
+  return `/api/v1/music/files/${encodeURIComponent(track.fileId)}/stream?stream_id=${id}${token}`;
 }
 
 export function MusicPlayerProvider({ children }: { children: ReactNode }) {
@@ -101,6 +105,10 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   });
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const current = state.queue[state.index] ?? null;
+  const hasCurrent = Boolean(current);
+  const [streamToken, setStreamToken] = useState<string | null>(null);
+  const streamTokenRef = useRef<string | null>(null);
+  const hasStreamToken = streamToken !== null;
   const currentRef = useRef<PlayableTrack | null>(null);
   currentRef.current = current;
   const stateRef = useRef(state);
@@ -142,6 +150,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     return {
       ...state,
       current,
+      streamToken,
       play(track, queue) {
         const list = queue?.length ? queue : [track];
         const idx = Math.max(0, list.findIndex((item) => item.fileId === track.fileId));
@@ -239,7 +248,36 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
         }
       },
     };
-  }, [state, current, playIndex]);
+  }, [state, current, streamToken, playIndex]);
+
+  // Authorize <audio> requests independently of cookie behavior. API calls can
+  // use the channel/session header fallback, but an audio element cannot.
+  useEffect(() => {
+    if (!hasCurrent) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = async () => {
+      try {
+        const auth = await apiRequest<{ token: string; expiresAt: number }>("/music/stream-token");
+        if (cancelled) return;
+        streamTokenRef.current = auth.token;
+        setStreamToken(auth.token);
+        const delay = Math.max(60_000, Math.min(auth.expiresAt - Date.now() - 5 * 60_000, 6 * 60 * 60 * 1000));
+        timer = setTimeout(() => void refresh(), delay);
+      } catch {
+        if (cancelled) return;
+        streamTokenRef.current = null;
+        setStreamToken(null);
+        setState((prev) => ({ ...prev, playing: false, loading: false, error: "Playback could not be authorized. Sign in again and retry." }));
+        timer = setTimeout(() => void refresh(), 30_000);
+      }
+    };
+    void refresh();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [hasCurrent]);
 
   // Load a new source whenever the current file changes.
   useEffect(() => {
@@ -250,8 +288,10 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       audio.load();
       return;
     }
-    const url = streamUrl(current);
+    if (!streamTokenRef.current) return;
+    const url = streamUrl(current, streamTokenRef.current);
     audio.src = url;
+    setState((prev) => (prev.error ? { ...prev, error: null } : prev));
     audio.volume = stateRef.current.volume;
     if (stateRef.current.playing) {
       void audio.play().catch((err: unknown) => {
@@ -264,7 +304,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.fileId]);
+  }, [current?.fileId, hasStreamToken]);
 
   useEffect(() => {
     const audio = audioRef.current;
