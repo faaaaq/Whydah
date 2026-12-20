@@ -602,42 +602,76 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
         // `imported` is the terminal state after a successful import; those
         // torrents are still seeding in qBittorrent and must keep being
         // evaluated (the public auto-pause policy previously never saw them).
-        const rows = await c.db.raw.all<{ id: string; client_id: string; external_id: string; info: string | null; seeding_policy_id: string | null }>(
-          `SELECT id, client_id, external_id, info, seeding_policy_id FROM downloads WHERE kind = 'torrent' AND status IN ('seeding','completed','imported')`,
+        // Also scan the live client lists, not only tracked rows: a torrent
+        // that exists in the engine without a downloads row (interrupted grab,
+        // manual add) is still shown as public/private in the UI and must
+        // follow the seeding policies.
+        const rows = await c.db.raw.all<{ id: string; client_id: string; external_id: string }>(
+          `SELECT id, client_id, external_id FROM downloads WHERE kind = 'torrent' AND status IN ('seeding','completed','imported')`,
         );
+        const tracked = new Map(rows.map((row) => [`${row.client_id}:${row.external_id.toLowerCase()}`, row]));
+        const { selectPolicy, evaluatePolicy, classifyTrackerPrivacy } = await import("@whydah/core");
+        let checked = 0;
         let acted = 0;
-        for (const row of rows) {
+        for (const adapter of c.downloadRegistry.list().filter((a) => a.kind === "torrent")) {
           ctx.checkCancelled();
-          const adapter = c.downloadRegistry.tryGet(row.client_id);
-          if (!adapter) continue;
-          const dl = await adapter.get(row.external_id).catch(() => null);
-          if (!dl || dl.state !== "seeding") continue;
-          const { selectPolicy, evaluatePolicy } = await import("@whydah/core");
-          const state = {
-            infoHash: dl.id,
-            ratio: dl.ratio ?? 0,
-            seedingTimeHours: (dl.seedingTimeSeconds ?? 0) / 3600,
-            uploadedBytes: dl.uploaded ?? 0,
-            isPrivate: !!dl.isPrivate,
-            category: dl.category,
-            trackerHosts: (dl.trackers ?? []).map((t) => safeHost(t.url)).filter((h): h is string => !!h),
-          };
-          const policy = selectPolicy(policies, state);
-          const evaluation = evaluatePolicy(policy, state);
-          await c.db.raw.run(`UPDATE downloads SET seeding_policy_id = ?, policy_state = ? WHERE id = ?`, [
-            policy?.id ?? null, JSON.stringify({ satisfied: evaluation.satisfied, reason: evaluation.reason, evaluatedAt: Date.now() }), row.id,
-          ]);
-          if (evaluation.satisfied && policy && policy.action !== "keep") {
-            if (policy.action === "remove") await adapter.remove(dl.id, false);
-            else await adapter.pause([dl.id]);
-            acted++;
-            await c.events.emit("seeding.limit.reached", { downloadId: row.id, policyId: policy.id });
-            await c.db.raw.run(`INSERT INTO activity (id, at, level, category, title, message) VALUES (?, ?, 'info', 'seeding', ?, ?)`, [
-              ulid(), Date.now(), `Seeding policy applied to "${dl.title}"`, evaluation.reason,
-            ]);
+          let torrents;
+          try {
+            torrents = await adapter.list();
+          } catch (err) {
+            ctx.logger.warn({ err, clientId: adapter.id }, "seeding check could not list torrents");
+            continue;
+          }
+          for (const dl of torrents) {
+            ctx.checkCancelled();
+            if (dl.state !== "seeding") continue;
+            checked++;
+            let trackerHosts = [
+              ...(dl.trackers ?? []).map((t) => safeHost(t.url)),
+              dl.trackerUrl ? safeHost(dl.trackerUrl) : null,
+            ].filter((h): h is string => !!h);
+            let privacy = dl.trackerPrivacy ?? (dl.isPrivate ? "private" : "public");
+            // `/torrents/info` has no current tracker right after a restart or
+            // while re-announcing. Resolve the full list instead of letting a
+            // public torrent fall into the private policy by default.
+            if (privacy === "unknown" && adapter.trackers) {
+              const urls = (await adapter.trackers(dl.id).catch(() => []))
+                .map((t) => t.url)
+                .filter((url) => !url.startsWith("**"));
+              const classes = urls.map((url) => classifyTrackerPrivacy(url));
+              if (classes.includes("private")) privacy = "private";
+              else if (classes.includes("public")) privacy = "public";
+              trackerHosts = urls.map((url) => safeHost(url)).filter((h): h is string => !!h);
+            }
+            const state = {
+              infoHash: dl.id,
+              ratio: dl.ratio ?? 0,
+              seedingTimeHours: (dl.seedingTimeSeconds ?? 0) / 3600,
+              uploadedBytes: dl.uploaded ?? 0,
+              isPrivate: privacy !== "public",
+              category: dl.category,
+              trackerHosts,
+            };
+            const policy = selectPolicy(policies, state);
+            const evaluation = evaluatePolicy(policy, state);
+            const row = tracked.get(`${adapter.id}:${dl.id.toLowerCase()}`);
+            if (row) {
+              await c.db.raw.run(`UPDATE downloads SET seeding_policy_id = ?, policy_state = ? WHERE id = ?`, [
+                policy?.id ?? null, JSON.stringify({ satisfied: evaluation.satisfied, reason: evaluation.reason, evaluatedAt: Date.now() }), row.id,
+              ]);
+            }
+            if (evaluation.satisfied && policy && policy.action !== "keep") {
+              if (policy.action === "remove") await adapter.remove(dl.id, false);
+              else await adapter.pause([dl.id]);
+              acted++;
+              await c.events.emit("seeding.limit.reached", { downloadId: row?.id ?? dl.id, policyId: policy.id });
+              await c.db.raw.run(`INSERT INTO activity (id, at, level, category, title, message) VALUES (?, ?, 'info', 'seeding', ?, ?)`, [
+                ulid(), Date.now(), `Seeding policy applied to "${dl.title}"`, evaluation.reason,
+              ]);
+            }
           }
         }
-        return { checked: rows.length, acted };
+        return { checked, acted };
       },
     },
     {

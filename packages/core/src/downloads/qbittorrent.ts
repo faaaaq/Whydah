@@ -1,5 +1,7 @@
 import { httpRequest, HttpError } from "../lib/http.js";
+import { magnetInfoHash } from "../lib/html.js";
 import { WhydahError } from "../lib/errors.js";
+import { normalizeTitle } from "../evaluation/matcher.js";
 import { classifyTrackerPrivacy } from "./tracker-kind.js";
 import { infoHashFromTorrent } from "./torrent.js";
 import type {
@@ -7,6 +9,7 @@ import type {
   AddDownloadResult,
   DownloadClientAdapter,
   DownloadState,
+  DownloadTrackerInfo,
   EngineDownload,
   EngineLimits,
   EngineStats,
@@ -72,6 +75,7 @@ export class QbittorrentAdapter implements DownloadClientAdapter {
   kind = "torrent" as const;
   private cookie: string | null = null;
   private knownCategories: Set<string> | null = null;
+  private addQueue: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly opts: {
@@ -160,7 +164,28 @@ export class QbittorrentAdapter implements DownloadClientAdapter {
   }
 
   async add(request: AddDownloadRequest): Promise<AddDownloadResult> {
+    // Serialize adds so an untracked URL add can be identified as the one new
+    // torrent that appeared after this request (qBittorrent returns no hash).
+    const run = this.addQueue.then(() => this.addNow(request), () => this.addNow(request));
+    this.addQueue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  private async addNow(request: AddDownloadRequest): Promise<AddDownloadResult> {
     if (request.category) await this.ensureCategory(request.category).catch(() => undefined);
+    // Private trackers hand over .torrent bytes, so derive the hash from the
+    // metainfo; magnets carry it in the URI. qBittorrent's torrent id is the
+    // info hash, which lets a grab be matched without title guessing.
+    const fileHash =
+      request.source.type === "file" && request.source.value instanceof Uint8Array
+        ? infoHashFromTorrent(request.source.value)
+        : null;
+    const hash = extractHash(request) ?? fileHash;
+    // A URL add carries no hash. qBittorrent answers "Ok." before fetching the
+    // .torrent, and the resulting torrent's name is the inner file name (often
+    // unrelated to the release title), so snapshot the existing ids and find
+    // the new one afterwards instead of failing a grab that did work.
+    const before = hash ? null : await this.torrentIds().catch(() => null);
     const form: Record<string, string> = {};
     if (request.category) form.category = request.category;
     if (request.tags?.length) form.tags = request.tags.join(",");
@@ -192,14 +217,6 @@ export class QbittorrentAdapter implements DownloadClientAdapter {
     } else {
       responseText = (await this.call<string>("/torrents/add", { method: "POST", form, expect: "text" })) ?? "";
     }
-    // Private trackers hand over .torrent bytes, so derive the hash from the
-    // metainfo; magnets carry it in the URI. qBittorrent's torrent id is the
-    // info hash, which lets a grab be matched without title guessing.
-    const fileHash =
-      request.source.type === "file" && request.source.value instanceof Uint8Array
-        ? infoHashFromTorrent(request.source.value)
-        : null;
-    const hash = extractHash(request) ?? fileHash;
     if (/fail/i.test(responseText)) {
       // qBittorrent answers "Fails." for any add error, including a torrent
       // that is already in the session. Reuse it instead of failing a grab
@@ -209,9 +226,61 @@ export class QbittorrentAdapter implements DownloadClientAdapter {
       throw new WhydahError("qbt_add_failed", `qBittorrent rejected the torrent: ${responseText.trim() || "Fails."}`, { status: 502 });
     }
     if (hash) return { id: hash };
-    const found = await this.findByTitle(request.title ?? "");
+    const found = (await this.waitForAddedTorrent(before, request.title ?? "")) ?? (await this.findByTitle(request.title ?? ""));
     if (!found) throw new WhydahError("qbt_add_unresolved", "Torrent was added but could not be located in qBittorrent", { status: 502 });
     return { id: found };
+  }
+
+  private async torrentIds(): Promise<Set<string>> {
+    return new Set((await this.list()).map((d) => d.id.toLowerCase()));
+  }
+
+  /** Waits for the single torrent added after the pre-add snapshot to appear. */
+  private async waitForAddedTorrent(before: Set<string> | null, title: string, timeoutMs = 15_000): Promise<string | null> {
+    if (!before) return null;
+    const deadline = Date.now() + timeoutMs;
+    let fallback: string | null = null;
+    while (Date.now() < deadline) {
+      const fresh = (await this.list().catch(() => [])).filter((d) => !before.has(d.id.toLowerCase()));
+      if (fresh.length === 1) return fresh[0]!.id;
+      if (fresh.length > 1) {
+        const byTitle = this.pickByTitle(fresh, title);
+        if (byTitle) return byTitle.id;
+        fallback ??= fresh[0]!.id;
+      }
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    return fallback;
+  }
+
+  /** Picks the torrent whose name best matches a release title. */
+  private pickByTitle(list: EngineDownload[], title: string): EngineDownload | null {
+    if (!title) return null;
+    const exact = list.find((d) => d.title === title);
+    if (exact) return exact;
+    const wanted = normalizeTitle(title);
+    if (!wanted) return null;
+    const wantedTokens = new Set(wanted.split(" ").filter(Boolean));
+    const ep = (value: string) => /(?:^|\s)s\d{1,3}e\d{1,4}(?:\s|$)/i.exec(value)?.[0]?.trim().toLowerCase() ?? null;
+    const wantedEp = ep(wanted);
+    let best: { item: EngineDownload; score: number } | null = null;
+    for (const item of list) {
+      const candidate = normalizeTitle(item.title.replace(/\.[a-z0-9]{2,4}$/i, ""));
+      if (!candidate) continue;
+      let score = 0;
+      if (candidate === wanted) score = 100;
+      else if (candidate.includes(wanted) || wanted.includes(candidate)) score = 80;
+      else {
+        const tokens = new Set(candidate.split(" ").filter(Boolean));
+        const common = [...wantedTokens].filter((t) => tokens.has(t)).length;
+        score = Math.round((common / Math.max(1, Math.min(wantedTokens.size, tokens.size))) * 70);
+      }
+      // A different SxxEyy is a different episode, not a duplicate release.
+      const candidateEp = ep(candidate);
+      if (wantedEp && candidateEp && wantedEp !== candidateEp) score = 0;
+      if (score > 0 && (!best || score > best.score)) best = { item, score };
+    }
+    return best && best.score >= 55 ? best.item : null;
   }
 
   private async findByHash(hash: string): Promise<string | null> {
@@ -223,11 +292,20 @@ export class QbittorrentAdapter implements DownloadClientAdapter {
     if (!title) return null;
     for (let i = 0; i < 10; i++) {
       const list = await this.list();
-      const hit = list.find((d) => d.title === title);
+      const hit = this.pickByTitle(list, title);
       if (hit) return hit.id;
       await new Promise((r) => setTimeout(r, 500));
     }
     return null;
+  }
+
+  /** Full tracker list for one torrent; used when /torrents/info has no current tracker. */
+  async trackers(id: string): Promise<DownloadTrackerInfo[]> {
+    const trackers = await this.call<{ url: string; status: number; num_peers: number; num_seeds: number; tier: number; msg?: string }[]>(
+      "/torrents/trackers",
+      { query: { hash: id } },
+    );
+    return (trackers ?? []).map(mapQbtTracker);
   }
 
   async list(): Promise<EngineDownload[]> {
@@ -394,14 +472,7 @@ export class QbittorrentAdapter implements DownloadClientAdapter {
     const prio = ["skip", "low", "normal", "high"] as const;
     return {
       files: (files ?? []).map((f) => ({ name: f.name, size: f.size, progress: f.progress, priority: prio[f.priority] ?? "normal" })),
-      trackers: (trackers ?? []).map((t) => ({
-        url: t.url,
-        status: t.status === 2 ? "working" : t.status === 1 ? "updating" : t.status === 4 ? "error" : "unknown",
-        peers: t.num_peers,
-        seeds: t.num_seeds,
-        tier: t.tier,
-        message: t.msg,
-      })),
+      trackers: (trackers ?? []).map(mapQbtTracker),
       peers: Object.values((peers as unknown as { peers?: Record<string, { ip: string; client: string; progress: number; dl_speed: number; up_speed: number; flags: string; country?: string }> })?.peers ?? {}).map((p) => ({
         ip: p.ip,
         client: p.client,
@@ -423,7 +494,8 @@ export class QbittorrentAdapter implements DownloadClientAdapter {
     // condition-less "pause public torrents" policy wipes out every torrent the
     // moment the container comes up. Only a positively-identified public
     // tracker (and no passkey) makes a torrent public.
-    const isPrivate = classifyTrackerPrivacy(trackerUrl) !== "public";
+    const trackerPrivacy = classifyTrackerPrivacy(trackerUrl);
+    const isPrivate = trackerPrivacy !== "public";
     return {
       id: t.hash,
       title: t.name,
@@ -438,7 +510,7 @@ export class QbittorrentAdapter implements DownloadClientAdapter {
       eta: t.eta > 0 ? t.eta : undefined,
       progress: t.progress,
       category: t.category || undefined,
-      tags: t.tags ? t.tags.split(",").filter(Boolean) : [],
+      tags: t.tags ? t.tags.split(",").map((tag) => tag.trim()).filter(Boolean) : [],
       savePath: t.save_path,
       contentPath: t.content_path,
       seedingTimeSeconds: t.seeding_time,
@@ -447,16 +519,27 @@ export class QbittorrentAdapter implements DownloadClientAdapter {
       trackerUrl,
       isPrivate,
       isPublic: !isPrivate,
+      trackerPrivacy,
       addedAt: t.added_on ? t.added_on * 1000 : undefined,
       completedAt: t.completion_on && t.completion_on > 0 ? t.completion_on * 1000 : undefined,
     };
   }
 }
 
+function mapQbtTracker(t: { url: string; status: number; num_peers?: number; num_seeds?: number; tier?: number; msg?: string }): DownloadTrackerInfo {
+  return {
+    url: t.url,
+    status: t.status === 2 ? "working" : t.status === 1 ? "updating" : t.status === 4 ? "error" : "unknown",
+    peers: t.num_peers,
+    seeds: t.num_seeds,
+    tier: t.tier,
+    message: t.msg,
+  };
+}
+
 function extractHash(request: AddDownloadRequest): string | null {
   if (request.source.type === "magnet" && typeof request.source.value === "string") {
-    const m = /xt=urn:btih:([a-fA-F0-9]{40})/.exec(request.source.value);
-    return m ? m[1]!.toLowerCase() : null;
+    return magnetInfoHash(request.source.value) ?? null;
   }
   return null;
 }

@@ -57,7 +57,7 @@ export { TransmissionAdapter } from "./downloads/transmission.js";
 export { NzbgetAdapter } from "./downloads/nzbget.js";
 
 export * from "./seeding/policy.js";
-export { isPublicTrackerUrl, trackerHost } from "./downloads/tracker-kind.js";
+export { classifyTrackerPrivacy, isPublicTrackerUrl, trackerHost } from "./downloads/tracker-kind.js";
 
 export * from "./vpn/types.js";
 export { MullvadProvider } from "./vpn/mullvad.js";

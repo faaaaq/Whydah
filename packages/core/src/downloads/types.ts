@@ -66,6 +66,8 @@ export interface EngineDownload {
   seedingTimeSeconds?: number;
   isPrivate?: boolean;
   isPublic?: boolean;
+  /** Tracker privacy as reported by the engine ("unknown" when no current tracker). */
+  trackerPrivacy?: "public" | "private" | "unknown";
   seeds?: number;
   leechers?: number;
   trackerUrl?: string;
@@ -148,6 +150,8 @@ export interface DownloadClientAdapter extends AdapterBase {
   add(request: AddDownloadRequest): Promise<AddDownloadResult>;
   list(): Promise<EngineDownload[]>;
   get(id: string): Promise<EngineDownload | null>;
+  /** Optional: full tracker list for one torrent (needed when list omits them). */
+  trackers?(id: string): Promise<DownloadTrackerInfo[]>;
   pause(ids: string[]): Promise<void>;
   resume(ids: string[]): Promise<void>;
   remove(id: string, deleteFiles: boolean): Promise<void>;

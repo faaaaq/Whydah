@@ -93,6 +93,16 @@ export class NyaaAdapter implements IndexerAdapter {
     const res = await httpRequest<string>(url, { expect: "text", timeoutMs: 25_000, signal });
     return parseNyaaRss(res.data, this.base, this.config);
   }
+
+  /**
+   * Downloads a Nyaa .torrent. RSS items only expose the download link (no
+   * magnet), so fetching the metainfo lets the grab carry an exact info hash
+   * instead of relying on qBittorrent title matching.
+   */
+  async fetchTorrent(url: string): Promise<Uint8Array> {
+    const res = await httpRequest<ArrayBuffer>(url, { expect: "buffer", timeoutMs: 30_000 });
+    return new Uint8Array(res.data);
+  }
 }
 
 /** Appends the episode number for anime-style searches (absolute numbering). */

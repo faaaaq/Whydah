@@ -2,7 +2,7 @@ import type { Db } from "../db/index.js";
 import type { Logger } from "../lib/logger.js";
 import type { EventBus } from "../lib/events.js";
 import type { ProviderRegistry } from "../providers/registry.js";
-import type { AddDownloadRequest, DownloadClientAdapter } from "../downloads/types.js";
+import type { AddDownloadRequest, DownloadClientAdapter, EngineDownload } from "../downloads/types.js";
 import { ulid } from "../lib/ids.js";
 import { badRequest, notFound, WhydahError } from "../lib/errors.js";
 import type { ParsedRelease } from "../release/types.js";
@@ -357,6 +357,7 @@ export class AcquisitionService {
 
   /** Refreshes the downloads table from the engines (called by a polling job). */
   async refreshDownloads(): Promise<{ updated: number; completed: string[] }> {
+    await this.adoptOrphanedTorrents();
     const rows = await this.deps.db.raw.all<{
       id: string;
       client_id: string;
@@ -442,6 +443,109 @@ export class AcquisitionService {
       }
     }
     return { updated, completed };
+  }
+
+  /**
+   * Recovers torrents that older add logic left in the client without a
+   * downloads row: qBittorrent accepted a URL grab but its id could not be
+   * resolved, so the grab was recorded as failed even though the torrent was
+   * added and started seeding. Whydah tags those torrents with the library
+   * item id, and the unrelated failed grab still holds the release decision
+   * needed for import. Adopting them puts them back into refresh/import/
+   * seeding-policy tracking.
+   */
+  private async adoptOrphanedTorrents(): Promise<void> {
+    for (const adapter of this.deps.clients.list()) {
+      if (adapter.kind !== "torrent") continue;
+      let engineList: EngineDownload[];
+      try {
+        engineList = await adapter.list();
+      } catch {
+        continue;
+      }
+      if (engineList.length === 0) continue;
+      const tracked = await this.deps.db.raw.all<{ external_id: string }>(
+        `SELECT external_id FROM downloads WHERE client_id = ?`,
+        [adapter.id],
+      );
+      const trackedIds = new Set(tracked.map((row) => row.external_id.toLowerCase()));
+      const orphans = engineList.filter(
+        (d) =>
+          !trackedIds.has(d.id.toLowerCase()) &&
+          (d.tags ?? []).some((tag) => tag.toLowerCase() === "whydah") &&
+          (d.tags ?? []).some((tag) => tag.toLowerCase() !== "whydah" && tag.toLowerCase() !== "announcement"),
+      );
+      if (orphans.length === 0) continue;
+      const failedGrabs = await this.deps.db.raw.all<{
+        id: string;
+        added_at: number | string;
+        item_id: string | null;
+        release: string | null;
+      }>(
+        `SELECT g.id, g.added_at, d.item_id, d.release
+           FROM grabs g JOIN release_decisions d ON d.id = g.decision_id
+          WHERE g.status = 'failed' AND g.download_id IS NULL
+            AND g.failure_reason LIKE 'Torrent was added but could not be located%'
+            AND d.item_id IS NOT NULL
+          ORDER BY g.added_at DESC LIMIT 500`,
+      );
+      if (failedGrabs.length === 0) continue;
+      const client = await this.deps.db.raw.get<{ category: string | null }>(
+        `SELECT category FROM download_clients WHERE id = ?`,
+        [adapter.id],
+      );
+      for (const orphan of orphans) {
+        const itemTags = new Set(
+          (orphan.tags ?? [])
+            .filter((tag) => tag.toLowerCase() !== "whydah" && tag.toLowerCase() !== "announcement")
+            .map((tag) => tag.toLowerCase()),
+        );
+        if (itemTags.size === 0) continue;
+        const addedAt = orphan.addedAt ?? Date.now();
+        let match: (typeof failedGrabs)[number] | null = null;
+        let bestDelta = 30 * 60_000;
+        for (const grab of failedGrabs) {
+          if (!grab.item_id || !itemTags.has(grab.item_id.toLowerCase())) continue;
+          const delta = Math.abs(Number(grab.added_at) - addedAt);
+          if (delta <= bestDelta) {
+            match = grab;
+            bestDelta = delta;
+          }
+        }
+        if (!match) continue;
+        failedGrabs.splice(failedGrabs.indexOf(match), 1);
+        let title = orphan.title;
+        try {
+          const parsed = match.release ? (JSON.parse(match.release) as { title?: string }) : null;
+          if (parsed?.title) title = parsed.title;
+        } catch {
+          // Keep the client's torrent name when the decision release is malformed.
+        }
+        await this.deps.db.raw.transaction(async () => {
+          await this.deps.db.raw.run(
+            `UPDATE grabs SET download_id = ?, status = 'queued', failure_reason = NULL WHERE id = ?`,
+            [orphan.id, match!.id],
+          );
+          await this.deps.db.raw.run(
+            `INSERT INTO downloads (id, grab_id, client_id, external_id, title, kind, size, downloaded, uploaded, ratio, speed, eta, status, category, last_update_at)
+             VALUES (?, ?, ?, ?, ?, 'torrent', ?, ?, ?, ?, 0, NULL, 'queued', ?, ?)`,
+            [
+              ulid(), match!.id, adapter.id, orphan.id, title,
+              orphan.size ?? 0, orphan.downloaded ?? 0, orphan.uploaded ?? 0,
+              Math.round((orphan.ratio ?? 0) * 100),
+              client?.category ?? orphan.category ?? null, Date.now(),
+            ],
+          );
+        });
+        await this.activity(
+          "info",
+          "download",
+          `Recovered untracked torrent "${title}"`,
+          `Adopted from ${adapter.label} after an interrupted grab; import and seeding rules now apply.`,
+          match.item_id ?? undefined,
+        );
+      }
+    }
   }
 
   async grabById(downloadId: string): Promise<{ grab: Record<string, unknown> | undefined; download: Record<string, unknown> | undefined }> {
