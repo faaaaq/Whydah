@@ -11,7 +11,7 @@ import type { Logger } from "../lib/logger.js";
 import { WhydahError } from "../lib/errors.js";
 
 const API_BASE = "https://api.opensubtitles.com/api/v1";
-const USER_AGENT = "Whydah/1.3.1";
+const USER_AGENT = "Whydah/1.3.2";
 const REQUEST_TIMEOUT_MS = 20_000;
 
 type SearchOptions = Parameters<SubtitleProviderAdapter["search"]>[0] & {
