@@ -184,6 +184,11 @@ export class SearchService {
             // (absolute), while matching still accepts fan season numbering.
             absoluteEpisode = (seasonOffsets?.get(season) ?? 0) + eps[0]!;
           }
+        } else {
+          // Nothing aired and missing. Without an episode target a title-only
+          // match would accept every episode release (unaired or duplicate);
+          // use an empty target so nothing matches until something airs.
+          episodes = { season: 0, episodes: [], seasonPackAllowed: false, completeSeriesAllowed: false };
         }
       }
     }
@@ -283,9 +288,11 @@ export class SearchService {
   }
 
   /**
-   * The target implied by an announcement itself. Only monitored, aired and
-   * missing episodes qualify, so an announcement for an episode already on disk
-   * (or not monitored) is ignored instead of being grabbed as a duplicate.
+   * The target implied by an announcement itself. Only monitored and missing
+   * episodes qualify, so an announcement for an episode already on disk (or not
+   * monitored) is ignored instead of being grabbed as a duplicate. Air dates do
+   * not apply: catching a release announced before its scheduled air date is
+   * exactly what announcements exist for.
    */
   private async announcedTarget(
     item: LibraryItem,
@@ -303,8 +310,7 @@ export class SearchService {
 
     const all = await this.deps.catalog.episodes(item.id);
     if (all.length === 0) return null;
-    const now = Date.now();
-    const missing = all.filter((e) => e.monitored && !e.hasFile && (e.airDate === null || e.airDate <= now));
+    const missing = all.filter((e) => e.monitored && !e.hasFile);
     if (missing.length === 0) return null;
 
     if (release.isCompleteSeries || release.isBatch || release.isSeasonPack) {

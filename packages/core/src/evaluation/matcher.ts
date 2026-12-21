@@ -69,8 +69,9 @@ export function matchTitle(releaseTitle: string, target: TitleTarget, releaseYea
       score = 85;
       reason = "title match ignoring romanization";
     } else if (rel.includes(norm) && norm.length >= 4) {
-      score = 70;
-      reason = "release title contains known title";
+      const prefix = rel.startsWith(`${norm} `);
+      score = prefix ? 85 : 70;
+      reason = prefix ? "release title starts with known title" : "release title contains known title";
     } else {
       // Compare long words plus any distinctive last word ("Frieren" for
       // "Sousou no Frieren", "Hunter" for "Hunter x Hunter").

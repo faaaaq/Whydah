@@ -19,7 +19,7 @@ let acquisition: AcquisitionService;
 const ITEM = "item-abbott";
 const EPISODE = "ep-s06e08";
 
-async function addSeries() {
+async function addSeries(airDate = Date.now() - 86_400_000) {
   await db.raw.run(
     `INSERT INTO library_items (id, kind, title, sort_title, year, status, monitored, quality_profile_id, added_at, updated_at)
      VALUES (?, 'series', 'Abbott Elementary', 'abbott elementary', 2021, 'continuing', 1, 'hd', ?, ?)`,
@@ -28,7 +28,7 @@ async function addSeries() {
   await db.raw.run(
     `INSERT INTO episodes (id, item_id, season_number, episode_number, air_date, title, monitored, has_file, mapping_source, mapping_confidence)
      VALUES (?, ?, 6, 8, ?, 'Parents', 1, 0, 'provider', 'high')`,
-    [EPISODE, ITEM, Date.now() - 86_400_000],
+    [EPISODE, ITEM, airDate],
   );
 }
 
@@ -70,6 +70,18 @@ describe("announcement library acquisition", () => {
     expect(result!.evaluation.accepted).toBe(true);
     expect(result!.label).toBe("S06E08");
     expect(result!.season).toBe(6);
+    expect(result!.episodeIds).toEqual([EPISODE]);
+  });
+
+  it("targets a monitored missing episode announced before its scheduled air date", async () => {
+    await addSeries(Date.now() + 3 * 86_400_000);
+    const release = { ...parseReleaseName("Abbott Elementary S06E08 1080p WEB h264-ETHEL"), sizeBytes: 1_500_000_000 };
+
+    const result = await search.evaluateAnnouncedRelease(ITEM, release);
+
+    expect(result).not.toBeNull();
+    expect(result!.evaluation.accepted).toBe(true);
+    expect(result!.label).toBe("S06E08");
     expect(result!.episodeIds).toEqual([EPISODE]);
   });
 
@@ -208,6 +220,108 @@ describe("announcement library acquisition", () => {
     expect(grabs).toHaveLength(1);
     expect(grabs[0]!.itemId).toBe(ITEM);
     expect(grabs[0]!.episodeIds).toEqual([EPISODE]);
+  });
+
+  it("grabs a pre-air announce whose release name includes the episode title", async () => {
+    await addSeries(Date.now() + 3 * 86_400_000);
+    const indexers = {
+      adapterFor: async () => ({
+        resolveByTitle: async (title: string) => ({
+          title,
+          guid: `guid:${title}`,
+          downloadUrl: "https://tracker.example/download/1",
+          size: 1_500_000_000,
+          publishDate: Date.now(),
+          categories: [5030],
+          indexerId: "idx",
+          indexerName: "IPTorrents",
+          indexerPriority: 25,
+          freeleech: false,
+          flags: [],
+          attributes: {},
+        }),
+      }),
+    } as unknown as IndexerService;
+    const grabs: { itemId: string; title: string; episodeIds?: string[] }[] = [];
+    const fakeAcquisition = {
+      hasActiveEpisode: async () => false,
+      activeReleaseTitles: async () => new Set<string>(),
+      grabParsed: async (itemId: string, release: { title: string }, _source: string, extra: { episodeIds?: string[] }) => {
+        grabs.push({ itemId, title: release.title, episodeIds: extra.episodeIds });
+        return {};
+      },
+    } as unknown as AcquisitionService;
+    const announcements = new AnnouncementService({
+      db,
+      logger: silentLogger,
+      secrets: {} as never,
+      indexers,
+      acquisition: fakeAcquisition,
+      search,
+    });
+    const source: AnnounceSourceRecord = {
+      id: "source-ipt",
+      kind: "irc",
+      name: "IPTorrents IRC",
+      indexerId: "idx",
+      settings: { host: "irc.example", channels: ["#announce"], indexerId: "idx" },
+      enabled: true,
+      status: "connected",
+      lastEventAt: null,
+      lastError: null,
+    };
+    await announcements.saveFilter({
+      name: "IPT acquire",
+      sourceIds: [source.id],
+      filter: {
+        type: "group",
+        logic: "and",
+        children: [{ type: "condition", field: "resolution", operator: "greaterThan", value: 0 }],
+      },
+      action: { type: "acquire" },
+    });
+
+    await announcements.handleIrcLine(source, "New: [TV] Abbott.Elementary.S06E08.Parents.1080p.WEB.h264-ETHEL [1.4 GB]");
+
+    expect(grabs).toHaveLength(1);
+    expect(grabs[0]!.itemId).toBe(ITEM);
+    expect(grabs[0]!.episodeIds).toEqual([EPISODE]);
+  });
+
+  it("does not auto-match episode releases when nothing aired is missing", async () => {
+    await addSeries(Date.now() + 3 * 86_400_000);
+    const indexers = {
+      search: async () => ({
+        results: [{
+          title: "Abbott Elementary S06E08 1080p WEB h264-ETHEL",
+          guid: "guid:1",
+          downloadUrl: "https://tracker.example/download/1",
+          size: 1_500_000_000,
+          publishDate: Date.now(),
+          categories: [5030],
+          indexerId: "idx",
+          indexerName: "IPTorrents",
+          indexerPriority: 25,
+          freeleech: false,
+          flags: [],
+          attributes: {},
+        }],
+        errors: [],
+      }),
+    } as unknown as IndexerService;
+    const config = new ConfigService(db);
+    const searchWithIndexers = new SearchService({
+      db,
+      logger: silentLogger,
+      catalog,
+      config,
+      indexers,
+    });
+
+    const response = await searchWithIndexers.searchForItem(ITEM);
+
+    expect(response.hits).toHaveLength(1);
+    expect(response.hits[0]!.evaluation.accepted).toBe(false);
   });
 
   it("queues a scoped search when the announced release does not pass the profile", async () => {

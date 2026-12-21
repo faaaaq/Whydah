@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseReleaseName } from "../src/release/parser.js";
 import { evaluateRelease } from "../src/evaluation/engine.js";
-import { matchEpisodes } from "../src/evaluation/matcher.js";
+import { matchEpisodes, matchTitle } from "../src/evaluation/matcher.js";
 import { BUILTIN_CUSTOM_FORMATS } from "../src/quality/customFormats.js";
 import type { QualityProfile } from "../src/quality/profiles.js";
 
@@ -18,6 +18,16 @@ const profile: QualityProfile = {
 };
 
 describe("evaluation engine", () => {
+  it("scores a release that starts with the title above a title buried inside it", () => {
+    const prefixed = matchTitle("Dexter Resurrection Rule Number One", { titles: ["Dexter: Resurrection"], year: 2025 });
+    expect(prefixed.score).toBe(85);
+    expect(prefixed.reason).toMatch(/starts with known title/);
+
+    const embedded = matchTitle("Pat Irwin-Dexter Resurrection Volume 2", { titles: ["Dexter: Resurrection"], year: 2025 });
+    expect(embedded.score).toBe(70);
+    expect(embedded.reason).toMatch(/contains known title/);
+  });
+
   it("rejects Japanese-only audio when dub-or-dual is required", () => {
     const release = { ...parseReleaseName("[SubsPlease] Frieren - 12 (1080p).mkv", { anime: true }), sizeBytes: 1_400_000_000 };
     const res = evaluateRelease({
