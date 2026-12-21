@@ -84,6 +84,12 @@ describe("subtitle Wanted automation", () => {
     expect(third.downloaded).toBe(0);
   });
 
+  it("accepts a scheduled run with a null payload", async () => {
+    await container.settings.update({ subtitles: { autoDownload: true, batchLimit: 1, dailyDownloadLimit: 2 } });
+    const result = await runSubtitleWanted(container, null, "job-scheduled", new AbortController().signal);
+    expect(result.downloaded).toBe(1);
+  });
+
   it("skips items that have not opted into automatic subtitles", async () => {
     await container.db.raw.run(`UPDATE library_items SET subtitle_auto = 0 WHERE id = 'item1'`);
     await container.settings.update({ subtitles: { autoDownload: true } });

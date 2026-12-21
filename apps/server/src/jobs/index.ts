@@ -1306,7 +1306,7 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
       timeoutMs: 30 * 60_000,
       dedupeKey: () => "subtitle-wanted",
       async run(ctx) {
-        return runSubtitleWanted(c, ctx.payload as { itemIds?: string[]; manual?: boolean }, ctx.jobId, ctx.signal);
+        return runSubtitleWanted(c, ctx.payload as { itemIds?: string[]; manual?: boolean } | null, ctx.jobId, ctx.signal);
       },
     },
     {

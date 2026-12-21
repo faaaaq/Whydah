@@ -74,14 +74,15 @@ export async function performSubtitleDownload(c: Container, payload: SubtitleDow
 
 export async function runSubtitleWanted(
   c: Container,
-  payload: { itemIds?: string[]; manual?: boolean },
+  payload: { itemIds?: string[]; manual?: boolean } | null | undefined,
   jobId: string,
   signal: AbortSignal,
 ) {
+  const manual = payload?.manual === true;
   const settings = (await c.settings.load()).subtitles;
-  if (!payload.manual && !settings.autoDownload) return { skipped: "Automatic subtitle downloads are disabled" };
-  const selectedItems = payload.itemIds?.length ? new Set(payload.itemIds) : null;
-  const candidates = (await c.subtitleInventory.listWanted({ autoOnly: !payload.manual, limit: 500 }))
+  if (!manual && !settings.autoDownload) return { skipped: "Automatic subtitle downloads are disabled" };
+  const selectedItems = payload?.itemIds?.length ? new Set(payload.itemIds) : null;
+  const candidates = (await c.subtitleInventory.listWanted({ autoOnly: !manual, limit: 500 }))
     .filter((file) => !selectedItems || selectedItems.has(file.target.itemId));
   const alreadyDownloaded = await downloadsToday(c);
   const maxDownloads = Math.min(settings.batchLimit, Math.max(0, settings.dailyDownloadLimit - alreadyDownloaded));
