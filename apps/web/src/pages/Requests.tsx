@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, useApi, useMutate } from "../api.js";
 import { navigate } from "../App.js";
 import { useModuleEnabled } from "../modules.js";
+import type { RequestsView } from "../navigation.js";
 import { Badge, Empty, Loading, Modal, PageHead, Panel, Spinner, Tabs, TimeAgo, useDebounced, useToast } from "../components/ui.js";
 import { IconSearch } from "../components/icons.js";
 import { RequestModal, type RequestSearchResult } from "../components/RequestModal.js";
@@ -34,8 +35,18 @@ const STATUS_TONE: Record<MediaRequest["status"], "warn" | "danger" | "ok" | und
   available: "ok",
 };
 
-export function RequestsPage({ isAdmin, canRequest = true }: { isAdmin: boolean; canRequest?: boolean }) {
+/** The panel each account-menu link lands on. */
+const FOCUS_ID: Record<RequestsView, string> = { mine: "requests-mine", notifications: "requests-notifications" };
+
+export function RequestsPage({ isAdmin, canRequest = true, view }: { isAdmin: boolean; canRequest?: boolean; view?: RequestsView }) {
   const data = useApi<{ requests: MediaRequest[]; pending: number }>(["requests"], "/requests", { refetchInterval: 15_000 });
+  // "My requests" and "My notifications" open this page; bring that panel into view.
+  useEffect(() => {
+    if (!view) return;
+    const target = FOCUS_ID[view];
+    const frame = requestAnimationFrame(() => document.getElementById(target)?.scrollIntoView({ block: "start", behavior: "smooth" }));
+    return () => cancelAnimationFrame(frame);
+  }, [view, isAdmin]);
   return isAdmin ? <AdminRequests data={data} /> : <UserRequests data={data} canRequest={canRequest} />;
 }
 
@@ -70,8 +81,16 @@ function AdminRequests({ data }: { data: ReturnType<typeof useApi<{ requests: Me
       <PageHead
         title="Requests"
         sub="Review what people want added to the library"
-        actions={data.data ? <Badge tone={data.data.pending ? "warn" : undefined}>{data.data.pending} awaiting review</Badge> : undefined}
+        actions={
+          <div className="row" style={{ gap: 8 }}>
+            {data.data ? <Badge tone={data.data.pending ? "warn" : undefined}>{data.data.pending} awaiting review</Badge> : undefined}
+            <button className="btn sm" onClick={() => navigate("/people/rules")} title="Choose whether each member's requests are approved by you or added automatically">
+              Request rules
+            </button>
+          </div>
+        }
       />
+      <div className="col" style={{ gap: 16 }}>
       <RequestListsPanel canRequest />
       <Panel flush>
         <div style={{ padding: 10, borderBottom: "1px solid var(--border)" }}>
@@ -158,6 +177,10 @@ function AdminRequests({ data }: { data: ReturnType<typeof useApi<{ requests: Me
           )}
         </Modal>
       )}
+      <div id="requests-notifications" className="scroll-target">
+        <DiscordNotificationsPanel />
+      </div>
+      </div>
     </>
   );
 }
@@ -191,6 +214,7 @@ function UserRequests({ data, canRequest }: { data: ReturnType<typeof useApi<{ r
         sub="Find a movie or show and ask for it to be added"
         actions={data.data ? <Badge tone={data.data.pending ? "warn" : undefined}>{data.data.pending} pending</Badge> : undefined}
       />
+      <div className="col" style={{ gap: 16 }}>
 
       {canRequest ? (
         <Panel title="Find something to request">
@@ -262,6 +286,7 @@ function UserRequests({ data, canRequest }: { data: ReturnType<typeof useApi<{ r
         </Panel>
       )}
 
+      <div id="requests-mine" className="scroll-target">
       <Panel
         title="Your requests"
         actions={data.data ? <span className="small dim">{all.length} total</span> : undefined}
@@ -318,6 +343,7 @@ function UserRequests({ data, canRequest }: { data: ReturnType<typeof useApi<{ r
           </div>
         )}
       </Panel>
+      </div>
 
       {selected && (
         <RequestModal
@@ -329,7 +355,10 @@ function UserRequests({ data, canRequest }: { data: ReturnType<typeof useApi<{ r
       )}
 
       <RequestListsPanel canRequest={canRequest} />
-      <DiscordNotificationsPanel />
+      <div id="requests-notifications" className="scroll-target">
+        <DiscordNotificationsPanel />
+      </div>
+      </div>
     </>
   );
 }

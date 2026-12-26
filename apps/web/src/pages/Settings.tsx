@@ -1,87 +1,148 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentType } from "react";
 import { api, formatBytes, useApi, useMutate, type HealthResponse, type LibraryItem, type VpnStatus } from "../api.js";
 import { navigate } from "../App.js";
+import { MediaServersPanel } from "../components/MediaServersPanel.js";
 import { IconCheck, IconPlus, IconRefresh, IconShield, IconX } from "../components/icons.js";
 import { Badge, ConfirmDialog, Empty, Loading, Modal, PageHead, Panel, StatusDot, Tabs, TimeAgo, useDebounced, useToast } from "../components/ui.js";
 import { PathInput } from "../components/FileBrowser.js";
 import { TidalSettings } from "../components/TidalSettings.js";
 import { useModules, useModuleEnabled, type ModuleId, type ModulesResponse } from "../modules.js";
+import { SETTINGS_GROUPS, SETTINGS_SECTIONS, type SettingsSection, type SettingsSectionId } from "../settings-sections.js";
 
-const SECTIONS = [
-  { id: "general", label: "General" },
-  { id: "media", label: "Media Management" },
-  { id: "quality", label: "Quality" },
-  { id: "clients", label: "Download Clients" },
-  { id: "vpn", label: "VPN", module: "vpn" },
-  { id: "metadata", label: "Metadata" },
-  { id: "subtitles", label: "Subtitles", module: "subtitles" },
-  { id: "music", label: "Music", module: "music" },
-  { id: "automation", label: "Automation" },
-  { id: "notifications", label: "Notifications" },
-  { id: "media-analysis", label: "Media Analysis" },
-  { id: "transcoding", label: "Transcoding" },
-  { id: "storage", label: "Storage" },
-  { id: "import", label: "Import & Migration" },
-  { id: "import-lists", label: "Import Lists" },
-  { id: "media-servers", label: "Media Servers" },
-  { id: "users", label: "Users & Security" },
-  { id: "modules", label: "Modules" },
-  { id: "system", label: "System" },
-] as const;
+type SectionId = SettingsSectionId;
 
-type SectionId = (typeof SECTIONS)[number]["id"];
+/** The page of every Settings section. A section without an entry here does not build. */
+const SECTION_PAGES: Record<SectionId, ComponentType> = {
+  general: GeneralSection,
+  media: MediaSection,
+  quality: QualitySection,
+  clients: ClientsSection,
+  vpn: VpnSection,
+  metadata: MetadataSection,
+  subtitles: SubtitlesSection,
+  music: MusicSection,
+  automation: AutomationSection,
+  notifications: NotificationsSection,
+  "media-analysis": MediaAnalysisSection,
+  transcoding: TranscodingSection,
+  storage: StorageSection,
+  import: ImportSection,
+  "import-lists": ImportListsSection,
+  "media-servers": MediaServersSection,
+  modules: ModulesSection,
+  system: SystemSection,
+};
 
-export function SettingsPage({ section, user }: { section: string; user: { id: string; username: string; role: string } }) {
+const searchText = (entry: SettingsSection) => [entry.label, entry.description, ...(entry.keywords ?? [])].join(" ").toLowerCase();
+
+export function SettingsPage({ section }: { section: string }) {
   const { modules } = useModules();
-  const visible = SECTIONS.filter((entry) => !("module" in entry) || modules.find((module) => module.id === entry.module)?.enabled);
-  const current = (visible.find((s) => s.id === section)?.id ?? "general") as SectionId;
-  const currentLabel = visible.find((entry) => entry.id === current)?.label ?? "General";
+  const [filter, setFilter] = useState("");
+  const browserRef = useRef<HTMLDetailsElement>(null);
+  const filterRef = useRef<HTMLInputElement>(null);
+  // The section index behaves like a menu: it closes on an outside click or Escape.
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => {
+      if (!browserRef.current?.contains(event.target as Node)) browserRef.current?.removeAttribute("open");
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") browserRef.current?.removeAttribute("open");
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, []);
+  const visible = useMemo(
+    () => SETTINGS_SECTIONS.filter((entry) => !entry.module || modules.some((module) => module.id === entry.module && module.enabled)),
+    [modules],
+  );
+  const current = (visible.find((entry) => entry.id === section)?.id ?? "general") as SectionId;
+  const shown = visible.find((entry) => entry.id === current) ?? SETTINGS_SECTIONS.find((entry) => entry.id === "general")!;
+  const CurrentPage = SECTION_PAGES[current];
+  const terms = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const groups = SETTINGS_GROUPS
+    .map((group) => ({ group, entries: visible.filter((entry) => entry.group === group.id && terms.every((term) => searchText(entry).includes(term))) }))
+    .filter(({ entries }) => entries.length > 0);
+
   return (
     <>
-      <PageHead eyebrow="Configuration" title="Settings" sub={`${currentLabel} · Everything is in one place — no hunting across five apps`} />
+      <PageHead eyebrow="Settings" title={shown.label} sub={shown.description} />
       <div className="settings-switcher">
         <label>
           <span className="settings-switcher-label">Settings section</span>
           <select className="select" value={current} onChange={(event) => navigate(`/settings/${event.target.value}`)}>
-            {visible.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
+            {SETTINGS_GROUPS.map((group) => {
+              const entries = visible.filter((entry) => entry.group === group.id);
+              return entries.length ? (
+                <optgroup key={group.id} label={group.label}>
+                  {entries.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
+                </optgroup>
+              ) : null;
+            })}
           </select>
         </label>
-        <details className="settings-browser">
+        <details
+          className="settings-browser"
+          ref={browserRef}
+          onToggle={(event) => {
+            if (event.currentTarget.open) filterRef.current?.focus();
+          }}
+        >
           <summary>Browse all sections</summary>
-          <div className="settings-browser-grid">
-            {visible.map((entry) => (
-              <button key={entry.id} className={`settings-section-link ${current === entry.id ? "active" : ""}`} onClick={() => navigate(`/settings/${entry.id}`)}>
-                {entry.label}
-              </button>
+          <div className="settings-browser-panel">
+            <input
+              ref={filterRef}
+              className="input"
+              type="search"
+              aria-label="Filter sections"
+              placeholder="Filter sections — try “vpn”, “rename”, “discord”"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+            />
+            {groups.map(({ group, entries }) => (
+              <div key={group.id} className="settings-browser-group">
+                <div className="settings-browser-group-label">{group.label}</div>
+                <div className="settings-browser-grid">
+                  {entries.map((entry) => (
+                    <button
+                      key={entry.id}
+                      className={`settings-section-link ${current === entry.id ? "active" : ""}`}
+                      onClick={() => { setFilter(""); navigate(`/settings/${entry.id}`); }}
+                    >
+                      <span>{entry.label}</span>
+                      <span className="settings-section-link-desc">{entry.description}</span>
+                    </button>
+                  ))}
+                  {group.id === "people" && (
+                    <button className="settings-section-link elsewhere" onClick={() => navigate("/people")}>
+                      <span>People</span>
+                      <span className="settings-section-link-desc">Members, linked media accounts and request rules</span>
+                    </button>
+                  )}
+                </div>
+              </div>
             ))}
+            {groups.length === 0 && (
+              <p className="small dim" style={{ margin: 4 }}>No section matches “{filter.trim()}”. Try a shorter word, or search from the masthead.</p>
+            )}
           </div>
         </details>
       </div>
       <div className="settings-layout">
         <div className="settings-content">
-          {current === "general" && <GeneralSection />}
-          {current === "media" && <MediaSection />}
-          {current === "quality" && <QualitySection />}
-          {current === "clients" && <ClientsSection />}
-          {current === "vpn" && <VpnSection />}
-          {current === "metadata" && <MetadataSection />}
-          {current === "subtitles" && <SubtitlesSection />}
-          {current === "music" && <MusicSection />}
-          {current === "automation" && <AutomationSection />}
-          {current === "notifications" && <NotificationsSection />}
-          {current === "media-analysis" && <MediaAnalysisSection />}
-          {current === "transcoding" && <TranscodingSection />}
-          {current === "storage" && <StorageSection />}
-          {current === "import" && <ImportSection />}
-          {current === "import-lists" && <ImportListsSection />}
-          {current === "media-servers" && <MediaServersSection />}
-          {current === "users" && <UsersSection user={user} />}
-          {current === "modules" && <ModulesSection />}
-          {current === "system" && <SystemSection />}
+          <CurrentPage />
         </div>
       </div>
     </>
   );
+}
+
+/** Settings only connects servers; watched-state sync and account links live under Watching → Servers and People. */
+function MediaServersSection() {
+  return <MediaServersPanel mode="connect" />;
 }
 
 type Settings = Record<string, any>;
@@ -2271,154 +2332,6 @@ function MatchUnmatchedModal({ file, onClose, onMatched }: { file: UnmatchedFile
   );
 }
 
-interface MediaServerRow {
-  id: string;
-  provider: string;
-  name: string;
-  url: string;
-  resolveIp: string | null;
-  enabled: boolean;
-  shareWatched: boolean;
-  lastSyncAt: number | null;
-  hasToken: boolean;
-  userMap: Record<string, string>;
-}
-
-function MediaServersSection() {
-  const toast = useToast();
-  const playbackEnabled = useModuleEnabled("playback");
-  const servers = useApi<MediaServerRow[]>(["media-servers"], "/config/media-servers");
-  const [adding, setAdding] = useState(false);
-  const [mapping, setMapping] = useState<MediaServerRow | null>(null);
-  const [form, setForm] = useState({ provider: "jellyfin", name: "", url: "", resolveIp: "", token: "" });
-  const save = useMutate(async () => api("/config/media-servers", { method: "POST", body: form }), {
-    invalidate: [["media-servers"]],
-    onSuccess: () => { setAdding(false); setForm({ provider: "jellyfin", name: "", url: "", resolveIp: "", token: "" }); toast("ok", "Media server saved"); },
-    onError: (e) => toast("error", e.message),
-  });
-  const sync = useMutate(async (id: string) => api(`/config/media-servers/${id}/sync`, { method: "POST" }), {
-    onSuccess: () => toast("ok", "Watch-history sync queued — see Jobs"),
-    onError: (e) => toast("error", e.message),
-  });
-  const remove = useMutate(async (id: string) => api(`/config/media-servers/${id}`, { method: "DELETE" }), { invalidate: [["media-servers"]] });
-  const toggleShare = useMutate(
-    async ({ id, shareWatched }: { id: string; shareWatched: boolean }) =>
-      api(`/config/media-servers/${id}`, { method: "PATCH", body: { shareWatched } }),
-    { invalidate: [["media-servers"]], onError: (e) => toast("error", e.message) },
-  );
-  const syncWatched = useMutate(async () => api("/config/media-servers/watched-sync", { method: "POST" }), {
-    onSuccess: () => toast("ok", "Watched-state sync queued — see Jobs"),
-    onError: (e) => toast("error", e.message),
-  });
-  return (
-    <>
-      <Panel
-        title="Media servers"
-        flush
-        actions={
-          <div className="row" style={{ gap: 6 }}>
-            {playbackEnabled && (
-              <button className="btn sm" onClick={() => syncWatched.mutate(undefined)} disabled={syncWatched.isPending}>Sync watched state</button>
-            )}
-            <button className="btn sm primary" onClick={() => setAdding(true)}><IconPlus size={12} /> Connect server</button>
-          </div>
-        }
-      >
-        {(servers.data ?? []).length === 0 ? <Empty title="No media servers">Connect Plex, Emby or Jellyfin to import watch history for request cleanup.</Empty> : (
-          <table className="table">
-            <thead><tr><th>Name</th><th>Type</th><th>URL</th>{playbackEnabled && <th>Watched sync</th>}<th>Last sync</th><th></th></tr></thead>
-            <tbody>{servers.data!.map((server) => (
-              <tr key={server.id}>
-                <td style={{ fontWeight: 500 }}>{server.name}</td>
-                <td><Badge>{server.provider}</Badge></td>
-                <td className="mono small">{server.url}</td>
-                {playbackEnabled && (
-                  <td>
-                    <select
-                      className="select"
-                      style={{ height: 24, width: 120 }}
-                      value={server.shareWatched ? "on" : "off"}
-                      onChange={(e) => toggleShare.mutate({ id: server.id, shareWatched: e.target.value === "on" })}
-                    >
-                      <option value="off">Off</option>
-                      <option value="on">Share plays</option>
-                    </select>
-                  </td>
-                )}
-                <td className="small dim">{server.lastSyncAt ? new Date(server.lastSyncAt).toLocaleString() : "never"}</td>
-                <td className="right"><div className="row" style={{ justifyContent: "flex-end" }}>{playbackEnabled && <><button className="btn sm" onClick={() => setMapping(server)}>Users</button><button className="btn sm" onClick={() => sync.mutate(server.id)}>Sync now</button></>}<button className="btn sm ghost" onClick={() => remove.mutate(server.id)}>Delete</button></div></td>
-              </tr>
-            ))}</tbody>
-          </table>
-        )}
-      </Panel>
-      {playbackEnabled && (
-        <p className="hint" style={{ marginTop: 8 }}>
-          Watched sync copies completed plays from a server marked “Share plays” to the other connected servers. It only works for users who have
-          a media account linked on both servers (Users &amp; Security → Media accounts). Off by default; only plays are copied, not unwatched state.
-        </p>
-      )}
-      {adding && (
-        <Modal title="Connect media server" onClose={() => setAdding(false)} footer={<><button className="btn" onClick={() => setAdding(false)}>Cancel</button><button className="btn primary" disabled={!form.name || !form.url || !form.token} onClick={() => save.mutate(undefined)}>Save</button></>}>
-          <div className="form-row">
-            <div className="field"><label>Type</label><select className="select" value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })}><option value="jellyfin">Jellyfin</option><option value="emby">Emby</option><option value="plex">Plex</option></select></div>
-            <div className="field"><label>Name</label><input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-          </div>
-          <div className="form-row"><div className="field"><label>URL</label><input className="input" placeholder="https://emby.example.com" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} /></div><div className="field"><label>Resolve to IP (optional)</label><input className="input" placeholder="192.168.1.10" value={form.resolveIp} onChange={(e) => setForm({ ...form, resolveIp: e.target.value })} /><span className="hint">Use when the domain resolves differently inside the container. Host/SNI are preserved.</span></div></div>
-          <div className="field"><label>API token</label><input className="input" type="password" value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })} /><span className="hint">Jellyfin/Emby API key, or a Plex token with library access.</span></div>
-        </Modal>
-      )}
-      {mapping && <MediaServerUserMapModal server={mapping} onClose={() => setMapping(null)} />}
-    </>
-  );
-}
-
-function MediaServerUserMapModal({ server, onClose }: { server: MediaServerRow; onClose: () => void }) {
-  const toast = useToast();
-  const providerUsers = useApi<{ users: string[] }>(["media-server-users", server.id], `/config/media-servers/${server.id}/users`);
-  const users = useApi<{ id: string; username: string }[]>(["users"], "/users");
-  const [map, setMap] = useState<Record<string, string>>(server.userMap);
-  const save = useMutate(
-    async () => api(`/config/media-servers/${server.id}/user-map`, { method: "PATCH", body: { userMap: map } }),
-    {
-      invalidate: [["media-servers"]],
-      onSuccess: () => { toast("ok", "Media-server users mapped"); onClose(); },
-      onError: (e) => toast("error", e.message),
-    },
-  );
-  return (
-    <Modal
-      title={`Map users — ${server.name}`}
-      onClose={onClose}
-      wide
-      footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={() => save.mutate(undefined)} disabled={save.isPending}>{save.isPending ? "Saving…" : "Save mapping"}</button></>}
-    >
-      <p className="small muted" style={{ marginTop: 0 }}>
-        Map this media server's users to Whydah accounts so playback activity can show who watched what.
-      </p>
-      {providerUsers.isLoading || users.isLoading ? <Loading rows={2} /> : (providerUsers.data?.users ?? []).length === 0 ? (
-        <Empty title="No provider users yet">Run a watch sync or start playback on the server, then map the users that appear.</Empty>
-      ) : (
-        <div className="col" style={{ gap: 8 }}>
-          {(providerUsers.data?.users ?? []).map((providerUser) => (
-            <div key={providerUser} className="form-row" style={{ alignItems: "center" }}>
-              <div className="field" style={{ flex: 1 }}>
-                <label>{providerUser}</label>
-              </div>
-              <div className="field" style={{ flex: 1 }}>
-                <select className="select" value={map[providerUser] ?? ""} onChange={(e) => setMap({ ...map, [providerUser]: e.target.value })}>
-                  <option value="">Unmapped</option>
-                  {(users.data ?? []).map((user) => <option key={user.id} value={user.id}>{user.username}</option>)}
-                </select>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </Modal>
-  );
-}
-
 function ImportListsSection() {
   const toast = useToast();
   const requestsEnabled = useModuleEnabled("requests");
@@ -2668,621 +2581,6 @@ function BulkRenameModal({ onClose }: { onClose: () => void }) {
         </div>
       )}
       {confirming && preview && <ConfirmDialog title={`Rename ${preview.total} files?`} message={<>This renames every listed file inside its existing folder using the root folder’s naming preset. Review the preview first; the download copies are unaffected and sidecar subtitles are not renamed.</>} confirmLabel="Rename files" onConfirm={() => { setConfirming(false); void apply(); }} onCancel={() => setConfirming(false)} />}
-    </Modal>
-  );
-}
-
-interface SettingsUser {
-  id: string;
-  username: string;
-  role: string;
-  accessScope: string;
-  requestAutoApprove: boolean;
-  requestAutoMonitor: boolean;
-  requestAutoSearch: boolean;
-  lastLoginAt: number | null;
-  disabled: boolean;
-  invitePending?: boolean;
-  inviteExpiresAt?: number | null;
-  apiKeyPrefix: string | null;
-}
-
-interface MediaIdentity {
-  id: string;
-  user_id: string;
-  username: string;
-  provider: string;
-  connection_id: string;
-  connection_name: string | null;
-  user_username: string | null;
-}
-
-function UsersSection({ user }: { user: { id: string; username: string; role: string } }) {
-  const toast = useToast();
-  const requestsEnabled = useModuleEnabled("requests");
-  const users = useApi<SettingsUser[]>(["users"], "/users");
-  const connections = useApi<{ id: string; name: string; provider: string }[]>(["media-servers"], "/config/media-servers");
-  const identities = useApi<{ identities: MediaIdentity[] }>(["media-identities"], "/config/media-identities");
-  const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState({ username: "", password: "", role: "user" });
-  const [apiKey, setApiKey] = useState<string | null>(null);
-  const [inviteLink, setInviteLink] = useState<{ username: string; path: string; expiresAt: number } | null>(null);
-  const [importOpen, setImportOpen] = useState(false);
-  const [claimOpen, setClaimOpen] = useState(false);
-  const [accountsUser, setAccountsUser] = useState<SettingsUser | null>(null);
-  const create = useMutate(async () => api("/users", { method: "POST", body: form }), {
-    invalidate: [["users"]], onSuccess: () => { toast("ok", "User created"); setAdding(false); setForm({ username: "", password: "", role: "user" }); }, onError: (e) => toast("error", e.message),
-  });
-  const patch = useMutate(async (vars: { id: string; body: Record<string, unknown> }) => api(`/users/${vars.id}`, { method: "PATCH", body: vars.body }), { invalidate: [["users"]] });
-  const del = useMutate(async (id: string) => api(`/users/${id}`, { method: "DELETE" }), { invalidate: [["users"]], onError: (e) => toast("error", e.message) });
-  const newKey = useMutate(async () => api<{ key: string }>("/auth/apikey", { method: "POST" }), { onSuccess: (r) => setApiKey(r.key), onError: (e) => toast("error", e.message) });
-  const invite = useMutate(
-    async (target: SettingsUser) => api<{ path: string; expiresAt: number }>(`/users/${target.id}/invite`, { method: "POST", body: {} }),
-    { onError: (e) => toast("error", e.message) },
-  );
-  const sendInvite = async (target: SettingsUser) => {
-    try {
-      const result = await invite.mutateAsync(target);
-      setInviteLink({ username: target.username, ...result });
-    } catch {
-      /* toast handled by the mutation */
-    }
-  };
-
-  return (
-    <>
-      <Panel
-        title="Users"
-        flush
-        actions={
-          <div className="row" style={{ gap: 6 }}>
-            <button className="btn sm" onClick={() => setClaimOpen(true)} disabled={(connections.data ?? []).length === 0}>Claim media account</button>
-            <button className="btn sm" onClick={() => setImportOpen(true)} disabled={(connections.data ?? []).length === 0}>Import from media server</button>
-            <button className="btn sm primary" onClick={() => setAdding(true)}><IconPlus size={12} /> Add user</button>
-          </div>
-        }
-      >
-        <div className="table-wrap">
-        <table className="table">
-          <thead><tr><th>Username</th><th>Role</th><th>Access</th>{requestsEnabled && <th>Requests</th>}<th>Last login</th><th>API key</th><th></th></tr></thead>
-          <tbody>{(users.data ?? []).map((u) => (
-            <tr key={u.id}>
-              <td style={{ fontWeight: 500 }}>
-                <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                  {u.username}
-                  {u.id === user.id && <Badge tone="accent">you</Badge>}
-                  {u.disabled && <Badge tone={u.invitePending ? "warn" : undefined}>{u.invitePending ? "Invited" : "Inactive"}</Badge>}
-                </span>
-                {(identities.data?.identities ?? []).filter((identity) => identity.user_id === u.id).map((identity) => (
-                  <div key={identity.id} className="small dim truncate" style={{ maxWidth: 240 }}>{identity.connection_name ?? identity.provider} · {identity.username}</div>
-                ))}
-              </td>
-              <td>
-                <select className="select" style={{ height: 24, width: 110 }} value={u.role} onChange={(e) => patch.mutate({ id: u.id, body: { role: e.target.value } })} disabled={u.id === user.id}>
-                  <option value="admin">admin</option>
-                  <option value="user">user</option>
-                  <option value="readonly">readonly</option>
-                </select>
-              </td>
-              <td>
-                <select className="select" style={{ height: 24, width: 150 }} value={u.accessScope ?? "limited"} onChange={(e) => patch.mutate({ id: u.id, body: { accessScope: e.target.value } })} disabled={u.role === "admin"}>
-                  <option value="full">Full access</option>
-                  <option value="limited">View libraries</option>
-                  {requestsEnabled && <option value="requests">Requests + Discover</option>}
-                </select>
-              </td>
-              {requestsEnabled && (
-              <td>
-                <select
-                  className="select"
-                  style={{ height: 24, width: 190 }}
-                  value={!u.requestAutoApprove ? "approval" : !u.requestAutoMonitor ? "auto-unmonitored" : !u.requestAutoSearch ? "auto-monitor" : "auto-search"}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    const body = value === "approval"
-                      ? { requestAutoApprove: false, requestAutoMonitor: true, requestAutoSearch: true }
-                      : value === "auto-unmonitored"
-                        ? { requestAutoApprove: true, requestAutoMonitor: false, requestAutoSearch: false }
-                        : value === "auto-monitor"
-                          ? { requestAutoApprove: true, requestAutoMonitor: true, requestAutoSearch: false }
-                          : { requestAutoApprove: true, requestAutoMonitor: true, requestAutoSearch: true };
-                    patch.mutate({ id: u.id, body });
-                  }}
-                >
-                  <option value="approval">Require approval</option>
-                  <option value="auto-unmonitored">Auto · unmonitored</option>
-                  <option value="auto-monitor">Auto · monitor only</option>
-                  <option value="auto-search">Auto · monitor + search</option>
-                </select>
-              </td>
-              )}
-              <td className="small dim"><TimeAgo ts={u.lastLoginAt} /></td>
-              <td className="small">{u.apiKeyPrefix ? <span className="mono">{u.apiKeyPrefix}…</span> : <span className="dim">none</span>}</td>
-              <td className="right">
-                <div className="row" style={{ justifyContent: "flex-end", gap: 4, flexWrap: "wrap" }}>
-                  {u.id === user.id && <button className="btn sm" onClick={() => newKey.mutate(undefined)}>Generate API key</button>}
-                  {u.disabled && (
-                    <button className="btn sm ghost" onClick={() => void sendInvite(u)} disabled={invite.isPending}>
-                      {u.invitePending ? "New link" : "Invite link"}
-                    </button>
-                  )}
-                  <button className="btn sm ghost" onClick={() => setAccountsUser(u)}>Media accounts</button>
-                  {u.id !== user.id && <button className="btn sm ghost" onClick={() => del.mutate(u.id)}>Delete</button>}
-                </div>
-              </td>
-            </tr>
-          ))}</tbody>
-        </table>
-        </div>
-      </Panel>
-      {apiKey && (
-        <Modal title="API key" onClose={() => setApiKey(null)} footer={<button className="btn primary" onClick={() => setApiKey(null)}>Done</button>}>
-          <p className="small muted" style={{ marginBottom: 8 }}>Copy this key now — it will not be shown again.</p>
-          <pre className="mono" style={{ background: "var(--surface-1)", padding: 12, borderRadius: 6, overflow: "auto" }}>{apiKey}</pre>
-        </Modal>
-      )}
-      {adding && (
-        <Modal title="Add user" onClose={() => setAdding(false)} footer={<><button className="btn" onClick={() => setAdding(false)}>Cancel</button><button className="btn primary" disabled={!form.username || form.password.length < 8} onClick={() => create.mutate(undefined)}>Create</button></>}>
-          <div className="field"><label>Username</label><input className="input" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></div>
-          <div className="field"><label>Password</label><input className="input" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /><span className="hint">At least 8 characters.</span></div>
-          <div className="field"><label>Role</label><select className="select" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}><option value="user">user</option><option value="readonly">readonly</option><option value="admin">admin</option></select></div>
-        </Modal>
-      )}
-      {inviteLink && (
-        <Modal
-          title={`Setup link — ${inviteLink.username}`}
-          onClose={() => setInviteLink(null)}
-          footer={
-            <>
-              <button className="btn" onClick={() => setInviteLink(null)}>Done</button>
-              <button
-                className="btn primary"
-                onClick={() => {
-                  void navigator.clipboard.writeText(`${window.location.origin}${inviteLink.path}`).then(
-                    () => toast("ok", "Link copied"),
-                    () => toast("error", "Could not copy the link"),
-                  );
-                }}
-              >
-                Copy link
-              </button>
-            </>
-          }
-        >
-          <p className="small muted" style={{ marginBottom: 10 }}>
-            Send this single-use link to {inviteLink.username}. They choose their own username and password; the link expires{" "}
-            {new Date(inviteLink.expiresAt).toLocaleString()}.
-          </p>
-          <input className="input mono" readOnly value={`${window.location.origin}${inviteLink.path}`} onFocus={(event) => event.target.select()} />
-          <p className="hint" style={{ marginTop: 8 }}>
-            Generating a new link retires any earlier unused link for this account.
-          </p>
-        </Modal>
-      )}
-      {importOpen && (
-        <MediaUserImportModal
-          connections={connections.data ?? []}
-          users={users.data ?? []}
-          currentUserId={user.id}
-          currentUsername={user.username}
-          onClose={() => setImportOpen(false)}
-          onDone={async () => {
-            setImportOpen(false);
-            await Promise.all([users.refetch(), identities.refetch()]);
-          }}
-        />
-      )}
-      {claimOpen && (
-        <ClaimMediaAccountModal
-          currentUserId={user.id}
-          currentUsername={user.username}
-          connections={connections.data ?? []}
-          onClose={() => setClaimOpen(false)}
-          onChanged={async () => {
-            await Promise.all([users.refetch(), identities.refetch()]);
-          }}
-        />
-      )}
-      {accountsUser && (
-        <MediaAccountsModal
-          user={accountsUser}
-          connections={connections.data ?? []}
-          identities={identities.data?.identities ?? []}
-          onClose={() => setAccountsUser(null)}
-          onChanged={async () => {
-            await Promise.all([users.refetch(), identities.refetch()]);
-          }}
-        />
-      )}
-    </>
-  );
-}
-
-interface MediaAccountRow {
-  providerUserId: string;
-  username: string;
-  identityId: string | null;
-  linkedUserId: string | null;
-  linkedUsername: string | null;
-}
-
-interface ImportResult {
-  providerUserId: string;
-  username: string;
-  userId: string | null;
-  status: "created" | "linked" | "exists";
-  invitePath?: string;
-}
-
-const POLICY_FLAGS: Record<string, { requestAutoApprove: boolean; requestAutoMonitor: boolean; requestAutoSearch: boolean }> = {
-  approval: { requestAutoApprove: false, requestAutoMonitor: true, requestAutoSearch: true },
-  "auto-unmonitored": { requestAutoApprove: true, requestAutoMonitor: false, requestAutoSearch: false },
-  "auto-monitor": { requestAutoApprove: true, requestAutoMonitor: true, requestAutoSearch: false },
-  "auto-search": { requestAutoApprove: true, requestAutoMonitor: true, requestAutoSearch: true },
-};
-
-function MediaUserImportModal({
-  connections,
-  users,
-  currentUserId,
-  currentUsername,
-  onClose,
-  onDone,
-}: {
-  connections: { id: string; name: string; provider: string }[];
-  users: SettingsUser[];
-  currentUserId: string;
-  currentUsername: string;
-  onClose: () => void;
-  onDone: () => Promise<void> | void;
-}) {
-  const toast = useToast();
-  const requestsEnabled = useModuleEnabled("requests");
-  const [connectionId, setConnectionId] = useState(connections[0]?.id ?? "");
-  const accounts = useApi<{ connection: { id: string; name: string; provider: string }; accounts: MediaAccountRow[] }>(
-    ["media-accounts", connectionId],
-    connectionId ? `/config/media-servers/${connectionId}/accounts` : null,
-  );
-  const [selected, setSelected] = useState<Record<string, boolean>>({});
-  const [links, setLinks] = useState<Record<string, string>>({});
-  const [role, setRole] = useState("user");
-  const [scope, setScope] = useState("limited");
-  const [policy, setPolicy] = useState("approval");
-  const [createInvites, setCreateInvites] = useState(true);
-  const [results, setResults] = useState<ImportResult[] | null>(null);
-
-  useEffect(() => {
-    if (!accounts.data) return;
-    setSelected(Object.fromEntries(accounts.data.accounts.filter((account) => !account.identityId).map((account) => [account.providerUserId, true])));
-    setLinks(
-      Object.fromEntries(
-        accounts.data.accounts
-          .filter((account) => !account.identityId && account.linkedUserId)
-          .map((account) => [account.providerUserId, account.linkedUserId!]),
-      ),
-    );
-  }, [accounts.data]);
-
-  const rows = (accounts.data?.accounts ?? []).filter((account) => !account.identityId && selected[account.providerUserId]);
-  const run = useMutate(
-    async () =>
-      api<{ results: ImportResult[] }>(`/config/media-servers/${connectionId}/import-users`, {
-        method: "POST",
-        body: {
-          accounts: rows.map((account) => ({
-            providerUserId: account.providerUserId,
-            username: account.username,
-            linkUserId: links[account.providerUserId] || undefined,
-          })),
-          role,
-          accessScope: scope,
-          ...POLICY_FLAGS[policy]!,
-          createInvites,
-        },
-      }),
-    { onSuccess: (result) => setResults(result.results), onError: (e) => toast("error", e.message) },
-  );
-
-  const copy = (path: string) => {
-    void navigator.clipboard.writeText(`${window.location.origin}${path}`).then(
-      () => toast("ok", "Invite link copied"),
-      () => toast("error", "Could not copy the link"),
-    );
-  };
-
-  return (
-    <Modal
-      title={results ? "Import result" : "Import users from a media server"}
-      onClose={() => (results ? void onDone() : onClose())}
-      wide
-      footer={
-        results ? (
-          <button className="btn primary" onClick={() => void onDone()}>Done</button>
-        ) : (
-          <>
-            <button className="btn" onClick={onClose}>Cancel</button>
-            <button className="btn primary" disabled={!rows.length || run.isPending} onClick={() => run.mutate(undefined)}>
-              {run.isPending ? "Importing…" : `Import ${rows.length || ""} user${rows.length === 1 ? "" : "s"}`}
-            </button>
-          </>
-        )
-      }
-    >
-      {results ? (
-        <div className="col" style={{ gap: 10 }}>
-          {results.map((result) => (
-            <div key={result.providerUserId} className="row" style={{ justifyContent: "space-between", gap: 8 }}>
-              <span>
-                <strong>{result.username}</strong>{" "}
-                <Badge tone={result.status === "created" ? "ok" : undefined}>
-                  {result.status === "created" ? "Inactive account created" : result.status === "linked" ? "Linked to existing user" : "Already imported"}
-                </Badge>
-              </span>
-              {result.invitePath && (
-                <button className="btn sm" onClick={() => copy(result.invitePath!)}>Copy invite link</button>
-              )}
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="col" style={{ gap: 14 }}>
-          <div className="form-row">
-            <div className="field">
-              <label>Media server</label>
-              <select className="select" value={connectionId} onChange={(event) => setConnectionId(event.target.value)}>
-                {connections.map((connection) => (
-                  <option key={connection.id} value={connection.id}>{connection.name} ({connection.provider})</option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label>Role for new accounts</label>
-              <select className="select" value={role} onChange={(event) => { setRole(event.target.value); if (event.target.value === "admin") setScope("full"); }}>
-                <option value="user">user</option>
-                <option value="readonly">readonly</option>
-              </select>
-            </div>
-            <div className="field">
-              <label>Access</label>
-              <select className="select" value={scope} onChange={(event) => setScope(event.target.value)}>
-                <option value="full">Full access</option>
-                <option value="limited">View libraries</option>
-                {requestsEnabled && <option value="requests">Requests + Discover</option>}
-              </select>
-            </div>
-            {requestsEnabled && (
-            <div className="field">
-              <label>Requests</label>
-              <select className="select" value={policy} onChange={(event) => setPolicy(event.target.value)}>
-                <option value="approval">Require approval</option>
-                <option value="auto-unmonitored">Auto · unmonitored</option>
-                <option value="auto-monitor">Auto · monitor only</option>
-                <option value="auto-search">Auto · monitor + search</option>
-              </select>
-            </div>
-            )}
-          </div>
-          <label className="row small" style={{ gap: 6 }}>
-            <input type="checkbox" checked={createInvites} onChange={(event) => setCreateInvites(event.target.checked)} />
-            Create a setup link for each new account
-          </label>
-          {accounts.isLoading ? (
-            <Loading rows={3} />
-          ) : accounts.isError ? (
-            <Empty title="Could not read that server">{(accounts.error as Error).message}</Empty>
-          ) : (accounts.data?.accounts ?? []).length === 0 ? (
-            <Empty title="No users found">This media server returned no accounts.</Empty>
-          ) : (
-            <div className="table-wrap" style={{ maxHeight: 360 }}>
-              <table className="table">
-                <thead><tr><th></th><th>Server user</th><th>Link to Whydah user</th></tr></thead>
-                <tbody>
-                  {(accounts.data?.accounts ?? []).map((account) => (
-                    <tr key={account.providerUserId}>
-                      <td>
-                        <input
-                          type="checkbox"
-                          disabled={!!account.identityId}
-                          checked={!account.identityId && !!selected[account.providerUserId]}
-                          onChange={(event) => setSelected((current) => ({ ...current, [account.providerUserId]: event.target.checked }))}
-                        />
-                      </td>
-                      <td>
-                        <strong>{account.username}</strong>
-                        {account.linkedUsername && (
-                          <div className="small dim">{account.identityId ? "Already linked to" : "Mapped to"} {account.linkedUsername}</div>
-                        )}
-                      </td>
-                      <td>
-                        <select
-                          className="select"
-                          style={{ height: 26 }}
-                          disabled={!!account.identityId || !selected[account.providerUserId]}
-                          value={links[account.providerUserId] ?? ""}
-                          onChange={(event) => setLinks((current) => ({ ...current, [account.providerUserId]: event.target.value }))}
-                        >
-                          <option value="">Create a new Whydah account</option>
-                          <option value={currentUserId}>Claim as my account ({currentUsername})</option>
-                          {users.filter((user) => user.id !== currentUserId).map((user) => <option key={user.id} value={user.id}>{user.username}</option>)}
-                        </select>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-    </Modal>
-  );
-}
-
-function MediaAccountsModal({
-  user,
-  connections,
-  identities,
-  onClose,
-  onChanged,
-}: {
-  user: SettingsUser;
-  connections: { id: string; name: string; provider: string }[];
-  identities: MediaIdentity[];
-  onClose: () => void;
-  onChanged: () => Promise<void> | void;
-}) {
-  const toast = useToast();
-  const [connectionId, setConnectionId] = useState(connections[0]?.id ?? "");
-  const accounts = useApi<{ accounts: MediaAccountRow[] }>(
-    ["media-accounts", connectionId],
-    connectionId ? `/config/media-servers/${connectionId}/accounts` : null,
-  );
-  const linked = identities.filter((identity) => identity.user_id === user.id);
-  const link = useMutate(
-    async (account: MediaAccountRow) =>
-      api(`/users/${user.id}/media-identities`, {
-        method: "POST",
-        body: { connectionId, providerUserId: account.providerUserId, username: account.username },
-      }),
-    {
-      invalidate: [["media-identities"], ["users"]],
-      onSuccess: async () => { toast("ok", "Media account linked"); await onChanged(); },
-      onError: (e) => toast("error", e.message),
-    },
-  );
-  const unlink = useMutate(async (identity: MediaIdentity) => api(`/users/${user.id}/media-identities/${identity.id}`, { method: "DELETE" }), {
-    invalidate: [["media-identities"], ["users"]],
-    onSuccess: async () => { toast("ok", "Media account unlinked"); await onChanged(); },
-    onError: (e) => toast("error", e.message),
-  });
-
-  return (
-    <Modal title={`Media accounts — ${user.username}`} onClose={onClose} wide footer={<button className="btn primary" onClick={onClose}>Done</button>}>
-      <div className="col" style={{ gap: 16 }}>
-        <div>
-          <div className="panel-title" style={{ marginBottom: 8 }}>Linked accounts</div>
-          {linked.length === 0 ? (
-            <p className="small dim">No media-server accounts linked to this user yet.</p>
-          ) : (
-            <div className="col" style={{ gap: 6 }}>
-              {linked.map((identity) => (
-                <div key={identity.id} className="row" style={{ justifyContent: "space-between", gap: 8 }}>
-                  <span><strong>{identity.username}</strong> <span className="small dim">on {identity.connection_name ?? identity.provider}</span></span>
-                  <button className="btn sm ghost" onClick={() => unlink.mutate(identity)} disabled={unlink.isPending}>Unlink</button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-        <div>
-          <div className="panel-title" style={{ marginBottom: 8 }}>Link another account</div>
-          <p className="hint" style={{ marginTop: -4, marginBottom: 8 }}>
-            Use this to merge a person's Plex and Emby/Jellyfin accounts. Linking an account moves it here and maps their watch history to this user.
-          </p>
-          <div className="field" style={{ maxWidth: 320 }}>
-            <label>Media server</label>
-            <select className="select" value={connectionId} onChange={(event) => setConnectionId(event.target.value)}>
-              {connections.map((connection) => (
-                <option key={connection.id} value={connection.id}>{connection.name} ({connection.provider})</option>
-              ))}
-            </select>
-          </div>
-          {accounts.isLoading ? <Loading rows={2} /> : accounts.isError ? (
-            <Empty title="Could not read that server">{(accounts.error as Error).message}</Empty>
-          ) : (
-            <div className="col" style={{ gap: 6 }}>
-              {(accounts.data?.accounts ?? []).filter((account) => account.linkedUserId !== user.id).map((account) => (
-                <div key={account.providerUserId} className="row" style={{ justifyContent: "space-between", gap: 8 }}>
-                  <span>
-                    <strong>{account.username}</strong>
-                    {account.linkedUsername && <span className="small dim"> · currently linked to {account.linkedUsername}</span>}
-                  </span>
-                  <button className="btn sm" onClick={() => link.mutate(account)} disabled={link.isPending}>Link</button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
-function ClaimMediaAccountModal({
-  currentUserId,
-  currentUsername,
-  connections,
-  onClose,
-  onChanged,
-}: {
-  currentUserId: string;
-  currentUsername: string;
-  connections: { id: string; name: string; provider: string }[];
-  onClose: () => void;
-  onChanged: () => Promise<void> | void;
-}) {
-  const toast = useToast();
-  const [connectionId, setConnectionId] = useState(connections[0]?.id ?? "");
-  const accounts = useApi<{ accounts: MediaAccountRow[] }>(
-    ["media-accounts", connectionId],
-    connectionId ? `/config/media-servers/${connectionId}/accounts` : null,
-  );
-  const claim = useMutate(
-    async (account: MediaAccountRow) =>
-      api(`/users/${currentUserId}/media-identities`, {
-        method: "POST",
-        body: { connectionId, providerUserId: account.providerUserId, username: account.username },
-      }),
-    {
-      invalidate: [["media-identities"], ["users"], ["media-accounts", connectionId]],
-      onSuccess: async () => {
-        toast("ok", "Media account claimed");
-        await Promise.all([accounts.refetch(), onChanged()]);
-      },
-      onError: (e) => toast("error", e.message),
-    },
-  );
-
-  return (
-    <Modal title="Claim a media account" onClose={onClose} wide footer={<button className="btn primary" onClick={onClose}>Done</button>}>
-      <div className="col" style={{ gap: 12 }}>
-        <p className="small muted" style={{ marginTop: -4 }}>
-          Link a Plex, Emby or Jellyfin account to your Whydah account ({currentUsername}). Its watch history is attributed to you, and future playback follows this mapping.
-        </p>
-        <div className="field" style={{ maxWidth: 320 }}>
-          <label>Media server</label>
-          <select className="select" value={connectionId} onChange={(event) => setConnectionId(event.target.value)}>
-            {connections.map((connection) => (
-              <option key={connection.id} value={connection.id}>{connection.name} ({connection.provider})</option>
-            ))}
-          </select>
-        </div>
-        {accounts.isLoading ? <Loading rows={2} /> : accounts.isError ? (
-          <Empty title="Could not read that server">{(accounts.error as Error).message}</Empty>
-        ) : (
-          <div className="col" style={{ gap: 6 }}>
-            {(accounts.data?.accounts ?? []).map((account) => {
-              const mine = account.linkedUserId === currentUserId;
-              return (
-                <div key={account.providerUserId} className="row" style={{ justifyContent: "space-between", gap: 8 }}>
-                  <span>
-                    <strong>{account.username}</strong>
-                    {mine && <span className="small dim"> · yours</span>}
-                    {!mine && account.linkedUsername && <span className="small dim"> · currently linked to {account.linkedUsername}</span>}
-                  </span>
-                  {mine ? (
-                    <Badge tone="ok">Claimed</Badge>
-                  ) : (
-                    <button className="btn sm" onClick={() => claim.mutate(account)} disabled={claim.isPending}>
-                      {account.linkedUsername ? "Move to me" : "Claim"}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
     </Modal>
   );
 }

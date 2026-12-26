@@ -286,6 +286,8 @@ table.table {
 }
 
 .modal {
+  display: flex;
+  flex-direction: column;
   max-height: min(88dvh, 980px);
   overflow: hidden;
   border-color: var(--border-strong);
@@ -295,22 +297,29 @@ table.table {
 }
 
 .modal-head {
+  flex: none;
   min-height: 58px;
   padding: var(--space-3) var(--space-5);
 }
 
 .modal-head h2 {
+  min-width: 0;
   font-family: var(--font-display);
   font-size: var(--text-xl);
   font-weight: 500;
+  overflow-wrap: anywhere;
 }
 
 .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   padding: var(--space-5);
 }
 
 .modal-foot {
+  flex: none;
+  flex-wrap: wrap;
   padding: var(--space-3) var(--space-5);
   background: var(--surface-1);
 }
@@ -669,6 +678,7 @@ table.table {
 }
 
 .palette-footer {
+  flex: none;
   padding: 10px var(--space-5);
   border-top: 1px solid var(--border);
 }
@@ -963,32 +973,73 @@ table.table {
   color: var(--accent);
 }
 
-.settings-browser-grid {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
+/* The popover under "Browse all sections": a filter box, then the groups. It is
+   pinned below the masthead so the whole index fits in the window. */
+.settings-browser-panel {
+  position: fixed;
+  top: calc(var(--topbar-h) + var(--contextbar-h) + var(--space-3));
+  right: max(var(--space-6), calc((100vw - var(--content-max)) / 2 + var(--space-6)));
   z-index: var(--z-dropdown);
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-2);
-  width: min(720px, calc(100vw - 48px));
-  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: min(760px, calc(100vw - 48px));
+  max-height: calc(100dvh - var(--topbar-h) - var(--contextbar-h) - var(--space-6));
+  overflow-y: auto;
+  padding: var(--space-4);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   background: var(--surface-0);
   box-shadow: var(--shadow-2);
 }
 
+.settings-browser-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.settings-browser-group-label {
+  margin: 0 0 var(--space-2);
+  color: var(--text-3);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
 .settings-section-link {
-  min-height: 42px;
-  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 58px;
+  padding: 9px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface-1);
-  color: var(--text-2);
-  font-size: var(--text-xs);
+  color: var(--text-1);
+  font-size: var(--text-sm);
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
+}
+
+.settings-section-link-desc {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+/* A destination that lives outside Settings, offered where a person would look for it. */
+.settings-section-link.elsewhere {
+  border-style: dashed;
+}
+
+.settings-section-link.elsewhere > span:first-child::after {
+  margin-left: 6px;
+  content: "→";
+  color: var(--accent);
 }
 
 .settings-section-link:hover,
@@ -2890,5 +2941,435 @@ body:has(.global-music-player) .main {
 @media (prefers-reduced-motion: reduce) {
   .main {
     scroll-behavior: auto;
+  }
+}
+
+/* ── Navigation: count badges and grouped rows ───────────────────────────── */
+
+/* A count on a masthead link: requests awaiting review, jobs needing attention. */
+.nav-link .nav-badge {
+  min-width: 20px;
+  height: 20px;
+  margin-left: 0;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  line-height: 20px;
+}
+
+.nav-link.active .nav-badge {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.context-badge {
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.context-link.active .context-badge {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+/* A cluster inside a context row: a small label, its links, then a rule before the next cluster. */
+.context-group {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.context-group + .context-group {
+  margin-left: var(--space-2);
+  padding-left: calc(var(--space-3) + var(--space-2));
+  border-left: 1px solid var(--border);
+}
+
+.context-group-label {
+  margin-right: var(--space-2);
+  color: var(--text-3);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.mobile-nav-link {
+  position: relative;
+}
+
+.mobile-nav-badge {
+  position: absolute;
+  top: 1px;
+  left: 50%;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 7px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  line-height: 18px;
+}
+
+/* ── Account menu ────────────────────────────────────────────────────────── */
+
+.account-menu {
+  width: 272px;
+}
+
+.account-menu .btn {
+  min-height: 38px;
+  padding: 0 var(--space-3);
+  font-weight: 500;
+}
+
+.account-menu .btn svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.account-menu-sep {
+  height: 1px;
+  margin: var(--space-2) 0;
+  background: var(--border);
+}
+
+/* ── Command palette: sections, highlighted matches, link-style buttons ──── */
+
+.palette-section + .palette-section {
+  border-top: 1px solid var(--border);
+}
+
+.palette-section-title {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  color: var(--text-3);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.palette-item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-item mark {
+  background: transparent;
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+
+.palette-item.active .palette-item-label mark {
+  color: inherit;
+}
+
+.palette-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.palette-footer kbd {
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+}
+
+/* The palette now lists every Settings section, so give the results more room. */
+.palette-list {
+  max-height: min(56dvh, 560px);
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-strong);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* A button that reads as a link inside a sentence of help text. */
+.btn.inline-link {
+  height: auto;
+  min-height: 0;
+  margin-left: 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--accent-strong);
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  vertical-align: baseline;
+}
+
+/* ── Shortcut help (`?`) ─────────────────────────────────────────────────── */
+
+.shortcuts-modal {
+  width: min(720px, 100%);
+}
+
+.shortcut-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.shortcut-row {
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 40px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.shortcut-row:last-child {
+  border-bottom: 0;
+}
+
+.shortcut-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-1);
+}
+
+.shortcut-keys kbd {
+  display: inline-grid;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.shortcut-or,
+.shortcut-then {
+  padding: 0 2px;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+
+.shortcut-section-title {
+  margin: var(--space-5) 0 var(--space-2);
+  color: var(--text-3);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.shortcut-groups {
+  columns: 2;
+  column-gap: var(--space-8);
+}
+
+.shortcut-group {
+  break-inside: avoid;
+}
+
+/* ── Dead ends: page not found, no access ───────────────────────────────── */
+
+.status-page {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  max-width: 660px;
+  padding: clamp(24px, 8vh, 96px) 0;
+}
+
+.status-page-mark {
+  color: var(--accent);
+  font-family: var(--font-display);
+  font-size: clamp(76px, 14vw, 136px);
+  font-weight: 500;
+  line-height: 0.9;
+  letter-spacing: -0.03em;
+  opacity: 0.5;
+}
+
+.status-page .page-sub {
+  max-width: 58ch;
+  line-height: 1.6;
+}
+
+.status-page-actions {
+  flex-wrap: wrap;
+  margin-top: var(--space-2);
+}
+
+/* ── People and Watching ─────────────────────────────────────────────────── */
+
+/* What each request rule does: the rule beside its explanation. */
+.rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.rule-list-row {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: var(--space-4);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.rule-list-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.rule-list dt {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.rule-list dd {
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
+/* A live session: poster, title and progress; the whole row opens the title. */
+.session-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: calc(100% + var(--space-4));
+  margin: 0 calc(-1 * var(--space-2));
+  padding: var(--space-3) var(--space-2);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.session-row:last-child {
+  border-bottom: 0;
+}
+
+.session-row:hover {
+  background: var(--surface-hover);
+}
+
+.session-row:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* A panel that an account-menu link lands on. */
+.scroll-target {
+  scroll-margin-top: var(--space-4);
+}
+
+/* Tabs that repeat the masthead's row for the section: shown only where that row is hidden. */
+.page-tabs {
+  display: none;
+}
+
+/* ── Responsive additions ────────────────────────────────────────────────── */
+
+@media (max-width: 1240px) {
+  .context-group-label {
+    display: none;
+  }
+}
+
+/* Eight destinations still fit above the mobile bar, but only with tighter links. */
+@media (max-width: 900px) {
+  .nav-link {
+    padding: 0 5px;
+  }
+
+  .nav-link::after {
+    right: 5px;
+    left: 5px;
+  }
+}
+
+@media (max-width: 820px) {
+  .page-tabs {
+    display: block;
+  }
+
+  .settings-switcher {
+    flex-wrap: wrap;
+  }
+
+  .settings-browser-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .settings-browser-panel {
+    top: calc(var(--topbar-h) + var(--space-3));
+    right: var(--space-3);
+    left: var(--space-3);
+    width: auto;
+    max-height: calc(100dvh - var(--topbar-h) - var(--space-6));
+  }
+
+  .shortcut-row {
+    grid-template-columns: 148px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .shortcut-groups {
+    columns: 1;
+  }
+
+  .rule-list-row {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
+  }
+
+  .settings-browser-grid {
+    grid-template-columns: 1fr;
+  }
+
+  /* A panel's title and its buttons no longer fit on one line. */
+  .panel-head {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
   }
 }

@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useApi, type ActivityFeed, type VpnStatus } from "../api.js";
 import { navigate } from "../App.js";
-import { useLibraryKinds, useModuleEnabled, useModules, type LibraryKindDescriptor } from "../modules.js";
+import { useLibraryKinds, useModuleEnabled, useModules } from "../modules.js";
 import {
+  CHORDS,
+  SECTION_LABEL,
   activeSection,
+  contextGroups,
   entryActive,
+  mobileSections,
+  routeTitle,
   scopeFor,
   visibleNavigation,
   type AccessUser,
@@ -12,32 +17,50 @@ import {
   type NavSection,
   type Route,
 } from "../navigation.js";
+import { useRouteTitle } from "../page-title.js";
+import { recordRecentDestination } from "../palette.js";
 import {
   IconActivity,
-  IconBroadcast,
+  IconBell,
   IconCalendar,
+  IconCheckSquare,
   IconChevron,
   IconCloudDownload,
   IconCompass,
   IconDashboard,
   IconDisc,
+  IconDiscoverMusic,
   IconDownload,
-  IconFolder,
+  IconEye,
+  IconGlobe,
   IconGrid,
+  IconImport,
+  IconInbox,
+  IconKey,
+  IconLink,
+  IconList,
+  IconLogout,
+  IconMegaphone,
   IconMoon,
   IconMovie,
   IconMusic,
   IconSearch,
   IconServer,
   IconSettings,
+  IconSliders,
   IconSparkles,
+  IconStack,
   IconSubtitles,
   IconSun,
   IconTv,
+  IconUsers,
   IconZap,
 } from "./icons.js";
 import { ActivityCenter } from "./ActivityCenter.js";
-import { Modal, useDebounced } from "./ui.js";
+import { Modal } from "./ui.js";
+import { CommandPalette, OPEN_SEARCH_EVENT } from "./CommandPalette.js";
+import { ShortcutHelp, type Chord } from "./ShortcutHelp.js";
+import { ChangePasswordDialog } from "./ChangePasswordDialog.js";
 
 function BrandMark() {
   return (
@@ -52,40 +75,51 @@ function BrandMark() {
   );
 }
 
+/** One distinct icon per destination, so the mobile bar and sheet can be scanned by shape. */
 function navIcon(entry: NavEntry): ReactNode {
   if (entry.section === "today") return <IconDashboard />;
   if (entry.section === "calendar") return <IconCalendar />;
   if (entry.section === "discover") return <IconCompass />;
-  if (entry.section === "requests") return <IconBroadcast />;
+  if (entry.section === "requests") return <IconInbox />;
+  if (entry.section === "people") {
+    if (entry.path === "/people/accounts") return <IconLink />;
+    if (entry.path === "/people/rules") return <IconCheckSquare />;
+    return <IconUsers />;
+  }
   if (entry.section === "music") {
     if (entry.path === "/music/player") return <IconDisc />;
-    if (entry.path === "/music/discover") return <IconCompass />;
-    if (entry.path === "/music/import") return <IconFolder />;
-    if (entry.path === "/music/wanted") return <IconSparkles />;
-    if (entry.path === "/music/organize") return <IconSettings />;
+    if (entry.path === "/music/discover") return <IconDiscoverMusic />;
+    if (entry.path === "/music/import") return <IconImport />;
+    if (entry.path === "/music/wanted") return <IconList />;
+    if (entry.path === "/music/organize") return <IconSliders />;
     if (entry.path === "/music/server") return <IconServer />;
     return <IconMusic />;
   }
   if (entry.kind === "movie") return <IconMovie />;
   if (entry.kind === "anime") return <IconSparkles />;
   if (entry.kind === "series") return <IconTv />;
-  if (entry.path === "/collections") return <IconFolder />;
+  if (entry.path === "/collections") return <IconStack />;
   if (entry.path === "/settings") return <IconSettings />;
   if (entry.path === "/jobs") return <IconZap />;
-  if (entry.path === "/playback" || entry.path === "/activity") return <IconActivity />;
-  if (entry.path === "/announcements") return <IconBroadcast />;
-  if (entry.path === "/indexers" || entry.path === "/music/server") return <IconServer />;
+  if (entry.path === "/watching" || entry.path.startsWith("/watching/")) return <IconEye />;
+  if (entry.path === "/activity") return <IconActivity />;
+  if (entry.path === "/announcements") return <IconMegaphone />;
+  if (entry.path === "/indexers") return <IconGlobe />;
   if (entry.path === "/subtitles") return <IconSubtitles />;
   if (entry.path === "/torrents") return <IconDownload />;
   if (entry.path === "/usenet") return <IconCloudDownload />;
   return <IconCompass />;
 }
 
-const SECTION_LABEL: Partial<Record<NavSection, string>> = {
-  library: "Browse library",
-  music: "Music catalog",
-  manage: "Operations",
-};
+const MOBILE_GROUPS: { label: string; sections: NavSection[] }[] = [
+  { label: "Browse", sections: ["today", "calendar", "discover", "requests"] },
+  { label: "Library", sections: ["library"] },
+  { label: "Music", sections: ["music"] },
+  { label: "People", sections: ["people"] },
+  { label: "Operations", sections: ["manage"] },
+];
+
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 export function Shell({
   route,
@@ -102,6 +136,8 @@ export function Shell({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
   const kinds = useLibraryKinds();
   const modulesState = useModules();
@@ -109,12 +145,17 @@ export function Shell({
   const scope = scopeFor(user);
   const NAV = useMemo(() => visibleNavigation(kinds, user, modulesState), [kinds, user, modulesState]);
   const section = activeSection(route);
-  const contextEntries = NAV.entries.filter((entry) => entry.section === section);
-  const showContext = Boolean(SECTION_LABEL[section]) && contextEntries.length > 0;
+  const groups = useMemo(() => (section ? contextGroups(NAV.entries, section) : []), [NAV.entries, section]);
+  const sectionLabel = section ? SECTION_LABEL[section] : undefined;
+  const showContext = section !== null && groups.length > 0;
   const vpnEnabled = useModuleEnabled("vpn");
   const activity = useApi<ActivityFeed>(["activity-feed"], canManage ? "/system/activity-feed" : null, { refetchInterval: 4000 });
   const vpn = useApi<VpnStatus>(["vpn-status"], canManage ? "/vpn/status" : null, { refetchInterval: 30_000, enabled: vpnEnabled });
   const health = useApi<{ alerts?: { severity: "fatal" | "warning"; message: string }[] }>(["system-health"], canManage ? "/system/health" : null, { refetchInterval: 60_000 });
+  const requestsEntry = NAV.entries.find((entry) => entry.section === "requests");
+  const pending = useApi<{ pending: number }>(["requests-pending"], canManage && requestsEntry ? "/requests" : null, { refetchInterval: 60_000 });
+  const peopleEntry = NAV.entries.find((entry) => entry.section === "people");
+  const settingsEntry = NAV.entries.find((entry) => entry.path === "/settings");
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -125,6 +166,20 @@ export function Shell({
     setAccountOpen(false);
     setMoreOpen(false);
   }, [route]);
+
+  // Name the browser tab after the page, and remember it for the palette's Recent list.
+  const title = routeTitle(route);
+  useRouteTitle(title);
+  const location = `${window.location.pathname}${window.location.search}`;
+  useEffect(() => {
+    if (title && route.name !== "not-found") recordRecentDestination(location, title);
+  }, [location, title, route.name]);
+
+  useEffect(() => {
+    const open = () => setPaletteOpen(true);
+    window.addEventListener(OPEN_SEARCH_EVENT, open);
+    return () => window.removeEventListener(OPEN_SEARCH_EVENT, open);
+  }, []);
 
   useEffect(() => {
     if (!accountOpen) return;
@@ -142,6 +197,17 @@ export function Shell({
     };
   }, [accountOpen]);
 
+  const availableChords = useMemo<Chord[]>(() => {
+    const available = new Set(NAV.entries.map((entry) => entry.path));
+    return CHORDS.filter((chord) => available.has(chord.path));
+  }, [NAV.entries]);
+
+  const openPath = (path: string) => {
+    navigate(path);
+    setAccountOpen(false);
+    setMoreOpen(false);
+  };
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
@@ -151,28 +217,40 @@ export function Shell({
         setPaletteOpen((value) => !value);
         return;
       }
-      if (typing) return;
-      if (event.key === "/" || event.key === "?") {
+      if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === "/") {
         event.preventDefault();
         setPaletteOpen(true);
       }
+      if (event.key === "?") {
+        event.preventDefault();
+        setHelpOpen(true);
+      }
       if (event.key === "g") {
-        const available = new Set(NAV.entries.map((entry) => entry.path));
+        // `g` then a key: wait briefly for the second keypress.
         const handler = (next: KeyboardEvent) => {
-          const map: Record<string, string> = { d: "/", m: "/movies", s: "/series", a: "/anime", t: "/torrents", u: "/usenet", i: "/indexers", c: "/activity" };
-          const path = map[next.key];
-          if (path && available.has(path)) navigate(path);
           window.removeEventListener("keydown", handler);
+          if (next.metaKey || next.ctrlKey || next.altKey) return;
+          const chord = availableChords.find((candidate) => candidate.key === next.key);
+          if (chord) {
+            next.preventDefault();
+            openPath(chord.path);
+          }
         };
-        window.addEventListener("keydown", handler, { once: true });
-        setTimeout(() => window.removeEventListener("keydown", handler), 1200);
+        window.addEventListener("keydown", handler);
+        setTimeout(() => window.removeEventListener("keydown", handler), 1500);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [NAV.entries]);
+  }, [availableChords]);
 
   const jobs = activity.data?.stats;
+  const badgeFor = (entry: NavEntry): number => {
+    if (entry.badge === "jobs" && jobs) return jobs.queued + jobs.running || jobs.failed;
+    if (entry.badge === "requests" && canManage) return pending.data?.pending ?? 0;
+    return 0;
+  };
   const vpnTone = !vpn.data ? "idle" : vpn.data.state === "connected" ? (vpn.data.isolationVerified ? "ok" : "warn") : "danger";
   const vpnLabel = !vpn.data
     ? vpn.isError
@@ -185,25 +263,19 @@ export function Shell({
       : vpn.data.provider
         ? "VPN down"
         : "No VPN";
+  const roleLabel = user.role === "admin" ? "Administrator" : scope === "requests" ? "Requests access" : "Library access";
 
-  const openPath = (path: string) => {
-    navigate(path);
-    setAccountOpen(false);
-    setMoreOpen(false);
-  };
   const homePath = NAV.primary[0]?.path ?? "/discover";
-  const mobilePreferred: NavSection[] = ["today", "library", "discover", "requests", "music", "calendar", "manage"];
-  const mobileEntries = mobilePreferred
+  // The three pinned destinations follow what this account actually does:
+  // administrators get Manage, people who only request get Discover and Requests.
+  const pinned = mobileSections(user)
     .map((id) => NAV.primary.find((entry) => entry.section === id))
-    .filter((entry): entry is NavEntry => Boolean(entry))
-    .slice(0, 3);
-  const mobileMoreActive = !mobileEntries.some((entry) => entry.section === section);
-  const mobileGroups = [
-    { label: "Browse", entries: NAV.entries.filter((entry) => ["today", "calendar", "discover", "requests"].includes(entry.section)) },
-    { label: "Library", entries: NAV.entries.filter((entry) => entry.section === "library") },
-    { label: "Music", entries: NAV.entries.filter((entry) => entry.section === "music") },
-    { label: "Operations", entries: NAV.entries.filter((entry) => entry.section === "manage") },
-  ].filter((group) => group.entries.length > 0);
+    .filter((entry): entry is NavEntry => Boolean(entry));
+  const mobileMoreActive = section !== null && !pinned.some((entry) => entry.section === section);
+  const mobileGroups = MOBILE_GROUPS.map((group) => ({
+    label: group.label,
+    entries: NAV.entries.filter((entry) => !entry.paletteOnly && group.sections.includes(entry.section)),
+  })).filter((group) => group.entries.length > 0);
 
   return (
     <div className="shell">
@@ -214,23 +286,31 @@ export function Shell({
             <span className="brand-name">Whydah</span>
           </button>
           <nav className="primary-nav" aria-label="Primary">
-            {NAV.primary.map((entry) => (
-              <button
-                key={entry.section}
-                className={`nav-link ${section === entry.section ? "active" : ""}`}
-                onClick={() => openPath(entry.path)}
-                aria-current={section === entry.section ? "page" : undefined}
-              >
-                {navIcon(entry)}
-                <span>{entry.label}</span>
-              </button>
-            ))}
+            {NAV.primary.map((entry) => {
+              const badge = badgeFor(entry);
+              return (
+                <button
+                  key={entry.section}
+                  className={`nav-link ${section === entry.section ? "active" : ""}`}
+                  onClick={() => openPath(entry.path)}
+                  aria-current={section === entry.section ? "page" : undefined}
+                >
+                  {navIcon(entry)}
+                  <span>{entry.label}</span>
+                  {badge > 0 && (
+                    <span className="nav-badge" aria-label={`${badge} awaiting review`} title={entry.badge === "requests" ? `${badge} awaiting review` : undefined}>
+                      {badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </nav>
           <div className="masthead-actions">
             <button className="search-trigger" onClick={() => setPaletteOpen(true)} aria-label="Search or jump to">
               <IconSearch size={17} />
               <span className="search-trigger-label">Search</span>
-              <kbd>Ctrl K</kbd>
+              <kbd>{isMac ? "⌘" : "Ctrl"} K</kbd>
             </button>
             {canManage && vpnEnabled && (
               <button className="btn ghost sm vpn-status" onClick={() => openPath("/settings/vpn")} title={vpn.data?.publicIp ? `Exit IP ${vpn.data.publicIp}` : undefined}>
@@ -243,21 +323,50 @@ export function Shell({
               {theme === "dark" ? <IconSun size={17} /> : <IconMoon size={17} />}
             </button>
             <div className="account-wrap" ref={accountRef}>
-              <button className="account-trigger" onClick={() => setAccountOpen((value) => !value)} aria-expanded={accountOpen} aria-haspopup="menu">
+              <button
+                className="account-trigger"
+                onClick={() => setAccountOpen((value) => !value)}
+                aria-expanded={accountOpen}
+                aria-haspopup="menu"
+                aria-label="Account menu"
+              >
                 <span className="account-avatar" aria-hidden="true">{user.username.slice(0, 1).toUpperCase()}</span>
                 <span className="account-name">{user.username}</span>
                 <IconChevron size={13} />
               </button>
               {accountOpen && (
-                <div className="account-menu" role="menu">
+                <div className="account-menu" role="menu" aria-label="Account">
                   <div className="account-menu-head">
                     <div>{user.username}</div>
-                    <div className="small muted">{user.role === "admin" ? "Administrator" : scope === "requests" ? "Requests access" : "Library access"}</div>
+                    <div className="small muted">{roleLabel}</div>
                   </div>
-                  {NAV.entries.some((entry) => entry.path === "/settings") && (
-                    <button className="btn ghost" role="menuitem" onClick={() => openPath("/settings")}>Settings</button>
+                  {requestsEntry && (
+                    <button className="btn ghost" role="menuitem" onClick={() => openPath(canManage ? "/requests" : "/requests?view=mine")}>
+                      <IconInbox size={16} />My requests
+                    </button>
                   )}
-                  <button className="btn ghost" role="menuitem" onClick={onLogout}>Sign out</button>
+                  {requestsEntry && (
+                    <button className="btn ghost" role="menuitem" onClick={() => openPath("/requests?view=notifications")}>
+                      <IconBell size={16} />My notifications
+                    </button>
+                  )}
+                  <button className="btn ghost" role="menuitem" onClick={() => { setAccountOpen(false); setPasswordOpen(true); }}>
+                    <IconKey size={16} />Change password
+                  </button>
+                  {peopleEntry && (
+                    <button className="btn ghost" role="menuitem" onClick={() => openPath("/people")}>
+                      <IconUsers size={16} />People
+                    </button>
+                  )}
+                  {settingsEntry && (
+                    <button className="btn ghost" role="menuitem" onClick={() => openPath("/settings")}>
+                      <IconSettings size={16} />Settings
+                    </button>
+                  )}
+                  <div className="account-menu-sep" />
+                  <button className="btn ghost" role="menuitem" onClick={onLogout}>
+                    <IconLogout size={16} />Sign out
+                  </button>
                 </div>
               )}
             </div>
@@ -268,19 +377,28 @@ export function Shell({
       {showContext && (
         <div className="context-bar">
           <div className="context-inner">
-            <span className="context-label">{SECTION_LABEL[section]}</span>
-            <nav className="context-nav" aria-label={`${SECTION_LABEL[section]} navigation`}>
-              {contextEntries.map((entry) => {
-                const active = entryActive(entry, route);
-                return (
-                  <button key={entry.path} className={`context-link ${active ? "active" : ""}`} onClick={() => openPath(entry.path)} aria-current={active ? "page" : undefined}>
-                    {entry.label}
-                    {entry.badge === "jobs" && jobs && (jobs.queued + jobs.running > 0 || jobs.failed > 0) && (
-                      <span className="context-badge">{jobs.queued + jobs.running || jobs.failed}</span>
-                    )}
-                  </button>
-                );
-              })}
+            {sectionLabel && <span className="context-label">{sectionLabel}</span>}
+            <nav className="context-nav" aria-label={`${sectionLabel ?? "Operations"} navigation`}>
+              {groups.map((group, groupIndex) => (
+                <div className="context-group" key={group.label ?? `group-${groupIndex}`}>
+                  {group.label && <span className="context-group-label">{group.label}</span>}
+                  {group.entries.map((entry) => {
+                    const active = entryActive(entry, route);
+                    const badge = badgeFor(entry);
+                    return (
+                      <button
+                        key={entry.path}
+                        className={`context-link ${active ? "active" : ""}`}
+                        onClick={() => openPath(entry.path)}
+                        aria-current={active ? "page" : undefined}
+                      >
+                        {entry.label}
+                        {badge > 0 && <span className="context-badge">{badge}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
             </nav>
           </div>
         </div>
@@ -298,11 +416,17 @@ export function Shell({
         </div>
       </main>
 
-      <nav className="mobile-nav" aria-label="Mobile" style={{ gridTemplateColumns: `repeat(${mobileEntries.length + 1}, minmax(0, 1fr))` }}>
-        {mobileEntries.map((entry) => (
-          <button key={entry.section} className={`mobile-nav-link ${section === entry.section ? "active" : ""}`} onClick={() => openPath(entry.path)} aria-current={section === entry.section ? "page" : undefined}>
+      <nav className="mobile-nav" aria-label="Mobile" style={{ gridTemplateColumns: `repeat(${pinned.length + 1}, minmax(0, 1fr))` }}>
+        {pinned.map((entry) => (
+          <button
+            key={entry.section}
+            className={`mobile-nav-link ${section === entry.section ? "active" : ""}`}
+            onClick={() => openPath(entry.path)}
+            aria-current={section === entry.section ? "page" : undefined}
+          >
             {navIcon(entry)}
             <span className="truncate">{entry.label}</span>
+            {badgeFor(entry) > 0 && <span className="mobile-nav-badge">{badgeFor(entry)}</span>}
           </button>
         ))}
         <button className={`mobile-nav-link ${mobileMoreActive ? "active" : ""}`} onClick={() => setMoreOpen(true)} aria-label="More navigation">
@@ -318,9 +442,14 @@ export function Shell({
               <div className="mobile-more-section">{group.label}</div>
               <div className="mobile-more-grid">
                 {group.entries.map((entry) => (
-                  <button key={entry.path} className={`mobile-more-link ${entryActive(entry, route) ? "active" : ""}`} onClick={() => openPath(entry.path)}>
+                  <button
+                    key={entry.path}
+                    className={`mobile-more-link ${entryActive(entry, route) ? "active" : ""}`}
+                    onClick={() => openPath(entry.path)}
+                  >
                     {navIcon(entry)}
                     <span>{entry.label}</span>
+                    {badgeFor(entry) > 0 && <span className="context-badge">{badgeFor(entry)}</span>}
                   </button>
                 ))}
               </div>
@@ -330,109 +459,32 @@ export function Shell({
             <span className="account-avatar" aria-hidden="true">{user.username.slice(0, 1).toUpperCase()}</span>
             <div>
               <div>{user.username}</div>
-              <div className="small muted">{user.role === "admin" ? "Administrator" : "Library member"}</div>
+              <div className="small muted">{roleLabel}</div>
             </div>
             <button className="btn ghost icon" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle theme">
               {theme === "dark" ? <IconSun /> : <IconMoon />}
+            </button>
+            <button className="btn ghost icon" onClick={() => { setMoreOpen(false); setPasswordOpen(true); }} aria-label="Change password" title="Change password">
+              <IconKey />
             </button>
             <button className="btn" onClick={onLogout}>Sign out</button>
           </div>
         </Modal>
       )}
 
-      {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} user={user} />}
-    </div>
-  );
-}
-
-function CommandPalette({ onClose, user }: { onClose: () => void; user: AccessUser }) {
-  const [query, setQuery] = useState("");
-  const debounced = useDebounced(query, 200);
-  const [active, setActive] = useState(0);
-  const kinds = useLibraryKinds();
-  const modulesState = useModules();
-  const canManage = user.role === "admin";
-  const scope = scopeFor(user);
-  const NAV = useMemo(() => visibleNavigation(kinds, user, modulesState).entries, [kinds, user, modulesState]);
-  const vpnEnabled = useModuleEnabled("vpn");
-  const library = useApi<{ items: { id: string; kind: string; title: string; year: number | null }[] }>(
-    ["palette-search", debounced],
-    scope !== "requests" && debounced.length >= 2 ? `/library?search=${encodeURIComponent(debounced)}&limit=8` : null,
-  );
-  const pages = useMemo(
-    () => [
-      ...NAV.map((entry) => ({ label: entry.label, kind: "Page", run: () => navigate(entry.path) })),
-      ...(canManage
-        ? [
-            { label: "Settings → Media Analysis", kind: "Page", run: () => navigate("/settings/media-analysis") },
-            { label: "Settings → Quality Profiles", kind: "Page", run: () => navigate("/settings/quality") },
-            { label: "Settings → Download Clients", kind: "Page", run: () => navigate("/settings/clients") },
-            ...(vpnEnabled ? [{ label: "Settings → VPN", kind: "Page", run: () => navigate("/settings/vpn") }] : []),
-            { label: "Settings → Modules", kind: "Page", run: () => navigate("/settings/modules") },
-            { label: "Settings → Automation", kind: "Page", run: () => navigate("/settings/automation") },
-            { label: "Settings → Notifications", kind: "Page", run: () => navigate("/settings/notifications") },
-          ]
-        : []),
-    ],
-    [NAV, canManage, vpnEnabled],
-  );
-  const enabledKinds = new Set<string>(kinds.map((kind) => kind.id));
-  const kindById = new Map<string, LibraryKindDescriptor>(kinds.map((kind) => [kind.id, kind]));
-  const results = [
-    ...(library.data?.items ?? [])
-      .filter((item) => enabledKinds.has(item.kind))
-      .map((item) => {
-        const kind = kindById.get(item.kind);
-        return {
-          label: `${item.title}${item.year ? ` (${item.year})` : ""}`,
-          kind: kind?.singular ?? item.kind,
-          run: () => navigate(`/${kind?.route ?? item.kind}/${item.id}`),
-        };
-      }),
-    ...pages.filter((page) => !debounced || page.label.toLowerCase().includes(debounced.toLowerCase())),
-  ];
-  const shown = results.slice(0, 12);
-  return (
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div className="palette" role="dialog" aria-modal="true" aria-label="Command palette">
-        <input
-          autoFocus
-          aria-label="Search library, pages and actions"
-          placeholder="Search library, pages and actions…"
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setActive(0);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") onClose();
-            if (event.key === "ArrowDown") setActive((value) => Math.min(shown.length - 1, value + 1));
-            if (event.key === "ArrowUp") setActive((value) => Math.max(0, value - 1));
-            if (event.key === "Enter" && shown[active]) {
-              shown[active].run();
-              onClose();
-            }
+      {paletteOpen && (
+        <CommandPalette
+          onClose={() => setPaletteOpen(false)}
+          user={user}
+          onAction={(action) => {
+            setPaletteOpen(false);
+            if (action === "password") setPasswordOpen(true);
+            else setHelpOpen(true);
           }}
         />
-        <div className="palette-list">
-          {shown.length === 0 && <div className="empty small">No matches</div>}
-          {shown.map((result, index) => (
-            <div
-              key={`${result.kind}-${result.label}-${index}`}
-              className={`palette-item ${index === active ? "active" : ""}`}
-              onMouseEnter={() => setActive(index)}
-              onClick={() => {
-                result.run();
-                onClose();
-              }}
-            >
-              {result.label}
-              <span className="kind">{result.kind}</span>
-            </div>
-          ))}
-        </div>
-        <div className="palette-footer small dim">↑↓ navigate · ↵ open · esc close</div>
-      </div>
+      )}
+      {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} chords={availableChords} />}
+      {passwordOpen && <ChangePasswordDialog username={user.username} onClose={() => setPasswordOpen(false)} />}
     </div>
   );
 }

@@ -23,6 +23,21 @@ export class ApiError extends Error {
   }
 }
 
+// A password change revokes every session, including the current one. While
+// the new session is being established, 401s from in-flight polls are expected
+// and must not bounce the person to the sign-in page.
+let authTransitions = 0;
+
+/** Runs `work` without treating a 401 as "signed out". */
+export async function duringAuthTransition<T>(work: () => Promise<T>): Promise<T> {
+  authTransitions++;
+  try {
+    return await work();
+  } finally {
+    authTransitions--;
+  }
+}
+
 export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown; raw?: boolean } = {}): Promise<T> {
   const method = init.method ?? "GET";
   const headers: Record<string, string> = {};
@@ -43,7 +58,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   const data = text ? JSON.parse(text) : undefined;
   if (!res.ok) {
     const err = data?.error ?? {};
-    if (res.status === 401) window.dispatchEvent(new CustomEvent("whydah:unauthorized"));
+    if (res.status === 401 && authTransitions === 0) window.dispatchEvent(new CustomEvent("whydah:unauthorized"));
     throw new ApiError(err.code ?? "request_failed", err.message ?? `HTTP ${res.status}`, res.status, err.details);
   }
   return data as T;

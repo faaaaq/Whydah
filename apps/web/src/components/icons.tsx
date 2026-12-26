@@ -268,3 +268,98 @@ export const IconVolume = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
     <path d="M11 5L6 9H3v6h3l5 4zM15 9a4 4 0 010 6M17.5 6.5a8 8 0 010 11" />
   </Icon>
 );
+export const IconUsers = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <circle cx="9" cy="8" r="3.5" />
+    <path d="M2.5 20a6.5 6.5 0 0113 0" />
+    <path d="M16 4.6a3.5 3.5 0 010 6.8M17.5 14.4a6.5 6.5 0 014 5.6" />
+  </Icon>
+);
+export const IconLink = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <path d="M10 13.5a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1.6 1.6" />
+    <path d="M14 10.5a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1.6-1.6" />
+  </Icon>
+);
+export const IconCheckSquare = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <rect x="4" y="4" width="16" height="16" rx="2" />
+    <path d="M8 12.5l2.8 2.8 5.7-6.3" />
+  </Icon>
+);
+export const IconEye = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+    <circle cx="12" cy="12" r="3" />
+  </Icon>
+);
+export const IconMegaphone = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <path d="M4 10v4h3l9 5V5L7 10H4z" />
+    <path d="M19 9.5a4.5 4.5 0 010 5M8 14.5V19a1 1 0 001 1h2.5" />
+  </Icon>
+);
+export const IconSliders = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1" />
+    <circle cx="15" cy="7" r="2" />
+    <circle cx="9" cy="12" r="2" />
+    <circle cx="17" cy="17" r="2" />
+  </Icon>
+);
+export const IconGlobe = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18" />
+  </Icon>
+);
+export const IconStack = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <path d="M12 3.5l9 4.5-9 4.5-9-4.5 9-4.5z" />
+    <path d="M3 12.5l9 4.5 9-4.5M3 17l9 4.5 9-4.5" />
+  </Icon>
+);
+export const IconImport = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <rect x="4" y="4" width="16" height="16" rx="2" />
+    <path d="M12 8v8m0 0l-3-3m3 3l3-3" />
+  </Icon>
+);
+export const IconDiscoverMusic = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <path d="M9 16.5V5l6.5-1.5V11" />
+    <circle cx="6.5" cy="16.8" r="2.6" />
+    <circle cx="16.8" cy="14.2" r="3.6" />
+    <path d="M19.4 16.8L22 19.4" />
+  </Icon>
+);
+export const IconKeyboard = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <rect x="2.5" y="6" width="19" height="12" rx="2" />
+    <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6" />
+  </Icon>
+);
+export const IconKey = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <circle cx="8" cy="15.5" r="4.5" />
+    <path d="M11.2 12.3L20 3.5M16 7.5l2.5 2.5M13.5 10l2 2" />
+  </Icon>
+);
+export const IconLogout = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <path d="M14 4h4a2 2 0 012 2v12a2 2 0 01-2 2h-4" />
+    <path d="M4 12h11M11 8l4 4-4 4" />
+  </Icon>
+);
+export const IconInbox = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <path d="M3.5 13.5V17a2.5 2.5 0 002.5 2.5h12a2.5 2.5 0 002.5-2.5v-3.5l-2.4-7.2A2 2 0 0016.2 5H7.8a2 2 0 00-1.9 1.3L3.5 13.5z" />
+    <path d="M3.5 13.5H9l1.2 2h3.6l1.2-2h5.5" />
+  </Icon>
+);
+export const IconHelp = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M9.5 9.5a2.5 2.5 0 115 0c0 1.7-2.5 2-2.5 3.8M12 17h.01" />
+  </Icon>
+);

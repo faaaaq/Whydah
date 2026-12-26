@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useDocumentTitle } from "../page-title.js";
 import { api, apiUpload, formatBytes, formatDate, useApi, useMutate, type LibraryItem, type SearchHit } from "../api.js";
 import { navigate } from "../App.js";
 import { IconCheck, IconDownload, IconEraser, IconFolder, IconImage, IconPlus, IconRefresh, IconSearch, IconTrash, IconX, IconZap } from "../components/icons.js";
@@ -86,6 +87,7 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
   const [confirmTranscode, setConfirmTranscode] = useState(false);
   const [analysisPending, setAnalysisPending] = useState(false);
   const detail = useApi<ItemDetail>(["item", id], `/library/${id}`, { refetchInterval: analysisPending ? 4000 : undefined });
+  useDocumentTitle(detail.data?.item.title);
   useEffect(() => {
     if (detail.data) setAnalysisPending(detail.data.analysisPending);
   }, [detail.data]);

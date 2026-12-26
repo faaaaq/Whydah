@@ -1,6 +1,6 @@
 import { formatBytes, formatSpeed, useApi, type ActivityRow } from "../api.js";
 import { navigate } from "../App.js";
-import { IconActivity, IconBroadcast, IconCalendar, IconDownload, IconFolder, IconInfo, IconShield } from "../components/icons.js";
+import { IconActivity, IconBroadcast, IconCalendar, IconDownload, IconFolder, IconInbox, IconInfo, IconShield } from "../components/icons.js";
 import { Badge, Empty, Loading, PageHead, Panel, Progress, StatusDot, TimeAgo } from "../components/ui.js";
 import { useLibraryKinds, useModuleEnabled } from "../modules.js";
 
@@ -22,6 +22,10 @@ export function DashboardPage() {
   const dash = useApi<DashboardData>(["dashboard"], "/dashboard", { refetchInterval: 15_000 });
   const kinds = useLibraryKinds();
   const vpnEnabled = useModuleEnabled("vpn");
+  const requestsEnabled = useModuleEnabled("requests");
+  // Shared with the masthead's Requests badge, so the two never disagree.
+  const pending = useApi<{ pending: number }>(["requests-pending"], requestsEnabled ? "/requests" : null, { refetchInterval: 60_000 });
+  const awaiting = pending.data?.pending;
   const kindById = new Map(kinds.map((kind) => [kind.id, kind]));
   if (dash.isLoading) return <Loading rows={6} />;
   if (dash.isError || !dash.data) return <Empty title="Dashboard unavailable">{(dash.error as Error)?.message ?? "Could not load dashboard data."}</Empty>;
@@ -101,6 +105,15 @@ export function DashboardPage() {
             <span><IconInfo size={16} /> Missing</span>
             <strong className={totalMissing ? "warning-text" : undefined}>{totalMissing}<small>{d.wanted.length} affected</small></strong>
           </div>
+          {requestsEnabled && (
+            <button className="today-pulse-row today-pulse-link" onClick={() => navigate("/requests")}>
+              <span><IconInbox size={16} /> Requests awaiting review</span>
+              <strong className={awaiting ? "warning-text" : undefined}>
+                {awaiting ?? 0}
+                <small>{!pending.data ? "checking" : awaiting ? "people are waiting" : "queue clear"}</small>
+              </strong>
+            </button>
+          )}
           <button className="today-pulse-row today-pulse-link" onClick={() => navigate("/jobs")}>
             <span><IconActivity size={16} /> Background jobs</span>
             <strong className={d.jobs.failed ? "danger-text" : undefined}>{d.jobs.running + d.jobs.queued}<small>{d.jobs.failed ? `${d.jobs.failed} failed` : "All healthy"}</small></strong>

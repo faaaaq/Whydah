@@ -4,7 +4,8 @@ import { Shell } from "./components/Shell.js";
 import { SetupPage, LoginPage } from "./pages/Auth.js";
 import { ModulesProvider, FALLBACK_MODULES, type ModulesResponse } from "./modules.js";
 import { MusicPlayerProvider } from "./components/MusicPlayer.js";
-import { parseRoute, routeAllowed, type Route } from "./navigation.js";
+import { accessDenial, parseRoute, routeAllowed, type Route } from "./navigation.js";
+import { AccessDeniedPage, PageNotFound } from "./pages/StatusPages.js";
 export type { Route } from "./navigation.js";
 
 const DashboardPage = lazy(() => import("./pages/Dashboard.js").then((m) => ({ default: m.DashboardPage })));
@@ -12,7 +13,8 @@ const LibraryPage = lazy(() => import("./pages/Library.js").then((m) => ({ defau
 const ItemPage = lazy(() => import("./pages/Item.js").then((m) => ({ default: m.ItemPage })));
 const DiscoverPage = lazy(() => import("./pages/Discover.js").then((m) => ({ default: m.DiscoverPage })));
 const ActivityPage = lazy(() => import("./pages/Activity.js").then((m) => ({ default: m.ActivityPage })));
-const PlaybackPage = lazy(() => import("./pages/Playback.js").then((m) => ({ default: m.PlaybackPage })));
+const WatchingPage = lazy(() => import("./pages/Watching.js").then((m) => ({ default: m.WatchingPage })));
+const PeoplePage = lazy(() => import("./pages/People.js").then((m) => ({ default: m.PeoplePage })));
 const AnnouncementsPage = lazy(() => import("./pages/Announcements.js").then((m) => ({ default: m.AnnouncementsPage })));
 const IndexersPage = lazy(() => import("./pages/Indexers.js").then((m) => ({ default: m.IndexersPage })));
 const TorrentsPage = lazy(() => import("./pages/Torrents.js").then((m) => ({ default: m.TorrentsPage })));
@@ -35,7 +37,8 @@ const MusicServerPage = lazy(() => import("./pages/MusicServer.js").then((m) => 
 const InvitePage = lazy(() => import("./pages/Invite.js").then((m) => ({ default: m.InvitePage })));
 
 export function navigate(path: string): void {
-  if (window.location.pathname === path) return;
+  // Compare the query too, so "?view=…" links on the same page still register.
+  if (`${window.location.pathname}${window.location.search}` === path) return;
   window.history.pushState({}, "", path);
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
@@ -44,17 +47,35 @@ function PageFallback() {
   return <div style={{ display: "grid", placeItems: "center", height: "100%" }}><span className="spinner" /></div>;
 }
 
+const INVITE_PATH = /^\/invite\/([^/]+)$/;
+
+/** Where "Back" leads when someone lands on a page they can't open. */
+const HOME_CANDIDATES: { route: Route; path: string; label: string }[] = [
+  { route: { name: "dashboard" }, path: "/", label: "Today" },
+  { route: { name: "discover" }, path: "/discover", label: "Discover" },
+  { route: { name: "requests" }, path: "/requests", label: "Requests" },
+];
+
 export function App() {
-  const [path, setPath] = useState(window.location.pathname);
+  // Path and query together: a "?view=…" link on the current page must re-render it.
+  const [location, setLocation] = useState(() => `${window.location.pathname}${window.location.search}`);
   const [authVersion, setAuthVersion] = useState(0);
   const auth = useApi<AuthStatus>(["auth"], "/auth/status", { refetchInterval: 0 });
   const modules = useApi<ModulesResponse>(["modules"], "/modules", { enabled: auth.data?.authenticated === true });
 
   useEffect(() => {
-    const onPop = () => setPath(window.location.pathname);
+    const onPop = () => setLocation(`${window.location.pathname}${window.location.search}`);
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
+
+  // Old addresses (/playback, /settings/users) are replaced in place, then re-read.
+  useEffect(() => {
+    const parsed = parseRoute(location);
+    if (parsed.name !== "redirect") return;
+    window.history.replaceState({}, "", parsed.to);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, [location]);
 
   useEffect(() => {
     if (auth.data?.csrfToken) setCsrf(auth.data.csrfToken);
@@ -80,7 +101,8 @@ export function App() {
 
   // Setup links are public: render before the auth gate so an invitee who is
   // not signed in can activate their pre-provisioned account.
-  const inviteToken = /^\/invite\/([^/]+)$/.exec(path)?.[1];
+  const path = location.split("?", 1)[0] ?? "";
+  const inviteToken = path.match(INVITE_PATH)?.[1];
   if (inviteToken) {
     return (
       <Suspense fallback={<PageFallback />}>
@@ -105,19 +127,19 @@ export function App() {
 
   const moduleData = modules.data ?? FALLBACK_MODULES;
   const requestsEnabled = moduleData.modules.some((module) => module.id === "requests" && module.enabled);
-  const parsed = parseRoute(path);
+  const parsed = parseRoute(location);
   const user = auth.data.user!;
   const canRequest = user.role !== "readonly" && requestsEnabled;
-  const scope = user.accessScope ?? (user.role === "admin" ? "full" : "limited");
-  // The requests page is the historical default landing spot; when the module is
-  // disabled fall back to the nearest always-available page for the scope.
-  const fallbackRoute: Route = requestsEnabled
-    ? { name: "requests" }
-    : scope === "full"
-      ? { name: "dashboard" }
-      : { name: "discover" };
-  const route: Route = routeAllowed(parsed, user, moduleData) ? parsed : fallbackRoute;
-  const content = (() => {
+  const home = HOME_CANDIDATES.find((candidate) => routeAllowed(candidate.route, user, moduleData)) ?? HOME_CANDIDATES[1]!;
+  const route: Route = parsed;
+  // A page the account can't open, or an address that matches nothing, says so
+  // instead of quietly showing a different page.
+  const statusPage =
+    parsed.name === "redirect" ? <PageFallback />
+    : parsed.name === "not-found" ? <PageNotFound path={parsed.path} homePath={home.path} homeLabel={home.label} />
+    : !routeAllowed(parsed, user, moduleData) ? <AccessDeniedPage denial={accessDenial(parsed, user, moduleData)} homePath={home.path} homeLabel={home.label} />
+    : null;
+  const content = statusPage ?? (() => {
     switch (route.name) {
       case "dashboard":
         return <DashboardPage />;
@@ -126,7 +148,7 @@ export function App() {
       case "collections":
         return <CollectionsPage canManage={user.role === "admin"} />;
       case "requests":
-        return <RequestsPage isAdmin={user.role === "admin"} canRequest={canRequest} />;
+        return <RequestsPage isAdmin={user.role === "admin"} canRequest={canRequest} view={route.view} />;
       case "subtitles":
         return <SubtitlesPage />;
       case "music":
@@ -155,8 +177,10 @@ export function App() {
         return <DiscoverPage canManage={user.role === "admin"} canRequest={canRequest} />;
       case "activity":
         return <ActivityPage />;
-      case "playback":
-        return <PlaybackPage />;
+      case "watching":
+        return <WatchingPage view={route.view} />;
+      case "people":
+        return <PeoplePage view={route.view} user={user} />;
       case "announcements":
         return <AnnouncementsPage />;
       case "indexers":
@@ -168,7 +192,7 @@ export function App() {
       case "jobs":
         return <JobsPage />;
       case "settings":
-        return <SettingsPage key={route.section ?? "general"} section={route.section ?? "general"} user={user} />;
+        return <SettingsPage key={route.section ?? "general"} section={route.section ?? "general"} />;
     }
   })();
 

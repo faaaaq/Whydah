@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useDocumentTitle } from "../page-title.js";
 import { api, useApi, useMutate } from "../api.js";
 import { navigate } from "../App.js";
 import { IconCloudDownload, IconPlay, IconPlus, IconRefresh, IconTrash } from "../components/icons.js";
@@ -80,6 +81,7 @@ export function MusicArtistPage({ id, canManage }: { id: string; canManage: bool
   const toast = useToast();
   const player = useMusicPlayer();
   const artist = useApi<{ artist: ArtistDetail }>(["music", "artist", id], `/music/artists/${id}`);
+  useDocumentTitle(artist.data?.artist.name);
   const tracks = useApi<{ items: Array<{ id: string; title: string; albumId: string; albumTitle: string; fileId: string | null; durationMs: number; artistName: string }> }>(
     ["music", "artist-tracks", id],
     `/music/artists/${id}/tracks?limit=200`,
@@ -316,6 +318,7 @@ export function MusicAlbumPage({ id, canManage }: { id: string; canManage: boole
   const toast = useToast();
   const player = useMusicPlayer();
   const album = useApi<AlbumDetail>(["music", "album", id], `/music/albums/${id}`);
+  useDocumentTitle(album.data?.album.artistName ? `${album.data.album.title} — ${album.data.album.artistName}` : album.data?.album.title);
   const acquire = useMutate(
     () => api(`/music/albums/${id}/acquire`, { method: "POST", body: { reviewed: true } }),
     { invalidate: [["music", "acquisitions"]], onSuccess: () => toast("ok", "Album download queued"), onError: (e) => toast("error", e.message) },
