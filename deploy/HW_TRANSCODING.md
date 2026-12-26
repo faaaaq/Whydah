@@ -1,6 +1,6 @@
 # Hardware-accelerated transcoding
 
-Whydah ships a pinned static FFmpeg 8.1.4 build with **VAAPI, QSV, NVENC, CUDA, AMF and Vulkan**
+Whydah ships a pinned FFmpeg 8.1 shared build (the exact upstream snapshot is named in `Dockerfile`) with **VAAPI, QSV, NVENC, CUDA, AMF and Vulkan**
 support. The image does not transcode media by itself yet; this page covers the runtime pieces needed
 when that feature lands or when you use `ffmpeg` inside the container.
 
