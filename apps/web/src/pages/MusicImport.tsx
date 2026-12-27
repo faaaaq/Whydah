@@ -38,6 +38,7 @@ export function MusicImportPage({ canManage }: { canManage: boolean }) {
   const register = useMutate((fileIds: string[]) => api(`/music/scans/${activeId}/register`, { method: "POST", body: { fileIds, reviewed: true } }), { invalidate: [["music", "scans"], ["music", "scan", activeId], ["music"]], onSuccess: () => toast("ok", "Files registered"), onError: (e) => toast("error", e.message) });
   const skip = useMutate((fileId: string) => api(`/music/scans/${activeId}/skip`, { method: "POST", body: { fileId } }), { invalidate: [["music", "scan", activeId]], onError: (e) => toast("error", e.message) });
   const cancel = useMutate(() => api(`/music/scans/${activeId}/cancel`, { method: "POST", body: {} }), { invalidate: [["music", "scans"], ["music", "scan", activeId]], onError: (e) => toast("error", e.message) });
+  const matchLocalArtists = useMutate(() => api("/music/artists/match", { method: "POST", body: {} }), { onSuccess: () => toast("ok", "Local artist matching queued"), onError: (e) => toast("error", e.message) });
   const files = detail.data?.files ?? [];
   const selectedUnresolved = useMemo(() => [...selectedFiles].filter((id) => files.find((file) => file.id === id)?.state === "unresolved"), [selectedFiles, files]);
   const selectedMatched = useMemo(() => [...selectedFiles].filter((id) => files.find((file) => file.id === id)?.state === "matched"), [selectedFiles, files]);
@@ -103,6 +104,10 @@ export function MusicImportPage({ canManage }: { canManage: boolean }) {
               <AcoustIdForm status={acoustid.data} onSaved={() => void acoustid.refetch()} />
               <div className="small"><strong>MusicBrainz:</strong> {mb.data?.baseUrl ?? "https://musicbrainz.org/ws/2"}{mb.data && !mb.data.usingDefault ? " (custom mirror)" : " (public)"}{mb.data?.cooldownUntil ? ` · cooling down until ${new Date(mb.data.cooldownUntil).toLocaleTimeString()}` : ""}{mb.data ? ` · ${mb.data.cacheEntries} cached responses` : ""}</div>
               <MusicBrainzForm status={mb.data} onSaved={() => void mb.refetch()} />
+              <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <button className="btn sm" disabled={matchLocalArtists.isPending} onClick={() => matchLocalArtists.mutate(undefined)}>Match local artists to MusicBrainz</button>
+                <span className="small muted">Links tag-derived artists and their catalog albums when MusicBrainz has one exact match.</span>
+              </div>
             </div>
           )}
         </Panel>

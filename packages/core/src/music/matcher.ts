@@ -2,7 +2,7 @@ import type { Db } from "../db/index.js";
 import { WhydahError } from "../lib/errors.js";
 import type { Logger } from "../lib/logger.js";
 import { mapTrack, type MusicCatalog } from "./catalog.js";
-import type { MusicBrainzClient, MbAlbum, MbTrack } from "./musicbrainz.js";
+import type { MusicBrainzClient, MbAlbum, MbArtist, MbTrack } from "./musicbrainz.js";
 import { artistGroupKey, artistNamesEqual, editionlessTitleKey, isGenuineMusicBrainzId, matchNameEqual, normalizeArtistName, normalizeMatchName, primaryArtistName, stripFeaturedCredit, } from "./normalize.js";
 import type { MusicTrack, ScanFileRow } from "./types.js";
 export interface TrackMatch { trackId: string | null; ambiguous: boolean; reason: string; }
@@ -73,6 +73,121 @@ export function matchTrackInAlbum(tracks: MusicTrack[], file: ScanFileRow): Trac
 export interface MatcherDeps { db: Db; catalog: MusicCatalog; brainz: MusicBrainzClient; logger?: Logger; }
 export class MusicMatcher {
   constructor(private readonly deps: MatcherDeps) {}
+  /**
+   * Matches a tag-derived local artist to MusicBrainz by exact name and
+   * reconciles its local catalog albums to MusicBrainz release groups.
+   */
+  async matchLocalArtist(artistId: string): Promise<{ matched: boolean; albumsLinked: number; message: string; musicbrainzId: string }> {
+    const { db, brainz } = this.deps;
+    const row = await db.raw.get<Record<string, unknown>>(`SELECT * FROM music_artists WHERE id = ?`, [artistId]);
+    if (!row) return { matched: false, albumsLinked: 0, message: "Artist not found.", musicbrainzId: "" };
+    const currentMbid = String(row.musicbrainz_id ?? "");
+    if (isGenuineMusicBrainzId(currentMbid)) {
+      return { matched: true, albumsLinked: 0, message: "This artist is already linked to MusicBrainz.", musicbrainzId: currentMbid };
+    }
+    const artistName = String(row.name ?? "").trim();
+    const targetKey = normalizeArtistName(artistName);
+    if (!artistName || !targetKey) return { matched: false, albumsLinked: 0, message: "The artist has no usable name to match.", musicbrainzId: "" };
+    const matches: MbArtist[] = [];
+    const seenIds = new Set<string>();
+    for (let page = 1; page <= 3; page++) {
+      const result = await brainz.searchArtists(`artist:"${artistName.replace(/"/g, "")}"`, page, 25);
+      for (const candidate of result.artists) {
+        if (candidate.id && !seenIds.has(candidate.id) && normalizeArtistName(candidate.name) === targetKey) {
+          seenIds.add(candidate.id);
+          matches.push(candidate);
+        }
+      }
+      if (result.artists.length < 25) break;
+    }
+    if (matches.length === 0) {
+      return { matched: false, albumsLinked: 0, message: `MusicBrainz has no artist named "${artistName}".`, musicbrainzId: "" };
+    }
+    const localAlbums = await db.raw.all<Record<string, unknown>>(`SELECT * FROM music_albums WHERE artist_id = ?`, [artistId]);
+    const localTitleKeys = new Set<string>();
+    for (const album of localAlbums) {
+      const key = normalizeMatchName(String(album.title ?? ""));
+      if (key) localTitleKeys.add(key);
+      const edition = editionlessTitleKey(String(album.title ?? ""));
+      if (edition) localTitleKeys.add(edition);
+    }
+    let chosen: MbArtist | null = null;
+    let releases: MbAlbum[] | null = null;
+    if (matches.length === 1) {
+      chosen = matches[0]!;
+    } else {
+      let bestScore = 0;
+      let tied = false;
+      for (const candidate of matches.slice(0, 4)) {
+        const candidateReleases = await brainz.getArtistReleaseGroups(candidate.id);
+        let score = 0;
+        for (const release of candidateReleases) {
+          const key = normalizeMatchName(release.title);
+          const edition = editionlessTitleKey(release.title);
+          if ((key && localTitleKeys.has(key)) || (edition && localTitleKeys.has(edition))) score++;
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          chosen = candidate;
+          releases = candidateReleases;
+          tied = false;
+        } else if (score === bestScore && score > 0) {
+          tied = true;
+        }
+      }
+      if (!chosen || bestScore === 0 || tied) {
+        const names = matches.slice(0, 4).map((candidate) => `${candidate.name}${candidate.disambiguation ? ` (${candidate.disambiguation})` : ""}`).join(", ");
+        return { matched: false, albumsLinked: 0, message: `MusicBrainz has ${matches.length} matching artists (${names}); disambiguate them before linking.`, musicbrainzId: "" };
+      }
+    }
+    const conflict = await db.raw.get<{ id: string }>(`SELECT id FROM music_artists WHERE musicbrainz_id = ? AND id != ?`, [chosen.id, artistId]);
+    if (conflict) {
+      return { matched: false, albumsLinked: 0, message: `MusicBrainz artist ${chosen.name} is already in the catalog as a separate artist.`, musicbrainzId: chosen.id };
+    }
+    const full = (await brainz.getArtist(chosen.id)) ?? chosen;
+    if (!releases) releases = await brainz.getArtistReleaseGroups(chosen.id);
+    const now = Date.now();
+    await db.raw.run(
+      `UPDATE music_artists SET musicbrainz_id = ?, name = ?, sort_name = ?, disambiguation = ?, country = ?, artist_type = ?, overview = ?, image_url = COALESCE(NULLIF(image_url, ''), ?), updated_at = ? WHERE id = ?`,
+      [full.id, full.name, full.sortName || full.name, full.disambiguation, full.country, full.type, full.overview, full.imageUrl, now, artistId],
+    );
+    let albumsLinked = 0;
+    for (const albumRow of localAlbums) {
+      const albumId = String(albumRow.id);
+      const currentAlbumMbid = String(albumRow.musicbrainz_id ?? "");
+      let release: MbAlbum | null = currentAlbumMbid ? releases.find((entry) => entry.musicbrainzId === currentAlbumMbid) ?? null : null;
+      if (!release) {
+        const title = String(albumRow.title ?? "");
+        const titleKey = normalizeMatchName(title);
+        const editionKey = editionlessTitleKey(title);
+        let candidates = releases.filter((entry) => {
+          const key = normalizeMatchName(entry.title);
+          if (!key || !titleKey) return false;
+          return key === titleKey || (editionKey && (key === editionKey || editionlessTitleKey(entry.title) === titleKey));
+        });
+        if (candidates.length > 1 && albumRow.year !== null && albumRow.year !== undefined) {
+          const year = Number(albumRow.year);
+          const byYear = candidates.filter((entry) => entry.year === year);
+          if (byYear.length > 0) candidates = byYear;
+        }
+        if (candidates.length === 1) release = candidates[0]!;
+      }
+      if (!release) continue;
+      const duplicate = localAlbums.some((other) => String(other.id) !== albumId && String(other.musicbrainz_id ?? "") === release.musicbrainzId);
+      if (duplicate) continue;
+      await db.raw.run(
+        `UPDATE music_albums SET musicbrainz_id = ?, title = ?, primary_type = ?, secondary_types = ?, year = ?, release_date = ?, cover_url = COALESCE(NULLIF(cover_url, ''), ?), updated_at = ? WHERE id = ?`,
+        [release.musicbrainzId, release.title, release.primaryType, release.secondaryTypes, release.year, release.releaseDate, release.coverUrl, now, albumId],
+      );
+      albumsLinked++;
+    }
+    return {
+      matched: true,
+      albumsLinked,
+      message: `Matched to MusicBrainz as ${full.name}${full.disambiguation ? ` (${full.disambiguation})` : ""}${albumsLinked ? `; linked ${albumsLinked} catalog album${albumsLinked === 1 ? "" : "s"}` : ""}.`,
+      musicbrainzId: full.id,
+    };
+  }
   async findSavedAlbum(file: ScanFileRow): Promise<{ albumId: string; artistId: string } | null> {
     const { db } = this.deps;
     const rg = file.tagMusicbrainzReleaseGroup;

@@ -4,7 +4,8 @@ The optional `music` feature module adds a music catalog, library import, acquis
 
 ## What it does
 
-- **Catalog** — MusicBrainz artists, release groups and tracks (`GET /api/v1/music/metadata/artists`). Saved artists can load any release group from their discography. Local, tag-derived rows use deterministic `local-artist:`, `local-album:` and `local-track:` identifiers and never write pseudo-IDs into tags.
+- **Catalog** — MusicBrainz artists, release groups and tracks (`GET /api/v1/music/metadata/artists`). Saved artists can load any release group from their discography. Local, tag-derived rows use deterministic `local-artist:`, `local-album:` and `local-track:` identifiers and never write pseudo-IDs into tags. `POST /music/artists/:id/refresh` matches a local artist to MusicBrainz by exact name (disambiguating with album titles when needed) and links its catalog albums by release-group title; `POST /music/artists/match` queues the same pass for every local artist (`music.match_artists`).
+- **Discography backup** — `GET /music/artists/:id/discography` merges MusicBrainz release groups with TIDAL's own artist discography while TIDAL is connected (for every artist, including local ones). Matching albums are combined; TIDAL-only albums are listed separately and can be added to the catalog with `POST /music/artists/:id/albums {tidalId}`. Added TIDAL albums and tracks keep their `tidal_id` and use exact TIDAL track URLs when downloading missing tracks.
 - **Scan and import** — Add music roots in Settings → Media Management (stored in `root_folders` with `category = 'music'`). `POST /api/v1/music/scans` starts a bounded walk (100,000 files, 24 levels, no symlinks), probes tags with `ffprobe`, hashes files and matches tag-first against the saved catalog. Unmatched files stay unresolved with a reason.
 - **Match All / discovery / corrections** — `POST /music/scans/:id/match-all {reviewed:true}` runs saved-catalog and complete-tag matching, AcoustID fingerprinting when an application key and `fpcalc` are configured, then MusicBrainz discovery with exact normalized artist and album evidence. `corrections` apply a reviewed MusicBrainz release group or local metadata. `discover` and `fingerprint` act on selected files.
 - **Finalize / organize** — `POST /music/scans/:id/finalize {reviewed:true}` registers matched files in place (verifying size and SHA-256) and then applies reviewed `move`/`retag`/`move_retag` plans into `Artist/Album/NN Title.ext`, keeping a `.whydah-backup` before any retag. Preview returns a `plan_hash`; stale plans return 409. Rollback restores files and previous tags from the backup.
@@ -55,6 +56,9 @@ Migrations 0033–0035 (`packages/core/drizzle/` and `pg/`):
 - `0034_music_acquisition.sql` — `music_acquisition_jobs`, `music_acquisition_tracks`, `music_acquisition_attempts`, `music_import_jobs`, `music_import_files`, `music_monitor_settings`, `music_monitor_sources`, `music_monitor_seen`.
 - `0035_music_delivery.sql` — `music_quality_profiles`, `music_conversion_jobs`, `music_stream_cache`, `music_library_playlists`, `music_library_playlist_entries`.
 - `0036_music_server.sql` — see [MUSIC_SERVER.md](MUSIC_SERVER.md).
+- `0037_music_ratings.sql` — half-star track ratings and playlist/track import metadata.
+- `0038_hot_path_indexes.sql` — hot-path indexes across library, episodes, downloads and activity.
+- `0039_music_tidal_discography.sql` — `tidal_id` on `music_albums` and `music_tracks` plus an album lookup index.
 
 Files record `root` plus `relative_path` (unique together) and a `variant_role` (`primary`, `variant`, `archive`). Scan file observations live only on `music_scan_files`; review state is never added to `music_files`.
 
@@ -62,7 +66,7 @@ Files record `root` plus `relative_path` (unique together) and a `variant_role` 
 
 All routes are under `/api/v1` and disappear with 404 when the module is disabled. Reads require a session; mutations require an admin session or API key; non-admin scoped users can read/stream music.
 
-- Catalog — `GET /music/artists|albums|tracks`, `POST /music/artists`, `GET/DELETE /music/artists/:id`, `POST /music/artists/:id/albums`, `POST /music/artists/:id/refresh`, `GET /music/artists/:id/image|tracks|discography`, `GET/DELETE /music/albums/:id`, `POST /music/albums/:id/refresh`, `GET /music/albums/:id/cover`, `GET /music/metadata/artists|albums`, `GET/POST/DELETE /music/aliases`.
+- Catalog — `GET /music/artists|albums|tracks`, `POST /music/artists`, `POST /music/artists/match`, `GET/DELETE /music/artists/:id`, `POST /music/artists/:id/albums` (`musicbrainzId` or `tidalId`), `POST /music/artists/:id/refresh`, `GET /music/artists/:id/image|tracks|discography`, `GET/DELETE /music/albums/:id`, `POST /music/albums/:id/refresh`, `GET /music/albums/:id/cover`, `GET /music/metadata/artists|albums`, `GET/POST/DELETE /music/aliases`.
 - Import — `GET/POST /music/scans`, `GET /music/scans/:id`, `POST /music/scans/:id/match-all|finalize|discover|fingerprint|register|skip|cancel|corrections`, `GET /music/scans/:id/corrections`.
 - Organize — `GET/POST /music/edits/preview|apply`, `GET /music/edits`, `GET /music/edits/:id`, `POST /music/edits/:id/rollback`.
 - Preferences & providers — `GET/PUT /music/preferences`, `GET/PUT/DELETE /music/acoustid`, `GET/PUT/DELETE /music/musicbrainz`, `GET/POST /music/tidal/status|verify|login|disconnect|quality`.

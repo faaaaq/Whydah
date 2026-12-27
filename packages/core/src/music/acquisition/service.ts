@@ -17,7 +17,7 @@ import { evaluateAudioCandidates, audioVersionQualifiers } from "./candidates.js
 import { PriorityAudioSource } from "./chain.js";
 import { previewLink, fetchDeezerChart, detectLink, type LinkPreview, type PreviewTrack } from "./links.js";
 import { ExternalTidalProvider } from "./tidal-provider.js";
-import { TidalAudioSource, TidalClient, type TidalIntegrationData, type TidalStatus, type TidalStore } from "./tidal.js";
+import { TidalAudioSource, TidalClient, TidalError, type TidalAlbumDetail, type TidalAlbumSummary, type TidalArtistSummary, type TidalIntegrationData, type TidalStatus, type TidalStore } from "./tidal.js";
 import { YouTubeAudioSource } from "./youtube.js";
 import type { AcquireTrackInput, AudioSource, AudioSourcePreference } from "./types.js";
 type Row = Record<string, unknown>;
@@ -137,6 +137,14 @@ export class MusicAcquisitionService {
     if (this.isExternalTidal()) { await this.externalProvider()!.disconnect(); return; }
     await this.tidalClient().disconnect();
   }
+  isExternalTidalProvider(): boolean { return this.isExternalTidal(); }
+  private requireNativeTidal(): TidalClient {
+    if (this.isExternalTidal()) throw new TidalError("tidal_external", "TIDAL discography is only available with the native TIDAL connection.");
+    return this.tidalClient();
+  }
+  async tidalSearchArtists(query: string): Promise<TidalArtistSummary[]> { return this.requireNativeTidal().searchArtists(query); }
+  async tidalArtistAlbums(artistId: string): Promise<TidalAlbumSummary[]> { return this.requireNativeTidal().getArtistAlbums(artistId); }
+  async tidalAlbum(albumId: string): Promise<TidalAlbumDetail> { return this.requireNativeTidal().getAlbum(albumId); }
   async setTidalQuality(quality: string | null | undefined): Promise<void> {
     if (this.isExternalTidal()) { this.externalProvider()!.setQuality(quality); return; }
     this.tidalClient().setQuality(quality);
@@ -234,12 +242,15 @@ export class MusicAcquisitionService {
     const album = mapAlbum(albumRow);
     const artist = mapArtist(artistRow);
     const trackRows = await this.db.raw.all<Row>(`SELECT * FROM music_tracks WHERE album_id = ? ORDER BY disc ASC, number ASC`, [albumId]);
+    const tidalStatus = await this.tidalStatus().catch(() => null);
+    const useTidalTrackIds = !!tidalStatus?.tokenPresent && opts.audioSource !== "youtube";
     const inputs: AcquireTrackInput[] = [];
     for (const trackRow of trackRows) {
       const track = mapTrack(trackRow);
       const existing = await this.db.raw.get<{ n: number }>(`SELECT COUNT(*) AS n FROM music_files WHERE track_id = ? AND variant_role = 'primary'`, [track.id],);
       if ((existing?.n ?? 0) > 0) continue;
-      inputs.push({ targetAlbumId: album.id, targetTrackId: track.id, recordingId: track.recordingId, trackMusicBrainzId: track.musicbrainzId, releaseGroupId: album.musicbrainzId.startsWith("local-") ? undefined : album.musicbrainzId, title: track.title, artist: artist.name, album: album.title, albumArtist: artist.name, year: album.year, trackNumber: track.number, discNumber: track.disc, durationMs: track.durationMs, coverUrl: album.coverUrl, searchQuery: `${artist.name} ${track.title}`, });
+      const sourceUrl = useTidalTrackIds && track.tidalId ? `https://tidal.com/browse/track/${track.tidalId}` : "";
+      inputs.push({ targetAlbumId: album.id, targetTrackId: track.id, recordingId: track.recordingId, trackMusicBrainzId: track.musicbrainzId, releaseGroupId: album.musicbrainzId.startsWith("local-") ? undefined : album.musicbrainzId, title: track.title, artist: artist.name, album: album.title, albumArtist: artist.name, year: album.year, trackNumber: track.number, discNumber: track.disc, durationMs: track.durationMs, coverUrl: album.coverUrl, sourceUrl, searchQuery: `${artist.name} ${track.title}`, });
     }
     if (inputs.length === 0) throw new WhydahError("music_nothing_to_do", "Every track on this album already has a file.", { status: 400 });
     return this.startAcquisition({ dedupKey: `album:${album.id}`, sourceUrl: album.musicbrainzId.startsWith("local-") ? "" : `https://musicbrainz.org/release-group/${album.musicbrainzId}`, sourceKind: "album", title: `${artist.name} — ${album.title}`, root: opts.root, format: opts.format, audioSource: opts.audioSource, tracks: inputs.slice(0, 100), });

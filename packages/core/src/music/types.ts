@@ -9,7 +9,7 @@ export interface MusicArtist {
 }
 export interface MusicAlbum {
   id: string; artistId: string;
-  musicbrainzId: string; title: string;
+  musicbrainzId: string; tidalId: string; title: string;
   primaryType: string; secondaryTypes: string;
   year: number | null; releaseDate: string;
   coverUrl: string; monitored: boolean;
@@ -21,7 +21,7 @@ export interface MusicAlbum {
 }
 export interface MusicTrack {
   id: string; albumId: string;
-  musicbrainzId: string; recordingId: string;
+  musicbrainzId: string; tidalId: string; recordingId: string;
   disc: number; number: number;
   title: string; durationMs: number;
   rating?: number;

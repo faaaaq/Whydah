@@ -18,7 +18,8 @@ import { MusicStreamCache } from "./stream-cache.js";
 import { MusicStreamingService } from "./streaming.js";
 import { MusicArtistDiscovery } from "./top-tracks.js";
 import { MusicArtworkService } from "./artwork.js";
-import { MusicCatalog, mapAlbum, mapTrack } from "./catalog.js";
+import { MusicCatalog, mapAlbum, mapArtist, mapTrack } from "./catalog.js";
+import { MusicDiscographyService } from "./discography.js";
 import { rowToScanFile, MusicMatcher, type MatchOutcome } from "./matcher.js";
 import { MusicBrainzClient, normalizeMusicBrainzBaseUrl } from "./musicbrainz.js";
 import { MusicOrganizer, type EditPlan } from "./organize.js";
@@ -116,6 +117,7 @@ export class MusicService {
   readonly conversions: MusicConversionService;
   readonly playlists: MusicPlaylistService;
   readonly artistDiscovery: MusicArtistDiscovery;
+  readonly discography: MusicDiscographyService;
 
   constructor(private readonly deps: MusicServiceDeps) {
     this.scanner = new MusicScanner({ logger: deps.logger, ffprobePath: deps.ffprobePath });
@@ -192,6 +194,24 @@ export class MusicService {
     });
     this.playlists = new MusicPlaylistService({ db: deps.db });
     this.artistDiscovery = new MusicArtistDiscovery({ db: deps.db, logger: deps.logger });
+    this.discography = new MusicDiscographyService({
+      db: deps.db,
+      catalog: this.catalog,
+      brainz: this.brainz,
+      logger: deps.logger,
+      tidal: process.env.WHYDAH_TIDAL_PROVIDER
+        ? null
+        : {
+            status: async () => {
+              const status = await this.acquisition.tidalStatus();
+              const connected = !!status.tokenPresent && status.verificationState !== "failed";
+              return { connected, message: status.detail || (connected ? "TIDAL connected." : "TIDAL is not connected.") };
+            },
+            searchArtists: (name) => this.acquisition.tidalSearchArtists(name),
+            artistAlbums: (artistId) => this.acquisition.tidalArtistAlbums(artistId),
+            album: (albumId) => this.acquisition.tidalAlbum(albumId),
+          },
+    });
   }
 
   private get db(): Db {
@@ -386,13 +406,14 @@ export class MusicService {
     return { deleted: true };
   }
 
-  /** Refreshes an artist and its catalog albums from MusicBrainz. */
+  /** Refreshes an artist and its catalog albums from MusicBrainz, matching local identities when possible. */
   async refreshArtistMetadata(artistId: string): Promise<{ updated: boolean; albumsUpdated: number; message: string }> {
     const row = await this.db.raw.get<Row>(`SELECT * FROM music_artists WHERE id = ?`, [artistId]);
     if (!row) throw new WhydahError("music_artist_not_found", "Artist not found", { status: 404 });
     const mbid = String(row.musicbrainz_id ?? "");
     if (!/^[0-9a-f-]{36}$/i.test(mbid)) {
-      return { updated: false, albumsUpdated: 0, message: "This artist has a local tag-derived identity, not a MusicBrainz ID." };
+      const matched = await this.matcher.matchLocalArtist(artistId);
+      return { updated: matched.matched, albumsUpdated: matched.albumsLinked, message: matched.message };
     }
     const mb = await this.brainz.getArtist(mbid);
     if (!mb) throw new WhydahError("music_artist_not_found", "MusicBrainz does not know this artist.", { status: 404 });
@@ -414,6 +435,38 @@ export class MusicService {
       albumsUpdated++;
     }
     return { updated: true, albumsUpdated, message: `Refreshed ${mb.name} and ${albumsUpdated} catalog album(s).` };
+  }
+
+  /** Resolves every tag-derived local artist to MusicBrainz where an unambiguous match exists. */
+  async matchLocalArtists(onProgress?: (done: number) => Promise<void> | void): Promise<{ checked: number; matched: number; albumsLinked: number; remaining: number; warnings: string[]; message: string }> {
+    const rows = await this.db.raw.all<{ id: string }>(`SELECT id FROM music_artists WHERE musicbrainz_id LIKE 'local-artist:%' ORDER BY lower(name) ASC, id ASC`);
+    let checked = 0;
+    let matched = 0;
+    let albumsLinked = 0;
+    const warnings: string[] = [];
+    for (const row of rows) {
+      try {
+        const result = await this.matcher.matchLocalArtist(String(row.id));
+        if (result.matched) {
+          matched++;
+          albumsLinked += result.albumsLinked;
+        }
+      } catch (err) {
+        const code = (err as { code?: string } | null)?.code ?? "";
+        if (code === "music_rate_limited" || code === "musicbrainz_unavailable") {
+          warnings.push(err instanceof Error ? err.message : String(err));
+          break;
+        }
+        this.deps.logger.warn({ err, artistId: row.id }, "local artist MusicBrainz matching failed");
+      }
+      checked++;
+      if (checked % 5 === 0) await onProgress?.(checked);
+    }
+    const remaining = Math.max(0, rows.length - checked);
+    const message = warnings.length
+      ? `Matched ${matched} of ${checked} checked local artists; ${remaining} remaining. ${warnings[0]}`
+      : `Matched ${matched} of ${rows.length} local artist${rows.length === 1 ? "" : "s"} to MusicBrainz; linked ${albumsLinked} catalog album${albumsLinked === 1 ? "" : "s"}.`;
+    return { checked, matched, albumsLinked, remaining, warnings, message };
   }
 
   /** Refreshes one album's metadata and canonical track list from MusicBrainz. */
@@ -476,12 +529,22 @@ export class MusicService {
     return this.catalog.addAlbumFromMusicBrainz(mappedArtist, result.album, tracks, opts);
   }
 
-  async listAlbumsFromArtistDiscography(artistId: string) {
-    const artist = await this.db.raw.get<Row>(`SELECT * FROM music_artists WHERE id = ?`, [artistId]);
-    if (!artist) throw new WhydahError("music_artist_not_found", "Artist not found", { status: 404 });
-    const mbid = String(artist.musicbrainz_id ?? "");
-    if (!/^[0-9a-f-]{36}$/i.test(mbid)) return [];
-    return this.brainz.getArtistReleaseGroups(mbid);
+  /** Returns the artist discography, merging MusicBrainz release groups with TIDAL albums when connected. */
+  async artistDiscography(artistId: string) {
+    return this.discography.list(artistId);
+  }
+
+  /** Adds a TIDAL album and its tracks to the catalog for an existing artist. */
+  async addAlbumFromTidal(artistId: string, tidalId: string, opts: { monitored?: boolean } = {}) {
+    const row = await this.db.raw.get<Row>(`SELECT * FROM music_artists WHERE id = ?`, [artistId]);
+    if (!row) throw new WhydahError("music_artist_not_found", "Artist not found", { status: 404 });
+    let detail;
+    try {
+      detail = await this.acquisition.tidalAlbum(tidalId);
+    } catch (err) {
+      throw new WhydahError("music_tidal_error", err instanceof Error ? err.message : String(err), { status: 502 });
+    }
+    return this.catalog.addAlbumFromTidal(mapArtist(row), detail.album, detail.tracks, opts);
   }
 
   // ── Scan workflow ────────────────────────────────────────────────────────

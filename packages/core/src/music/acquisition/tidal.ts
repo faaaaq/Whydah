@@ -17,6 +17,42 @@ export interface TidalStatus { available: boolean; loggedIn: boolean; tokenPrese
 export class TidalError extends Error { readonly code: string; constructor(code: string, message: string) { super(message); this.name = "TidalError"; this.code = code; } }
 export interface TidalIntegrationData { token?: TidalToken; verifiedAt?: number; verificationState?: "not_checked" | "verified" | "failed"; quality?: string; login?: TidalLoginState; }
 export interface TidalStore { load(): Promise<TidalIntegrationData | null>; save(data: TidalIntegrationData | null): Promise<void>; }
+export interface TidalArtistSummary { id: string; name: string; }
+export interface TidalAlbumSummary { tidalId: string; title: string; releaseDate: string; year: number | null; primaryType: string; trackCount: number | null; coverUrl: string; artistName: string; }
+export interface TidalTrackSummary { tidalId: string; title: string; disc: number; number: number; durationMs: number; }
+export interface TidalAlbumDetail { album: TidalAlbumSummary; tracks: TidalTrackSummary[]; }
+function tidalCoverUrl(value: unknown): string {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (!/^[0-9a-f-]{36}$/i.test(raw)) return "";
+  return `https://resources.tidal.com/images/${raw.replace(/-/g, "/")}/640x640.jpg`;
+}
+function tidalYear(value: unknown): number | null {
+  const match = String(value ?? "").match(/^(\d{4})/);
+  return match ? Number(match[1]) : null;
+}
+function tidalAlbumType(item: Record<string, unknown>): string {
+  const raw = String(item.type ?? item.albumType ?? "").toUpperCase().trim();
+  if (raw) return raw;
+  const tracks = Number(item.numberOfTracks ?? 0) || 0;
+  if (tracks > 0 && tracks <= 3) return "SINGLE";
+  if (tracks > 0 && tracks <= 6) return "EP";
+  return "ALBUM";
+}
+function tidalAlbumSummary(item: Record<string, unknown>): TidalAlbumSummary | null {
+  const tidalId = String(item.id ?? "").trim();
+  const title = String(item.title ?? "").trim();
+  if (!/^\d{1,20}$/.test(tidalId) || !title) return null;
+  const artist = item.artist as { name?: string } | undefined;
+  const artists = Array.isArray(item.artists) ? (item.artists as Array<{ name?: string }>) : [];
+  const releaseDate = String(item.releaseDate ?? "");
+  return {
+    tidalId, title, releaseDate, year: tidalYear(releaseDate), primaryType: tidalAlbumType(item),
+    trackCount: Number(item.numberOfTracks ?? 0) || null, coverUrl: tidalCoverUrl(item.cover),
+    artistName: String(artist?.name ?? artists[0]?.name ?? "").trim(),
+  };
+}
 function credentials(): { clientId: string; clientSecret: string } {
   const envId = process.env.WHYDAH_TIDAL_CLIENT_ID?.trim();
   const envSecret = process.env.WHYDAH_TIDAL_CLIENT_SECRET?.trim();
@@ -164,6 +200,67 @@ export class TidalClient {
       if (candidates.length >= capped) break;
     }
     return candidates;
+  }
+  async searchArtists(query: string, limit = 10): Promise<TidalArtistSummary[]> {
+    const trimmed = query.trim();
+    if (!trimmed || trimmed.length > 300 || /[\x00-\x1f\x7f]/.test(trimmed)) throw new TidalError("tidal_search", "TIDAL artist search needs a query between 1 and 300 characters.");
+    const capped = Math.min(Math.max(limit, 1), 25);
+    const data = await this.apiGet<{ artists?: { items?: Array<Record<string, unknown>> }; items?: Array<Record<string, unknown>> }>("/search", { query: trimmed, types: "ARTISTS", limit: capped });
+    const items = data.artists?.items ?? data.items ?? [];
+    const artists: TidalArtistSummary[] = [];
+    for (const item of items) {
+      const id = String(item.id ?? "").trim();
+      const name = String(item.name ?? item.title ?? "").trim();
+      if (/^\d{1,20}$/.test(id) && name) artists.push({ id, name });
+      if (artists.length >= capped) break;
+    }
+    return artists;
+  }
+  async getArtistAlbums(artistId: string): Promise<TidalAlbumSummary[]> {
+    if (!/^\d{1,20}$/.test(artistId)) throw new TidalError("tidal_link", "Invalid TIDAL artist id.");
+    const albums: TidalAlbumSummary[] = [];
+    const seen = new Set<string>();
+    for (let offset = 0; offset < 2000; offset += 100) {
+      const data = await this.apiGet<{ items?: Array<Record<string, unknown>> }>(`/artists/${artistId}/albums`, { limit: 100, offset });
+      const items = data.items ?? [];
+      for (const item of items) {
+        const summary = tidalAlbumSummary(item);
+        if (!summary || seen.has(summary.tidalId)) continue;
+        seen.add(summary.tidalId);
+        albums.push(summary);
+      }
+      if (items.length < 100 || albums.length >= 2000) break;
+    }
+    return albums;
+  }
+  async getAlbum(albumId: string): Promise<TidalAlbumDetail> {
+    if (!/^\d{1,20}$/.test(albumId)) throw new TidalError("tidal_link", "Invalid TIDAL album id.");
+    const raw = await this.apiGet<Record<string, unknown>>(`/albums/${albumId}`);
+    const summary = tidalAlbumSummary({ ...raw, id: raw.id ?? albumId });
+    if (!summary) throw new TidalError("tidal_not_found", "TIDAL returned an unreadable album.");
+    const tracks: TidalTrackSummary[] = [];
+    const seen = new Set<string>();
+    for (let offset = 0; offset < 2000; offset += 100) {
+      const data = await this.apiGet<{ items?: Array<Record<string, unknown>> }>(`/albums/${albumId}/items`, { limit: 100, offset });
+      const items = data.items ?? [];
+      for (const item of items) {
+        const tidalId = String(item.id ?? "").trim();
+        const title = String(item.title ?? "").trim();
+        if (!/^\d{1,20}$/.test(tidalId) || !title || seen.has(tidalId)) continue;
+        seen.add(tidalId);
+        const disc = Math.max(1, Math.trunc(Number(item.volumeNumber ?? item.discNumber ?? 1) || 1));
+        const number = Math.max(1, Math.trunc(Number(item.trackNumber ?? item.number ?? tracks.length + 1) || (tracks.length + 1)));
+        tracks.push({ tidalId, title, disc, number, durationMs: Math.round((Number(item.duration ?? 0) || 0) * 1000) });
+      }
+      if (items.length < 100 || tracks.length >= 2000) break;
+    }
+    tracks.sort((a, b) => a.disc - b.disc || a.number - b.number);
+    const used = new Set<string>();
+    for (const track of tracks) {
+      while (used.has(`${track.disc}:${track.number}`)) track.number++;
+      used.add(`${track.disc}:${track.number}`);
+    }
+    return { album: { ...summary, trackCount: summary.trackCount ?? (tracks.length || null) }, tracks };
   }
   async inspectRaw(rawUrl: string): Promise<AudioInspection> {
     const trackId = tidalTrackId(rawUrl); const albumId = tidalAlbumId(rawUrl);

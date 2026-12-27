@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { matchTrackInAlbum } from "../src/music/matcher.js";
 import type { MusicTrack, ScanFileRow } from "../src/music/types.js";
-function track(overrides: Partial<MusicTrack> & { id: string; disc: number; number: number; title: string }): MusicTrack { return { albumId: "album", musicbrainzId: "", recordingId: "", durationMs: 180000, createdAt: 0, updatedAt: 0, ...overrides }; }
+function track(overrides: Partial<MusicTrack> & { id: string; disc: number; number: number; title: string }): MusicTrack { return { albumId: "album", musicbrainzId: "", tidalId: "", recordingId: "", durationMs: 180000, createdAt: 0, updatedAt: 0, ...overrides }; }
 function file(overrides: Partial<ScanFileRow> = {}): ScanFileRow { return { id: "file", scanId: "scan", root: "/music", relativePath: "x.flac", sizeBytes: 1, modifiedAt: 1, sha256: "", format: "flac", durationMs: 180000, bitrate: 900, sampleRate: 44100, channels: 2, tagArtist: "", tagAlbumArtist: "", tagAlbum: "Album", tagTitle: "", tagTrack: null, tagDisc: null, tagYear: null, tagMusicbrainzArtist: "", tagMusicbrainzAlbum: "", tagMusicbrainzReleaseGroup: "", tagMusicbrainzTrack: "", tagMusicbrainzRecording: "", tagJson: "{}", artistId: null, albumId: null, trackId: null, ambiguous: false, state: "unresolved", error: "", ...overrides }; }
 describe("music track matching", () => {
   const tracks = [track({ id: "t1", disc: 1, number: 1, title: "One", musicbrainzId: "11111111-1111-1111-1111-111111111111" }), track({ id: "t2", disc: 1, number: 2, title: "Two (feat. Guest)", recordingId: "22222222-2222-2222-2222-222222222222" }), track({ id: "t3", disc: 2, number: 1, title: "Three" })];

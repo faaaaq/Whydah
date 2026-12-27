@@ -79,6 +79,11 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
     const body = parse(z.object({ musicbrainzId: z.string().min(1).max(64), monitored: z.boolean().optional() }), req.body ?? {});
     const result = await c.music.addArtistFromMusicBrainz(body.musicbrainzId, { monitored: body.monitored }); return reply.status(result.created ? 201 : 200).send(result);
   });
+  app.post("/music/artists/match", async (req, reply) => {
+    guard(req, "admin");
+    await c.jobs.enqueue("music.match_artists", { payload: {}, category: "user" });
+    return reply.status(202).send({ request: "match_artists" });
+  });
   app.get("/music/artists/:id", async (req) => {
     guard(req, "readonly"); const { id } = req.params as { id: string }; const artist = await c.music.catalog.getArtist(id);
     if (!artist) throw notFound("Artist not found"); return { artist };
@@ -98,12 +103,24 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
     reply.header("content-type", detectImageType(bytes)); reply.header("cache-control", "private, max-age=86400"); return reply.send(bytes);
   });
   app.get("/music/artists/:id/discography", async (req) => {
-    guard(req, "admin"); const { id } = req.params as { id: string }; return { albums: await c.music.listAlbumsFromArtistDiscography(id) };
+    guard(req, "admin"); const { id } = req.params as { id: string }; return c.music.artistDiscography(id);
   });
   app.post("/music/artists/:id/albums", async (req, reply) => {
     guard(req, "admin"); const { id } = req.params as { id: string };
-    const body = parse(z.object({ musicbrainzId: z.string().min(1).max(64), monitored: z.boolean().optional() }), req.body ?? {});
-    const result = await c.music.loadAlbumFromMusicBrainz(id, body.musicbrainzId, { monitored: body.monitored }); return reply.status(result.created ? 201 : 200).send(result);
+    const body = parse(z.object({
+      musicbrainzId: z.string().min(1).max(64).optional(),
+      tidalId: z.string().regex(/^\d{1,20}$/).optional(),
+      monitored: z.boolean().optional(),
+    }), req.body ?? {});
+    if (body.musicbrainzId) {
+      const result = await c.music.loadAlbumFromMusicBrainz(id, body.musicbrainzId, { monitored: body.monitored });
+      return reply.status(result.created ? 201 : 200).send(result);
+    }
+    if (body.tidalId) {
+      const result = await c.music.addAlbumFromTidal(id, body.tidalId, { monitored: body.monitored });
+      return reply.status(result.created ? 201 : 200).send(result);
+    }
+    throw badRequest("Provide a MusicBrainz release group or TIDAL album id.");
   });
   app.post("/music/artists/:id/refresh", async (req) => { guard(req, "admin"); const { id } = req.params as { id: string }; return c.music.refreshArtistMetadata(id); });
   app.post("/music/albums/:id/refresh", async (req) => { guard(req, "admin"); const { id } = req.params as { id: string }; return c.music.refreshAlbumMetadata(id); });

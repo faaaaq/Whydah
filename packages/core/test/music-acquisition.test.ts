@@ -27,5 +27,41 @@ describe("yt-dlp arguments", () => {
 describe("native Tidal client", () => {
   function clientWithFetch(fetchImpl: typeof fetch) { const data: TidalIntegrationData = { token: { accessToken: "token", refreshToken: "refresh", expiresAt: Date.now() + 3_600_000, userId: "1" }, verificationState: "verified" }; return new TidalClient({ load: async () => data, save: async () => undefined }, { fetchImpl }); }
   it("searches tracks and normalizes candidates", async () => { const client = clientWithFetch((async (input: string | URL) => { expect(String(input)).toContain("api.tidal.com/v1/search"); return new Response(JSON.stringify({ tracks: { items: [{ id: 42, title: "Song", artists: [{ name: "Artist" }], album: { title: "Album" }, duration: 180 }] } }), { status: 200, headers: { "content-type": "application/json" } }); }) as typeof fetch); const results = await client.searchTracks("song", 5); expect(results).toEqual([{ id: "https://tidal.com/browse/track/42", title: "Song", channel: "Artist", durationSeconds: 180 }]); });
+  it("looks up artists, artist albums and album tracks for discography", async () => {
+    const client = clientWithFetch((async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes("/search?") && url.includes("types=ARTISTS")) {
+        return new Response(JSON.stringify({ artists: { items: [{ id: 123, name: "Test Artist" }, { id: 124, name: "Other" }] } }), { status: 200 });
+      }
+      if (url.includes("/artists/123/albums")) {
+        return new Response(JSON.stringify({ items: [
+          { id: 900, title: "Album One", releaseDate: "2020-05-01", numberOfTracks: 12, type: "ALBUM", cover: "11111111-2222-3333-4444-555555555555", artist: { name: "Test Artist" } },
+          { id: 901, title: "Short Player", releaseDate: "2022-01-01", numberOfTracks: 5, cover: "22222222-2222-3333-4444-555555555555" },
+        ] }), { status: 200 });
+      }
+      if (url.includes("/albums/900/items")) {
+        return new Response(JSON.stringify({ items: [
+          { id: 501, title: "Second", duration: 200, trackNumber: 2, volumeNumber: 1 },
+          { id: 500, title: "First", duration: 100, trackNumber: 1, volumeNumber: 1 },
+        ] }), { status: 200 });
+      }
+      if (url.includes("/albums/900")) {
+        return new Response(JSON.stringify({ id: 900, title: "Album One", releaseDate: "2020-05-01", numberOfTracks: 2, type: "ALBUM", cover: "11111111-2222-3333-4444-555555555555", artist: { name: "Test Artist" } }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch);
+    expect(await client.searchArtists("Test Artist")).toEqual([{ id: "123", name: "Test Artist" }, { id: "124", name: "Other" }]);
+    const albums = await client.getArtistAlbums("123");
+    expect(albums).toEqual([
+      { tidalId: "900", title: "Album One", releaseDate: "2020-05-01", year: 2020, primaryType: "ALBUM", trackCount: 12, coverUrl: "https://resources.tidal.com/images/11111111/2222/3333/4444/555555555555/640x640.jpg", artistName: "Test Artist" },
+      { tidalId: "901", title: "Short Player", releaseDate: "2022-01-01", year: 2022, primaryType: "EP", trackCount: 5, coverUrl: "https://resources.tidal.com/images/22222222/2222/3333/4444/555555555555/640x640.jpg", artistName: "" },
+    ]);
+    const detail = await client.getAlbum("900");
+    expect(detail.album).toMatchObject({ tidalId: "900", title: "Album One", year: 2020, primaryType: "ALBUM", trackCount: 2, artistName: "Test Artist" });
+    expect(detail.tracks).toEqual([
+      { tidalId: "500", title: "First", disc: 1, number: 1, durationMs: 100_000 },
+      { tidalId: "501", title: "Second", disc: 1, number: 2, durationMs: 200_000 },
+    ]);
+  });
   it("downloads BTS FLAC segments and refuses encrypted streams", async () => { const dir = mkdtempSync(join(tmpdir(), "whydah-tidal-")); try { const manifest = Buffer.from(JSON.stringify({ urls: ["https://cdn/1", "https://cdn/2"], codecs: "flac", mimeType: "audio/flac", encryptionType: "NONE" })).toString("base64"); const okFetch = (async (input: string | URL) => { const url = String(input); if (url.includes("playbackinfopostpaywall")) { return new Response(JSON.stringify({ manifest, manifestMimeType: "application/vnd.tidal.bts" }), { status: 200 }); } if (url === "https://cdn/1") return new Response(new Uint8Array([1, 2, 3]), { status: 200 }); if (url === "https://cdn/2") return new Response(new Uint8Array([4, 5]), { status: 200 }); return new Response("not found", { status: 404 }); }) as typeof fetch; const client = clientWithFetch(okFetch); const downloaded = await client.downloadTrack("https://tidal.com/browse/track/42", dir); expect(downloaded.format).toBe("flac"); expect(downloaded.path.endsWith(".flac")).toBe(true); expect([...readFileSync(downloaded.path)]).toEqual([1, 2, 3, 4, 5]); const encrypted = Buffer.from(JSON.stringify({ urls: ["https://cdn/1"], codecs: "mp4a.40.2", mimeType: "audio/mp4", encryptionType: "OLD_AES" })).toString("base64"); const encFetch = (async (input: string | URL) => { if (String(input).includes("playbackinfopostpaywall")) { return new Response(JSON.stringify({ manifest: encrypted, manifestMimeType: "application/vnd.tidal.bts" }), { status: 200 }); } return new Response("", { status: 404 }); }) as typeof fetch; await expect(clientWithFetch(encFetch).downloadTrack("https://tidal.com/browse/track/42", dir)).rejects.toThrow("encrypted stream"); } finally { rmSync(dir, { recursive: true, force: true }); } });
 });

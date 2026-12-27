@@ -3,7 +3,7 @@ import { ulid } from "../lib/ids.js";
 import type { Logger } from "../lib/logger.js";
 import { WhydahError } from "../lib/errors.js";
 import type { MbAlbum, MbArtist, MbTrack } from "./musicbrainz.js";
-import { artistGroupKey, isGenuineMusicBrainzId, localAlbumId, localArtistId, localTrackId, normalizeArtistName, normalizeMatchName, } from "./normalize.js";
+import { artistGroupKey, editionlessTitleKey, isGenuineMusicBrainzId, localAlbumId, localArtistId, localTrackId, normalizeArtistName, normalizeMatchName, } from "./normalize.js";
 import type { MusicAlbum, MusicArtist, MusicTrack } from "./types.js";
 type Row = Record<string, unknown>;
 function bool(value: unknown): boolean { return value === true || value === 1 || value === "1" || value === "true"; }
@@ -21,10 +21,10 @@ export function mapArtist(row: Row): MusicArtist {
   return { id: String(row.id), musicbrainzId: String(row.musicbrainz_id ?? ""), name: String(row.name ?? ""), sortName: String(row.sort_name ?? ""), disambiguation: String(row.disambiguation ?? ""), country: String(row.country ?? ""), artistType: String(row.artist_type ?? ""), overview: String(row.overview ?? ""), imageUrl: String(row.image_url ?? ""), monitored: bool(row.monitored), status: row.status === "available" ? "available" : "missing", createdAt: Number(row.created_at ?? 0), updatedAt: Number(row.updated_at ?? 0), };
 }
 export function mapAlbum(row: Row): MusicAlbum {
-  return { id: String(row.id), artistId: String(row.artist_id), musicbrainzId: String(row.musicbrainz_id ?? ""), title: String(row.title ?? ""), primaryType: String(row.primary_type ?? ""), secondaryTypes: String(row.secondary_types ?? ""), year: nullableNumber(row.year), releaseDate: String(row.release_date ?? ""), coverUrl: String(row.cover_url ?? ""), monitored: bool(row.monitored), status: row.status === "available" ? "available" : "missing", downloadProfile: row.download_profile === null || row.download_profile === undefined ? null : String(row.download_profile), allowLossless: row.allow_lossless === null || row.allow_lossless === undefined ? null : bool(row.allow_lossless), minBitrate: nullableNumber(row.min_bitrate), preferredFormats: parseStringArray(row.preferred_formats), revision: Number(row.revision ?? 1), createdAt: Number(row.created_at ?? 0), updatedAt: Number(row.updated_at ?? 0), };
+  return { id: String(row.id), artistId: String(row.artist_id), musicbrainzId: String(row.musicbrainz_id ?? ""), tidalId: String(row.tidal_id ?? ""), title: String(row.title ?? ""), primaryType: String(row.primary_type ?? ""), secondaryTypes: String(row.secondary_types ?? ""), year: nullableNumber(row.year), releaseDate: String(row.release_date ?? ""), coverUrl: String(row.cover_url ?? ""), monitored: bool(row.monitored), status: row.status === "available" ? "available" : "missing", downloadProfile: row.download_profile === null || row.download_profile === undefined ? null : String(row.download_profile), allowLossless: row.allow_lossless === null || row.allow_lossless === undefined ? null : bool(row.allow_lossless), minBitrate: nullableNumber(row.min_bitrate), preferredFormats: parseStringArray(row.preferred_formats), revision: Number(row.revision ?? 1), createdAt: Number(row.created_at ?? 0), updatedAt: Number(row.updated_at ?? 0), };
 }
 export function mapTrack(row: Row): MusicTrack {
-  return { id: String(row.id), albumId: String(row.album_id), musicbrainzId: String(row.musicbrainz_id ?? ""), recordingId: String(row.recording_id ?? ""), disc: Number(row.disc ?? 1) || 1, number: Number(row.number ?? 1) || 1, title: String(row.title ?? ""), durationMs: Number(row.duration_ms ?? 0) || 0, rating: Math.min(100, Math.max(0, Number(row.rating ?? 0) || 0)), createdAt: Number(row.created_at ?? 0), updatedAt: Number(row.updated_at ?? 0), };
+  return { id: String(row.id), albumId: String(row.album_id), musicbrainzId: String(row.musicbrainz_id ?? ""), tidalId: String(row.tidal_id ?? ""), recordingId: String(row.recording_id ?? ""), disc: Number(row.disc ?? 1) || 1, number: Number(row.number ?? 1) || 1, title: String(row.title ?? ""), durationMs: Number(row.duration_ms ?? 0) || 0, rating: Math.min(100, Math.max(0, Number(row.rating ?? 0) || 0)), createdAt: Number(row.created_at ?? 0), updatedAt: Number(row.updated_at ?? 0), };
 }
 export interface LetterCount { letter: string; count: number; }
 function buildLetterIndex(rows: Array<{ letter: string | null; n: number | string }>): LetterCount[] {
@@ -166,12 +166,12 @@ export class MusicCatalog {
       files: fileRows.map((file) => ({ id: String(file.id), trackId: file.track_id, path: String(file.relative_path), format: file.format, bitrate: file.bitrate, sizeBytes: file.size_bytes, variantRole: file.variant_role, variantProfile: file.variant_profile, })),
     };
   }
-  private async insertAlbum(input: { id: string; artistId: string; musicbrainzId: string; title: string; primaryType?: string; secondaryTypes?: string; year?: number | null; releaseDate?: string; coverUrl?: string; monitored?: boolean; }): Promise<MusicAlbum> {
+  private async insertAlbum(input: { id: string; artistId: string; musicbrainzId: string; tidalId?: string; title: string; primaryType?: string; secondaryTypes?: string; year?: number | null; releaseDate?: string; coverUrl?: string; monitored?: boolean; }): Promise<MusicAlbum> {
     const now = Date.now();
     await this.db.raw.run(
-      `INSERT INTO music_albums (id, artist_id, musicbrainz_id, title, primary_type, secondary_types, year, release_date, cover_url, monitored, status, revision, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'missing', 1, ?, ?)`,
-      [ input.id, input.artistId, input.musicbrainzId, input.title, input.primaryType ?? "", input.secondaryTypes ?? "", input.year ?? null, input.releaseDate ?? "", input.coverUrl ?? "", input.monitored === false ? 0 : 1, now, now, ],
+      `INSERT INTO music_albums (id, artist_id, musicbrainz_id, tidal_id, title, primary_type, secondary_types, year, release_date, cover_url, monitored, status, revision, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'missing', 1, ?, ?)`,
+      [ input.id, input.artistId, input.musicbrainzId, input.tidalId ?? "", input.title, input.primaryType ?? "", input.secondaryTypes ?? "", input.year ?? null, input.releaseDate ?? "", input.coverUrl ?? "", input.monitored === false ? 0 : 1, now, now, ],
     );
     const row = await this.db.raw.get<Row>(`SELECT * FROM music_albums WHERE id = ?`, [input.id]);
     return mapAlbum(row!);
@@ -193,6 +193,98 @@ export class MusicCatalog {
       mapped = { ...mapped, coverUrl: album.coverUrl };
     }
     return { album: mapped, created };
+  }
+  /** Adds or reconciles a TIDAL album and its track list against an existing catalog artist. */
+  async addAlbumFromTidal(
+    artist: MusicArtist,
+    album: { tidalId: string; title: string; primaryType?: string; year?: number | null; releaseDate?: string; coverUrl?: string },
+    tracks: Array<{ tidalId: string; title: string; disc: number; number: number; durationMs: number }>,
+    opts: { monitored?: boolean } = {},
+  ): Promise<{ album: MusicAlbum; created: boolean; tracksLoaded: number; tracksLinked: number }> {
+    const now = Date.now();
+    const rows = await this.db.raw.all<Row>(`SELECT * FROM music_albums WHERE artist_id = ?`, [artist.id]);
+    const titleKey = normalizeMatchName(album.title);
+    const localId = localAlbumId(artist.name, album.title);
+    const byTidal = rows.find((row) => String(row.tidal_id ?? "") === album.tidalId);
+    const byLocalId = rows.find((row) => String(row.musicbrainz_id ?? "") === localId);
+    const titleMatches = rows.filter((row) => {
+      const rowTitle = String(row.title ?? "");
+      const key = normalizeMatchName(rowTitle);
+      if (!key || !titleKey) return false;
+      return key === titleKey || editionlessTitleKey(rowTitle) === titleKey || editionlessTitleKey(album.title) === key;
+    });
+    let existing = byTidal ?? byLocalId ?? null;
+    if (!existing && titleMatches.length === 1) existing = titleMatches[0]!;
+    if (!existing && titleMatches.length > 1) {
+      const year = album.year ?? null;
+      existing = titleMatches.find((row) => year !== null && row.year !== null && Number(row.year) === year) ?? null;
+    }
+    let mapped: MusicAlbum;
+    let created = false;
+    if (existing) {
+      const nextTitle = String(existing.title ?? "").trim() || album.title;
+      await this.db.raw.run(
+        `UPDATE music_albums SET tidal_id = ?, title = ?, primary_type = COALESCE(NULLIF(primary_type, ''), ?), year = COALESCE(year, ?), release_date = COALESCE(NULLIF(release_date, ''), ?), cover_url = COALESCE(NULLIF(cover_url, ''), ?), updated_at = ? WHERE id = ?`,
+        [album.tidalId, nextTitle, album.primaryType ?? "", album.year ?? null, album.releaseDate ?? "", album.coverUrl ?? "", now, String(existing.id)],
+      );
+      mapped = mapAlbum((await this.db.raw.get<Row>(`SELECT * FROM music_albums WHERE id = ?`, [existing.id]))!);
+    } else {
+      mapped = await this.insertAlbum({
+        id: ulid(), artistId: artist.id, musicbrainzId: localId, tidalId: album.tidalId,
+        title: album.title, primaryType: album.primaryType, secondaryTypes: "",
+        year: album.year ?? null, releaseDate: album.releaseDate ?? "", coverUrl: album.coverUrl ?? "", monitored: opts.monitored,
+      });
+      created = true;
+    }
+    let tracksLoaded = 0;
+    let tracksLinked = 0;
+    if (tracks.length > 0) {
+      const existingTracks = await this.db.raw.all<Row>(`SELECT * FROM music_tracks WHERE album_id = ? ORDER BY disc ASC, number ASC, id ASC`, [mapped.id]);
+      const used = new Set(existingTracks.map((row) => `${Number(row.disc ?? 1)}:${Number(row.number ?? 1)}`));
+      const byPosition = new Map(existingTracks.map((row) => [`${Number(row.disc ?? 1)}:${Number(row.number ?? 1)}`, row]));
+      const byTitle = new Map<string, Row[]>();
+      for (const row of existingTracks) {
+        const key = normalizeMatchName(String(row.title ?? ""));
+        if (!key) continue;
+        const list = byTitle.get(key) ?? [];
+        list.push(row);
+        byTitle.set(key, list);
+      }
+      for (const track of tracks) {
+        const title = String(track.title ?? "").trim();
+        if (!title) continue;
+        const disc = Math.max(1, Math.trunc(track.disc || 1));
+        let number = Math.max(1, Math.trunc(track.number || 1));
+        const key = normalizeMatchName(title);
+        let match = byPosition.get(`${disc}:${number}`);
+        if (match && normalizeMatchName(String(match.title ?? "")) !== key) {
+          const titleMatches = byTitle.get(key) ?? [];
+          if (titleMatches.length === 1) match = titleMatches[0];
+        }
+        if (!match) {
+          const titleMatches = byTitle.get(key) ?? [];
+          if (titleMatches.length === 1) match = titleMatches[0];
+        }
+        if (match) {
+          if (!String(match.tidal_id ?? "")) {
+            await this.db.raw.run(`UPDATE music_tracks SET tidal_id = ?, updated_at = ? WHERE id = ?`, [track.tidalId, now, String(match.id)]);
+            match.tidal_id = track.tidalId;
+            tracksLinked++;
+          }
+          continue;
+        }
+        while (used.has(`${disc}:${number}`)) number++;
+        used.add(`${disc}:${number}`);
+        const trackId = ulid();
+        await this.db.raw.run(
+          `INSERT INTO music_tracks (id, album_id, musicbrainz_id, recording_id, tidal_id, disc, number, title, duration_ms, created_at, updated_at)
+           VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)`,
+          [trackId, mapped.id, localTrackId(artist.name, mapped.title, disc, number, title), track.tidalId, disc, number, title, track.durationMs ?? 0, now, now],
+        );
+        tracksLoaded++;
+      }
+    }
+    return { album: mapped, created, tracksLoaded, tracksLinked };
   }
   async replaceTracks(albumId: string, tracks: MbTrack[]): Promise<void> {
     await this.db.raw.transaction(async () => {
