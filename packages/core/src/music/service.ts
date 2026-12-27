@@ -21,7 +21,7 @@ import { MusicArtworkService } from "./artwork.js";
 import { MusicCatalog, mapAlbum, mapArtist, mapTrack } from "./catalog.js";
 import { MusicDiscographyService } from "./discography.js";
 import { rowToScanFile, MusicMatcher, type MatchOutcome } from "./matcher.js";
-import { MusicBrainzClient, normalizeMusicBrainzBaseUrl } from "./musicbrainz.js";
+import { MusicBrainzClient, MusicBrainzError, normalizeMusicBrainzBaseUrl } from "./musicbrainz.js";
 import { MusicOrganizer, type EditPlan } from "./organize.js";
 import { MusicLibrary } from "./library.js";
 import type { MusicFile } from "./types.js";
@@ -412,29 +412,39 @@ export class MusicService {
     if (!row) throw new WhydahError("music_artist_not_found", "Artist not found", { status: 404 });
     const mbid = String(row.musicbrainz_id ?? "");
     if (!/^[0-9a-f-]{36}$/i.test(mbid)) {
-      const matched = await this.matcher.matchLocalArtist(artistId);
-      return { updated: matched.matched, albumsUpdated: matched.albumsLinked, message: matched.message };
+      try {
+        const matched = await this.matcher.matchLocalArtist(artistId);
+        return { updated: matched.matched, albumsUpdated: matched.albumsLinked, message: matched.message };
+      } catch (err) {
+        if (err instanceof MusicBrainzError) return { updated: false, albumsUpdated: 0, message: err.message };
+        throw err;
+      }
     }
-    const mb = await this.brainz.getArtist(mbid);
-    if (!mb) throw new WhydahError("music_artist_not_found", "MusicBrainz does not know this artist.", { status: 404 });
-    await this.db.raw.run(
-      `UPDATE music_artists SET name = ?, sort_name = ?, disambiguation = ?, country = ?, artist_type = ?, overview = ?, updated_at = ? WHERE id = ?`,
-      [mb.name, mb.sortName || mb.name, mb.disambiguation, mb.country, mb.type, mb.overview, Date.now(), artistId],
-    );
-    const releases = await this.brainz.getArtistReleaseGroups(mbid);
-    const byId = new Map(releases.map((release) => [release.musicbrainzId, release]));
-    const albums = await this.db.raw.all<Row>(`SELECT * FROM music_albums WHERE artist_id = ?`, [artistId]);
-    let albumsUpdated = 0;
-    for (const album of albums) {
-      const release = byId.get(String(album.musicbrainz_id ?? ""));
-      if (!release) continue;
+    try {
+      const mb = await this.brainz.getArtist(mbid);
+      if (!mb) throw new WhydahError("music_artist_not_found", "MusicBrainz does not know this artist.", { status: 404 });
       await this.db.raw.run(
-        `UPDATE music_albums SET title = ?, primary_type = ?, secondary_types = ?, year = ?, release_date = ?, cover_url = COALESCE(NULLIF(cover_url, ''), ?), updated_at = ? WHERE id = ?`,
-        [release.title, release.primaryType, release.secondaryTypes, release.year, release.releaseDate, release.coverUrl, Date.now(), album.id],
+        `UPDATE music_artists SET name = ?, sort_name = ?, disambiguation = ?, country = ?, artist_type = ?, overview = ?, updated_at = ? WHERE id = ?`,
+        [mb.name, mb.sortName || mb.name, mb.disambiguation, mb.country, mb.type, mb.overview, Date.now(), artistId],
       );
-      albumsUpdated++;
+      const releases = await this.brainz.getArtistReleaseGroups(mbid);
+      const byId = new Map(releases.map((release) => [release.musicbrainzId, release]));
+      const albums = await this.db.raw.all<Row>(`SELECT * FROM music_albums WHERE artist_id = ?`, [artistId]);
+      let albumsUpdated = 0;
+      for (const album of albums) {
+        const release = byId.get(String(album.musicbrainz_id ?? ""));
+        if (!release) continue;
+        await this.db.raw.run(
+          `UPDATE music_albums SET title = ?, primary_type = ?, secondary_types = ?, year = ?, release_date = ?, cover_url = COALESCE(NULLIF(cover_url, ''), ?), updated_at = ? WHERE id = ?`,
+          [release.title, release.primaryType, release.secondaryTypes, release.year, release.releaseDate, release.coverUrl, Date.now(), album.id],
+        );
+        albumsUpdated++;
+      }
+      return { updated: true, albumsUpdated, message: `Refreshed ${mb.name} and ${albumsUpdated} catalog album(s).` };
+    } catch (err) {
+      if (err instanceof MusicBrainzError) return { updated: false, albumsUpdated: 0, message: err.message };
+      throw err;
     }
-    return { updated: true, albumsUpdated, message: `Refreshed ${mb.name} and ${albumsUpdated} catalog album(s).` };
   }
 
   /** Resolves every tag-derived local artist to MusicBrainz where an unambiguous match exists. */
