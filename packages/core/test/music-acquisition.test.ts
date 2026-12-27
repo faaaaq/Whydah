@@ -27,6 +27,17 @@ describe("yt-dlp arguments", () => {
 describe("native Tidal client", () => {
   function clientWithFetch(fetchImpl: typeof fetch) { const data: TidalIntegrationData = { token: { accessToken: "token", refreshToken: "refresh", expiresAt: Date.now() + 3_600_000, userId: "1" }, verificationState: "verified" }; return new TidalClient({ load: async () => data, save: async () => undefined }, { fetchImpl }); }
   it("searches tracks and normalizes candidates", async () => { const client = clientWithFetch((async (input: string | URL) => { expect(String(input)).toContain("api.tidal.com/v1/search"); return new Response(JSON.stringify({ tracks: { items: [{ id: 42, title: "Song", artists: [{ name: "Artist" }], album: { title: "Album" }, duration: 180 }] } }), { status: 200, headers: { "content-type": "application/json" } }); }) as typeof fetch); const results = await client.searchTracks("song", 5); expect(results).toEqual([{ id: "https://tidal.com/browse/track/42", title: "Song", channel: "Artist", durationSeconds: 180 }]); });
+  it("returns track search details with album and cover metadata", async () => {
+    const client = clientWithFetch((async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes("/search?") && url.includes("types=TRACKS")) {
+        return new Response(JSON.stringify({ tracks: { items: [{ id: 42, title: "Song", artists: [{ name: "Artist" }, { name: "Guest" }], album: { title: "Album", cover: "11111111-2222-3333-4444-555555555555" }, duration: 180 }] } }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch);
+    const details = await client.searchTrackDetails("Artist Song", 5);
+    expect(details).toEqual([{ tidalId: "42", title: "Song", artist: "Artist, Guest", primaryArtist: "Artist", album: "Album", albumArtist: "Artist", durationMs: 180_000, coverUrl: "https://resources.tidal.com/images/11111111/2222/3333/4444/555555555555/640x640.jpg" }]);
+  });
   it("looks up artists, artist albums and album tracks for discography", async () => {
     const client = clientWithFetch((async (input: string | URL) => {
       const url = String(input);

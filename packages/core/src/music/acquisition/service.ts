@@ -17,7 +17,7 @@ import { evaluateAudioCandidates, audioVersionQualifiers } from "./candidates.js
 import { PriorityAudioSource } from "./chain.js";
 import { previewLink, fetchDeezerChart, detectLink, type LinkPreview, type PreviewTrack } from "./links.js";
 import { ExternalTidalProvider } from "./tidal-provider.js";
-import { TidalAudioSource, TidalClient, TidalError, type TidalAlbumDetail, type TidalAlbumSummary, type TidalArtistSummary, type TidalIntegrationData, type TidalStatus, type TidalStore } from "./tidal.js";
+import { TidalAudioSource, TidalClient, TidalError, type TidalAlbumDetail, type TidalAlbumSummary, type TidalArtistSummary, type TidalIntegrationData, type TidalStatus, type TidalStore, type TidalTrackSearchItem } from "./tidal.js";
 import { YouTubeAudioSource } from "./youtube.js";
 import type { AcquireTrackInput, AudioSource, AudioSourcePreference } from "./types.js";
 type Row = Record<string, unknown>;
@@ -143,6 +143,7 @@ export class MusicAcquisitionService {
     return this.tidalClient();
   }
   async tidalSearchArtists(query: string): Promise<TidalArtistSummary[]> { return this.requireNativeTidal().searchArtists(query); }
+  async tidalSearchTrackDetails(query: string, limit = 25): Promise<TidalTrackSearchItem[]> { return this.requireNativeTidal().searchTrackDetails(query, limit); }
   async tidalArtistAlbums(artistId: string): Promise<TidalAlbumSummary[]> { return this.requireNativeTidal().getArtistAlbums(artistId); }
   async tidalAlbum(albumId: string): Promise<TidalAlbumDetail> { return this.requireNativeTidal().getAlbum(albumId); }
   async setTidalQuality(quality: string | null | undefined): Promise<void> {
@@ -242,6 +243,7 @@ export class MusicAcquisitionService {
     const album = mapAlbum(albumRow);
     const artist = mapArtist(artistRow);
     const trackRows = await this.db.raw.all<Row>(`SELECT * FROM music_tracks WHERE album_id = ? ORDER BY disc ASC, number ASC`, [albumId]);
+    if (trackRows.length === 0) throw new WhydahError("music_nothing_to_do", "This album has no tracks loaded yet.", { status: 400 });
     const tidalStatus = await this.tidalStatus().catch(() => null);
     const useTidalTrackIds = !!tidalStatus?.tokenPresent && opts.audioSource !== "youtube";
     const inputs: AcquireTrackInput[] = [];

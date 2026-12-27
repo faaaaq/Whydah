@@ -3,7 +3,7 @@ import { useDocumentTitle } from "../page-title.js";
 import { api, formatTrackDuration, useApi, useMutate } from "../api.js";
 import { navigate } from "../App.js";
 import { IconCloudDownload, IconPlay, IconPlus, IconRefresh, IconTrash } from "../components/icons.js";
-import { Badge, ConfirmDialog, Empty, Loading, PageHead, Panel, useToast } from "../components/ui.js";
+import { Badge, ConfirmDialog, Empty, Loading, PageHead, Panel, useDebounced, useToast } from "../components/ui.js";
 import { useMusicPlayer, type PlayableTrack } from "../components/MusicPlayer.js";
 import { MusicArtwork } from "../components/MusicArtwork.js";
 interface AlbumSummary { id: string; title: string; year: number | null; status: string; primaryType: string; trackCount: number; fileCount: number; coverUrl: string; musicbrainzId: string; tidalId: string; }
@@ -12,6 +12,7 @@ interface DiscographyAlbum {
   key: string; source: "musicbrainz" | "tidal"; musicbrainzId: string; tidalId: string;
   title: string; year: number | null; releaseDate: string; primaryType: string; secondaryTypes: string;
   trackCount: number | null; coverUrl: string; artistName: string; inCatalog: boolean; catalogAlbumId: string | null;
+  catalogTrackCount: number | null; catalogFileCount: number | null;
 }
 interface DiscographyResult {
   albums: DiscographyAlbum[]; total: number;
@@ -24,6 +25,7 @@ interface AlbumTrack {
   id: string; title: string; disc: number; number: number; durationMs: number; fileId: string | null; musicbrainzId: string; recordingId: string; files: Array<{ fileId: string; path: string; format: string; bitrate: number; sizeBytes: number; variantRole: string }>;
 }
 interface ArtistTopTrack { position: number; title: string; artist: string; album: string; albumArtist: string; durationMs: number; coverUrl: string; searchQuery: string; inLibrary: boolean; fileId: string | null; trackId: string | null; albumId: string | null; provider: string; }
+interface ArtistSongTrack { position: number; title: string; artist: string; album: string; albumArtist: string; durationMs: number; coverUrl: string; sourceUrl: string; searchQuery: string; provider: string; inLibrary: boolean; fileId: string | null; trackId: string | null; albumId: string | null; }
 interface AlbumDetail {
   album: { id: string; title: string; year: number | null; status: string; primaryType: string; secondaryTypes: string; musicbrainzId: string; artistId: string; artistName: string; coverUrl: string; monitored: boolean };
   tracks: AlbumTrack[]; files: Array<Record<string, unknown>>;
@@ -35,6 +37,19 @@ export function MusicArtistPage({ id, canManage }: { id: string; canManage: bool
   useDocumentTitle(artist.data?.artist.name);
   const tracks = useApi<{ items: Array<{ id: string; title: string; albumId: string; albumTitle: string; fileId: string | null; durationMs: number; artistName: string }> }>(["music", "artist-tracks", id], `/music/artists/${id}/tracks?limit=200`);
   const topTracks = useApi<{ artistName: string; provider: string; tracks: ArtistTopTrack[]; message: string }>(["music", "artist-top", id], `/music/artists/${id}/top-tracks?limit=50`);
+  const [songQuery, setSongQuery] = useState("");
+  const debouncedSongQuery = useDebounced(songQuery, 350);
+  const songSearch = useApi<{ artistName: string; provider: string; tracks: ArtistSongTrack[]; message: string }>(
+    ["music", "artist-songs", id, debouncedSongQuery],
+    canManage && debouncedSongQuery.trim().length >= 2 ? `/music/artists/${id}/songs?query=${encodeURIComponent(debouncedSongQuery.trim())}&limit=25` : null,
+  );
+  const queueSong = useMutate(
+    (track: ArtistSongTrack) => api("/music/acquisitions", { method: "POST", body: {
+      sourceKind: "artist_search", title: `${artist.data?.artist.name ?? "Artist"} — ${track.title}`, reviewed: true,
+      tracks: [{ title: track.title, artist: track.artist || artist.data?.artist.name || "", album: track.album || "Singles", albumArtist: track.albumArtist || track.artist, durationMs: track.durationMs, coverUrl: track.coverUrl, sourceUrl: track.sourceUrl, searchQuery: track.searchQuery }],
+    } }),
+    { invalidate: [["music", "acquisitions"]], onSuccess: () => toast("ok", "Song queued"), onError: (e) => toast("error", e.message) },
+  );
   const queueTop = useMutate(
     (items: ArtistTopTrack[]) => api("/music/acquisitions", { method: "POST", body: {
       sourceKind: "artist_top", title: `${artist.data?.artist.name ?? "Artist"} — popular tracks`, reviewed: true,
@@ -46,6 +61,14 @@ export function MusicArtistPage({ id, canManage }: { id: string; canManage: bool
   const addAlbum = useMutate(
     (album: DiscographyAlbum) => api(`/music/artists/${id}/albums`, { method: "POST", body: album.source === "tidal" ? { tidalId: album.tidalId } : { musicbrainzId: album.musicbrainzId } }),
     { invalidate: [["music"]], onSuccess: (result) => { const created = (result as { created?: boolean }).created; toast("ok", created === false ? "Catalog album updated" : "Album and tracks loaded"); }, onError: (e) => toast("error", e.message) },
+  );
+  const downloadDiscographyAlbum = useMutate(
+    (album: DiscographyAlbum) => api(`/music/artists/${id}/albums`, { method: "POST", body: album.source === "tidal" ? { tidalId: album.tidalId, acquire: true } : { musicbrainzId: album.musicbrainzId, acquire: true } }),
+    { invalidate: [["music"]], onSuccess: () => toast("ok", "Album added and download queued"), onError: (e) => toast("error", e.message) },
+  );
+  const acquireAlbum = useMutate(
+    (albumId: string) => api(`/music/albums/${albumId}/acquire`, { method: "POST", body: { reviewed: true } }),
+    { invalidate: [["music", "acquisitions"], ["music"]], onSuccess: () => toast("ok", "Album download queued"), onError: (e) => toast("error", e.message) },
   );
   const remove = useMutate(() => api(`/music/artists/${id}`, { method: "DELETE" }), { invalidate: [["music"]], onSuccess: () => { toast("ok", "Artist removed"); navigate("/music"); }, onError: (e) => toast("error", e.message) });
   const refreshMeta = useMutate(() => api<{ message?: string; updated?: boolean }>(`/music/artists/${id}/refresh`, { method: "POST", body: {} }), { invalidate: [["music"]], onSuccess: (result) => toast(result.updated === false ? "info" : "ok", result.message ?? "Metadata refreshed"), onError: (e) => toast("error", e.message) });
@@ -81,7 +104,14 @@ export function MusicArtistPage({ id, canManage }: { id: string; canManage: bool
               <div key={album.id} className="music-card" onClick={() => navigate(`/music/albums/${album.id}`)} role="button" tabIndex={0}>
                 <div className="music-cover"><MusicArtwork path={`/api/v1/music/albums/${album.id}/cover`} /></div>
                 <div className="music-card-title">{album.title}</div><div className="music-card-sub">{album.year ?? "Unknown year"}</div>
-                <Badge tone={album.fileCount > 0 ? "ok" : "warn"}>{album.fileCount > 0 ? `${album.fileCount}/${album.trackCount} files` : "Missing"}</Badge>
+                <div className="row" style={{ gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                  <Badge tone={album.fileCount > 0 ? "ok" : "warn"}>{album.fileCount > 0 ? `${album.fileCount}/${album.trackCount} files` : "Missing"}</Badge>
+                  {canManage && album.trackCount > album.fileCount && (
+                    <button className="btn sm" disabled={acquireAlbum.isPending} title={`Download ${album.trackCount - album.fileCount} missing track${album.trackCount - album.fileCount === 1 ? "" : "s"}`} onClick={(event) => { event.stopPropagation(); acquireAlbum.mutate(album.id); }}>
+                      <IconCloudDownload size={13} /> Download
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -104,7 +134,18 @@ export function MusicArtistPage({ id, canManage }: { id: string; canManage: bool
                     <div>{album.title}</div>
                     <div className="small muted">{[album.primaryType, album.year, album.trackCount ? `${album.trackCount} tracks` : "", album.source === "tidal" ? "TIDAL" : "MusicBrainz"].filter(Boolean).join(" · ")}</div>
                   </div>
-                  {album.inCatalog ? (<Badge tone="ok">In catalog</Badge>) : (<button className="btn sm" disabled={addAlbum.isPending} onClick={() => addAlbum.mutate(album)}><IconPlus size={13} /> Add</button>)}
+                  {album.inCatalog ? (
+                    (album.catalogTrackCount ?? 0) > (album.catalogFileCount ?? 0) ? (
+                      <button className="btn sm" disabled={acquireAlbum.isPending} onClick={() => album.catalogAlbumId && acquireAlbum.mutate(album.catalogAlbumId)}>
+                        <IconCloudDownload size={13} /> Download {Math.max(0, (album.catalogTrackCount ?? 0) - (album.catalogFileCount ?? 0))} missing
+                      </button>
+                    ) : (<Badge tone="ok">In catalog</Badge>)
+                  ) : (
+                    <div className="row" style={{ gap: 6 }}>
+                      <button className="btn sm" disabled={addAlbum.isPending} onClick={() => addAlbum.mutate(album)}><IconPlus size={13} /> Add</button>
+                      <button className="btn sm primary" disabled={downloadDiscographyAlbum.isPending} onClick={() => downloadDiscographyAlbum.mutate(album)}><IconCloudDownload size={13} /> Download</button>
+                    </div>
+                  )}
                 </div>
               ))}
               {!discography.isLoading && discographyAlbums.length === 0 && (
@@ -120,6 +161,36 @@ export function MusicArtistPage({ id, canManage }: { id: string; canManage: bool
               ].filter((message) => message && !message.startsWith("MusicBrainz returned") && !message.startsWith("TIDAL returned"));
               return messages.length > 0 ? <div className="small muted" style={{ marginTop: 8 }}>{messages.join(" ")}</div> : null;
             })()}
+          </Panel>
+        )}
+        {canManage && (
+          <Panel title="Search songs" actions={
+            songSearch.data?.provider && songSearch.data.provider !== "none" ? <Badge tone="info">{songSearch.data.provider === "tidal" ? "TIDAL" : "Deezer"}</Badge> : undefined
+          }>
+            <div className="row" style={{ gap: 8, alignItems: "center" }}>
+              <input className="input" placeholder={`Search songs by ${info.name}…`} value={songQuery} onChange={(event) => setSongQuery(event.target.value)} style={{ flex: 1 }} />
+              {songSearch.isFetching && <span className="small muted">Searching…</span>}
+            </div>
+            {debouncedSongQuery.trim().length >= 2 && (
+              <div style={{ marginTop: 10, maxHeight: 320, overflow: "auto" }}>
+                {songSearch.isLoading ? <Loading rows={2} /> : (songSearch.data?.tracks ?? []).length === 0 ? (
+                  <div className="empty small">{songSearch.data?.message ?? "No songs found."}</div>
+                ) : (
+                  <table className="table">
+                    <thead><tr><th>Title</th><th>Album</th><th>Length</th><th>Status</th><th></th></tr></thead>
+                    <tbody>
+                      {songSearch.data!.tracks.map((track) => (
+                        <tr key={`${track.position}-${track.title}-${track.album}`}>
+                          <td>{track.title}</td><td className="small muted">{track.album || "—"}</td><td>{formatTrackDuration(track.durationMs)}</td>
+                          <td>{track.inLibrary ? <Badge tone="ok">In library</Badge> : <Badge tone="warn">Missing</Badge>}</td>
+                          <td>{track.inLibrary ? null : (<button className="btn sm" disabled={queueSong.isPending} onClick={() => queueSong.mutate(track)}>Download</button>)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            )}
           </Panel>
         )}
         <Panel title="Popular tracks" actions={
@@ -200,13 +271,14 @@ export function MusicAlbumPage({ id, canManage }: { id: string; canManage: boole
     fileId: track.fileId!, trackId: track.id, title: track.title, artistName: info.artistName, albumTitle: info.title, albumId: info.id, durationMs: track.durationMs,
     format: track.files.find((file) => file.fileId === track.fileId)?.format, bitrate: track.files.find((file) => file.fileId === track.fileId)?.bitrate,
   }));
+  const missingCount = tracks.length - playable.length;
   return (<>
     <PageHead title={info.title} sub={[info.artistName, info.year, info.primaryType].filter(Boolean).join(" · ")} actions={
       <div className="row" style={{ gap: 8 }}>
         <button className="btn" onClick={() => navigate(`/music/artists/${info.artistId}`)}>Artist</button>
         {playable.length > 0 && <button className="btn primary" onClick={() => player.playQueue(playable, 0)}><IconPlay size={14} /> Play album</button>}
         {playable.length > 0 && <button className="btn" onClick={() => player.playQueue(playable, 0, { shuffle: true })}>Shuffle</button>}
-        {canManage && tracks.length > playable.length && (<button className="btn primary" disabled={acquire.isPending} onClick={() => acquire.mutate(undefined)}><IconCloudDownload size={14} /> Download missing</button>)}
+        {canManage && tracks.length > 0 && missingCount > 0 && (<button className="btn primary" disabled={acquire.isPending} onClick={() => acquire.mutate(undefined)}><IconCloudDownload size={14} /> {playable.length === 0 ? "Download album" : `Download ${missingCount} missing`}</button>)}
         {canManage && <button className="btn" disabled={refreshMeta.isPending} onClick={() => refreshMeta.mutate(undefined)} title="Refresh album metadata and tracks from MusicBrainz"><IconRefresh size={14} /> Update metadata</button>}
         {canManage && <button className="btn danger" onClick={() => setConfirmDelete(true)}><IconTrash size={14} /> Remove</button>}
       </div>

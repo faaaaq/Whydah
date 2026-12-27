@@ -21,6 +21,10 @@ export interface TidalArtistSummary { id: string; name: string; }
 export interface TidalAlbumSummary { tidalId: string; title: string; releaseDate: string; year: number | null; primaryType: string; trackCount: number | null; coverUrl: string; artistName: string; }
 export interface TidalTrackSummary { tidalId: string; title: string; disc: number; number: number; durationMs: number; }
 export interface TidalAlbumDetail { album: TidalAlbumSummary; tracks: TidalTrackSummary[]; }
+export interface TidalTrackSearchItem {
+  tidalId: string; title: string; artist: string; primaryArtist: string;
+  album: string; albumArtist: string; durationMs: number; coverUrl: string;
+}
 function tidalCoverUrl(value: unknown): string {
   const raw = String(value ?? "").trim();
   if (!raw) return "";
@@ -183,23 +187,39 @@ export class TidalClient {
     if (this.pollTimer) clearTimeout(this.pollTimer);
     this.pollTimer = null; this.pendingDevice = null; this.login = { phase: "idle", lines: [] }; await this.store.save(null);
   }
-  async searchTracks(query: string, limit: number): Promise<AudioCandidate[]> {
+  async searchTrackDetails(query: string, limit: number): Promise<TidalTrackSearchItem[]> {
     const trimmed = query.trim();
     if (!trimmed || trimmed.length > 300) throw new TidalError("tidal_search", "TIDAL search needs a query between 1 and 300 characters.");
     const capped = Math.min(Math.max(limit, 1), 25);
     const data = await this.apiGet<{ tracks?: { items?: Array<Record<string, unknown>> }; items?: Array<Record<string, unknown>>; }>("/search", { query: trimmed, types: "TRACKS", limit: capped });
     const items = data.tracks?.items ?? data.items ?? [];
-    const candidates: AudioCandidate[] = [];
+    const tracks: TidalTrackSearchItem[] = [];
     for (const item of items) {
-      const id = item.id;
+      const id = String(item.id ?? "").trim();
       const title = String(item.title ?? (item as { name?: string }).name ?? "").trim();
-      if (!id || !title) continue;
-      const artists = Array.isArray(item.artists) ? (item.artists as Array<{ name?: string }>).map((artist) => artist?.name ?? "").filter(Boolean).join(", ") : "";
-      const artistFallback = (item.artist as { name?: string } | undefined)?.name ?? "";
-      candidates.push({ id: `https://tidal.com/browse/track/${String(id)}`, title, channel: (artists || artistFallback).trim(), durationSeconds: Math.trunc(Number(item.duration ?? 0) || 0), });
-      if (candidates.length >= capped) break;
+      if (!/^\d{1,20}$/.test(id) || !title) continue;
+      const names = Array.isArray(item.artists) ? (item.artists as Array<{ name?: string }>).map((artist) => String(artist?.name ?? "").trim()).filter(Boolean) : [];
+      const fallback = String((item.artist as { name?: string } | undefined)?.name ?? "").trim();
+      const primaryArtist = names[0] || fallback;
+      const artist = names.length > 0 ? names.join(", ") : fallback;
+      const album = item.album as { title?: string; cover?: string } | undefined;
+      const albumArtist = primaryArtist || artist;
+      tracks.push({
+        tidalId: id, title, artist, primaryArtist,
+        album: String(album?.title ?? "").trim(), albumArtist,
+        durationMs: Math.round((Number(item.duration ?? 0) || 0) * 1000),
+        coverUrl: tidalCoverUrl(album?.cover ?? item.cover),
+      });
+      if (tracks.length >= capped) break;
     }
-    return candidates;
+    return tracks;
+  }
+  async searchTracks(query: string, limit: number): Promise<AudioCandidate[]> {
+    const tracks = await this.searchTrackDetails(query, limit);
+    return tracks.map((track) => ({
+      id: `https://tidal.com/browse/track/${track.tidalId}`, title: track.title, channel: track.artist,
+      durationSeconds: Math.trunc(track.durationMs / 1000),
+    }));
   }
   async searchArtists(query: string, limit = 10): Promise<TidalArtistSummary[]> {
     const trimmed = query.trim();

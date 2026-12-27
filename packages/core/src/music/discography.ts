@@ -20,6 +20,7 @@ export interface DiscographyAlbum {
   primaryType: string; secondaryTypes: string;
   trackCount: number | null; coverUrl: string; artistName: string;
   inCatalog: boolean; catalogAlbumId: string | null;
+  catalogTrackCount: number | null; catalogFileCount: number | null;
 }
 export interface DiscographyResult {
   albums: DiscographyAlbum[];
@@ -61,6 +62,13 @@ export class MusicDiscographyService {
       if (byYear) return byYear;
     }
     return matches[0]!;
+  }
+  private applyCatalogState(item: DiscographyAlbum, catalogRows: Row[]): void {
+    const found = this.catalogAlbumFor(item, catalogRows);
+    item.inCatalog = !!found;
+    item.catalogAlbumId = found ? String(found.id) : null;
+    item.catalogTrackCount = found ? Number(found.track_count ?? 0) : null;
+    item.catalogFileCount = found ? Number(found.file_count ?? 0) : null;
   }
   private dedupeTidalAlbums(albums: TidalAlbumSummary[]): TidalAlbumSummary[] {
     const kept = new Map<string, TidalAlbumSummary>();
@@ -114,7 +122,13 @@ export class MusicDiscographyService {
     const row = await this.db.raw.get<Row>(`SELECT * FROM music_artists WHERE id = ?`, [artistId]);
     if (!row) throw new WhydahError("music_artist_not_found", "Artist not found", { status: 404 });
     const artist = mapArtist(row);
-    const catalogRows = await this.db.raw.all<Row>(`SELECT * FROM music_albums WHERE artist_id = ?`, [artistId]);
+    const catalogRows = await this.db.raw.all<Row>(
+      `SELECT al.*,
+         (SELECT COUNT(*) FROM music_tracks t WHERE t.album_id = al.id) AS track_count,
+         (SELECT COUNT(*) FROM music_files f WHERE f.album_id = al.id AND f.variant_role = 'primary') AS file_count
+       FROM music_albums al WHERE al.artist_id = ?`,
+      [artistId],
+    );
     const sources: DiscographyResult["sources"] = {
       musicbrainz: { attempted: false, ok: false, message: "" },
       tidal: { connected: false, attempted: false, ok: false, artistId: "", artistName: "", message: "" },
@@ -175,10 +189,9 @@ export class MusicDiscographyService {
         primaryType: mb.primaryType || tidal?.primaryType || "", secondaryTypes: mb.secondaryTypes,
         trackCount: tidal?.trackCount ?? null, coverUrl: mb.coverUrl || tidal?.coverUrl || "",
         artistName: mb.artistName || artist.name, inCatalog: false, catalogAlbumId: null,
+        catalogTrackCount: null, catalogFileCount: null,
       };
-      const found = this.catalogAlbumFor(item, catalogRows);
-      item.inCatalog = !!found;
-      item.catalogAlbumId = found ? String(found.id) : null;
+      this.applyCatalogState(item, catalogRows);
       albums.push(item);
     }
     for (const tidal of tidalAlbums) {
@@ -188,10 +201,9 @@ export class MusicDiscographyService {
         title: tidal.title, year: tidal.year, releaseDate: tidal.releaseDate,
         primaryType: tidal.primaryType, secondaryTypes: "", trackCount: tidal.trackCount, coverUrl: tidal.coverUrl,
         artistName: tidal.artistName || artist.name, inCatalog: false, catalogAlbumId: null,
+        catalogTrackCount: null, catalogFileCount: null,
       };
-      const found = this.catalogAlbumFor(item, catalogRows);
-      item.inCatalog = !!found;
-      item.catalogAlbumId = found ? String(found.id) : null;
+      this.applyCatalogState(item, catalogRows);
       albums.push(item);
     }
     albums.sort((a, b) => {

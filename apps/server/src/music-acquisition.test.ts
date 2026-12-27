@@ -63,6 +63,19 @@ describe("music acquisition API", () => {
     expect(ack.statusCode).toBe(200);
     expect(ack.json().job.acknowledgedAt).toBeGreaterThan(0);
   });
+  it("queues whole catalog albums and rejects albums with no tracks", async () => {
+    const added = await container.music.catalog.ensureLocalTrackFromTags({
+      artistName: "Queue Artist", albumArtist: "Queue Artist", albumTitle: "Queue Album", title: "Queue Track",
+      disc: 1, number: 1, durationMs: 180_000, year: 2024,
+    });
+    const queued = await call("POST", `/music/albums/${added.album.id}/acquire`, { reviewed: true });
+    expect(queued.statusCode).toBe(202);
+    expect(queued.json().job).toMatchObject({ state: "queued", trackCount: 1, sourceKind: "album" });
+    const emptyAlbum = await container.music.catalog.findOrCreateLocalAlbum({ artistName: "Queue Artist", albumArtist: "Queue Artist", albumTitle: "Empty Album" });
+    const rejected = await call("POST", `/music/albums/${emptyAlbum.id}/acquire`, { reviewed: true });
+    expect(rejected.statusCode).toBe(400);
+    expect(rejected.json().error.message).toContain("no tracks loaded");
+  });
 });
 describe.skipIf(!ffmpegAvailable)("acquisition import", () => {
   it("downloads a track through the source, tags it, and registers it in the library", async () => {

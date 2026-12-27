@@ -193,7 +193,11 @@ export class MusicService {
       ffmpegPath: deps.ffmpegPath,
     });
     this.playlists = new MusicPlaylistService({ db: deps.db });
-    this.artistDiscovery = new MusicArtistDiscovery({ db: deps.db, logger: deps.logger });
+    this.artistDiscovery = new MusicArtistDiscovery({
+      db: deps.db,
+      logger: deps.logger,
+      searchTidalTracks: process.env.WHYDAH_TIDAL_PROVIDER ? undefined : (query, limit) => this.acquisition.tidalSearchTrackDetails(query, limit),
+    });
     this.discography = new MusicDiscographyService({
       db: deps.db,
       catalog: this.catalog,

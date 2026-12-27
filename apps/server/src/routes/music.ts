@@ -97,6 +97,11 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
     guard(req, "readonly"); const { id } = req.params as { id: string }; const query = parse(z.object({ limit: z.coerce.number().int().min(1).max(100).default(50) }), req.query ?? {});
     return c.music.artistDiscovery.topTracks(id, query.limit);
   });
+  app.get("/music/artists/:id/songs", async (req) => {
+    guard(req, "readonly"); const { id } = req.params as { id: string };
+    const query = parse(z.object({ query: z.string().min(1).max(200), limit: z.coerce.number().int().min(1).max(50).default(25) }), req.query ?? {});
+    return c.music.artistDiscovery.searchSongs(id, query.query, query.limit);
+  });
   app.get("/music/artists/:id/image", async (req, reply) => {
     guard(req, "readonly"); const { id } = req.params as { id: string }; const bytes = await c.music.artwork.getArtistImage(id);
     if (!bytes) throw notFound("Artist image not available");
@@ -111,16 +116,24 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
       musicbrainzId: z.string().min(1).max(64).optional(),
       tidalId: z.string().regex(/^\d{1,20}$/).optional(),
       monitored: z.boolean().optional(),
+      acquire: z.boolean().optional(),
+      root: z.string().max(1024).optional(),
+      audioSource: z.enum(["", "automatic", "tidal", "youtube"]).optional(),
     }), req.body ?? {});
+    let result: { album: { id: string }; created: boolean };
     if (body.musicbrainzId) {
-      const result = await c.music.loadAlbumFromMusicBrainz(id, body.musicbrainzId, { monitored: body.monitored });
-      return reply.status(result.created ? 201 : 200).send(result);
+      result = await c.music.loadAlbumFromMusicBrainz(id, body.musicbrainzId, { monitored: body.monitored });
+    } else if (body.tidalId) {
+      result = await c.music.addAlbumFromTidal(id, body.tidalId, { monitored: body.monitored });
+    } else {
+      throw badRequest("Provide a MusicBrainz release group or TIDAL album id.");
     }
-    if (body.tidalId) {
-      const result = await c.music.addAlbumFromTidal(id, body.tidalId, { monitored: body.monitored });
-      return reply.status(result.created ? 201 : 200).send(result);
+    if (body.acquire) {
+      const job = await c.music.acquisition.startAlbumAcquisition(result.album.id, { root: body.root, audioSource: body.audioSource, reviewed: true });
+      await c.jobs.enqueue("music.acquire", { payload: {}, category: "user" });
+      return reply.status(result.created ? 201 : 200).send({ ...result, job });
     }
-    throw badRequest("Provide a MusicBrainz release group or TIDAL album id.");
+    return reply.status(result.created ? 201 : 200).send(result);
   });
   app.post("/music/artists/:id/refresh", async (req) => { guard(req, "admin"); const { id } = req.params as { id: string }; return c.music.refreshArtistMetadata(id); });
   app.post("/music/albums/:id/refresh", async (req) => { guard(req, "admin"); const { id } = req.params as { id: string }; return c.music.refreshAlbumMetadata(id); });

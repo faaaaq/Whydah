@@ -1,5 +1,6 @@
 import type { Db } from "../db/index.js";
 import type { Logger } from "../lib/logger.js";
+import type { TidalTrackSearchItem } from "./acquisition/tidal.js";
 import { normalizeArtistName, normalizeMatchName, stripFeaturedCredit, trimArticle } from "./normalize.js";
 type Row = Record<string, unknown>;
 export interface ArtistTopTrack {
@@ -8,6 +9,12 @@ export interface ArtistTopTrack {
   provider: "deezer" | "itunes";
 }
 export interface ArtistTopTracksResult { artistId: string; artistName: string; provider: "deezer" | "itunes" | "none"; tracks: ArtistTopTrack[]; message: string; }
+export interface ArtistSongTrack {
+  position: number; title: string; artist: string; album: string; albumArtist: string; durationMs: number;
+  coverUrl: string; sourceUrl: string; searchQuery: string; provider: "tidal" | "deezer";
+  inLibrary: boolean; fileId: string | null; trackId: string | null; albumId: string | null;
+}
+export interface ArtistSongSearchResult { artistId: string; artistName: string; provider: "tidal" | "deezer" | "none"; tracks: ArtistSongTrack[]; message: string; }
 function titleKey(title: string): string { return normalizeMatchName(stripFeaturedCredit(title)); }
 function articleFold(name: string): string { return trimArticle(normalizeArtistName(name)); }
 function sameArtist(candidate: string, target: string): boolean {
@@ -18,13 +25,17 @@ function sameArtist(candidate: string, target: string): boolean {
   if (targetKey === "various artists" || candidateKey === "various artists") return false;
   return trimArticle(targetKey) === trimArticle(candidateKey);
 }
+function artistCreditsMatch(credit: string, target: string): boolean {
+  if (sameArtist(credit, target)) return true;
+  return credit.split(/\s*(?:,|&|\/|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b)\s*/i).map((part) => part.trim()).filter(Boolean).some((part) => sameArtist(part, target));
+}
 interface DeezerArtist { id?: number; name?: string; }
 interface DeezerTrack {
   id?: number; title?: string; duration?: number; artist?: { name?: string };
   album?: { title?: string; cover_xl?: string; cover_big?: string; cover_medium?: string };
 }
 export class MusicArtistDiscovery {
-  constructor(private readonly deps: { db: Db; logger?: Logger; fetchImpl?: typeof fetch },) {}
+  constructor(private readonly deps: { db: Db; logger?: Logger; fetchImpl?: typeof fetch; searchTidalTracks?: (query: string, limit: number) => Promise<TidalTrackSearchItem[]> },) {}
   private get db(): Db { return this.deps.db; }
   private async fetchJson<T>(url: string, timeoutMs = 15_000): Promise<T | null> {
     const fetchImpl = this.deps.fetchImpl ?? fetch;
@@ -116,6 +127,82 @@ export class MusicArtistDiscovery {
       if (tracks.length >= limit) break;
     }
     return tracks;
+  }
+  private async tidalSongSearch(artistName: string, query: string, limit: number): Promise<ArtistSongTrack[]> {
+    if (!this.deps.searchTidalTracks) return [];
+    const raw = await this.deps.searchTidalTracks(`${artistName} ${query}`.trim(), Math.min(Math.max(limit, 1), 25));
+    const seen = new Set<string>();
+    const tracks: ArtistSongTrack[] = [];
+    for (const item of raw) {
+      if (!artistCreditsMatch(item.primaryArtist || item.artist, artistName)) continue;
+      const title = item.title.trim();
+      const key = titleKey(title);
+      const dedupeKey = `${key}|${normalizeMatchName(item.album)}`;
+      if (!title || !key || seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      const primary = item.primaryArtist || item.artist || artistName;
+      tracks.push({
+        position: tracks.length + 1, title, artist: item.artist || primary, album: item.album,
+        albumArtist: item.albumArtist || primary, durationMs: item.durationMs, coverUrl: item.coverUrl,
+        sourceUrl: `https://tidal.com/browse/track/${item.tidalId}`, searchQuery: `${artistName} ${title}`.trim(),
+        provider: "tidal", inLibrary: false, fileId: null, trackId: null, albumId: null,
+      });
+      if (tracks.length >= limit) break;
+    }
+    return tracks;
+  }
+  private async deezerSongSearch(artistName: string, query: string, limit: number): Promise<ArtistSongTrack[]> {
+    const raw = await this.fetchJson<{ data?: DeezerTrack[] }>(`https://api.deezer.com/search?q=${encodeURIComponent(`${artistName} ${query}`.trim())}&limit=${Math.min(Math.max(limit, 1), 25)}`);
+    const seen = new Set<string>();
+    const tracks: ArtistSongTrack[] = [];
+    for (const item of raw?.data ?? []) {
+      const title = String(item.title ?? "").trim();
+      const itemArtist = String(item.artist?.name ?? "").trim();
+      const key = titleKey(title);
+      if (!title || !key || !artistCreditsMatch(itemArtist, artistName)) continue;
+      const album = String(item.album?.title ?? "");
+      const dedupeKey = `${key}|${normalizeMatchName(album)}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      tracks.push({
+        position: tracks.length + 1, title, artist: itemArtist || artistName, album, albumArtist: itemArtist || artistName,
+        durationMs: Math.round((Number(item.duration ?? 0) || 0) * 1000),
+        coverUrl: String(item.album?.cover_xl ?? item.album?.cover_big ?? item.album?.cover_medium ?? ""),
+        sourceUrl: "", searchQuery: `${artistName} ${title}`.trim(), provider: "deezer",
+        inLibrary: false, fileId: null, trackId: null, albumId: null,
+      });
+      if (tracks.length >= limit) break;
+    }
+    return tracks;
+  }
+  async searchSongs(artistId: string, query: string, limit = 25): Promise<ArtistSongSearchResult> {
+    const artist = await this.db.raw.get<{ id: string; name: string }>(`SELECT id, name FROM music_artists WHERE id = ?`, [artistId]);
+    if (!artist) return { artistId, artistName: "", provider: "none", tracks: [], message: "Artist not found." };
+    const trimmed = query.trim();
+    if (trimmed.length < 2) return { artistId, artistName: artist.name, provider: "none", tracks: [], message: "Enter at least two characters." };
+    const capped = Math.min(Math.max(limit, 1), 50);
+    const local = await this.localTracks(artistId);
+    let provider: "tidal" | "deezer" | "none" = "none";
+    let tracks: ArtistSongTrack[] = [];
+    if (this.deps.searchTidalTracks) {
+      try { tracks = await this.tidalSongSearch(artist.name, trimmed, capped); } catch (err) { this.deps.logger?.warn({ err }, "TIDAL song search failed; falling back to Deezer"); }
+      if (tracks.length > 0) provider = "tidal";
+    }
+    if (tracks.length === 0) {
+      tracks = await this.deezerSongSearch(artist.name, trimmed, capped);
+      if (tracks.length > 0) provider = "deezer";
+    }
+    if (tracks.length === 0) return { artistId, artistName: artist.name, provider: "none", tracks: [], message: `No songs found for "${trimmed}".` };
+    for (const track of tracks) {
+      const match = local.get(titleKey(track.title));
+      if (match) {
+        track.inLibrary = !!match.fileId;
+        track.fileId = match.fileId;
+        track.trackId = match.trackId;
+        track.albumId = match.albumId;
+      }
+    }
+    return { artistId, artistName: artist.name, provider, tracks, message: `Found ${tracks.length} song${tracks.length === 1 ? "" : "s"} from ${provider === "tidal" ? "TIDAL" : "Deezer"}.` };
   }
   async topTracks(artistId: string, limit = 50): Promise<ArtistTopTracksResult> {
     const artist = await this.db.raw.get<{ id: string; name: string }>(`SELECT id, name FROM music_artists WHERE id = ?`, [artistId]);
