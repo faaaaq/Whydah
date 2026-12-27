@@ -14,13 +14,13 @@
     "worker": "node dist/index.js worker"
   },
   "dependencies": {
-    "@fastify/compress": "^9.3.1",
-    "@fastify/cookie": "^11.0.2",
+    "@fastify/compress": "^9.4.2",
+    "@fastify/cookie": "^11.1.6",
     "@fastify/static": "^11.0.0",
     "@whydah/core": "workspace:*",
-    "argon2": "^0.41.1",
-    "fastify": "^5.12.8",
-    "jose": "^6.3.0",
+    "argon2": "^0.45.3",
+    "fastify": "^5.12.10",
+    "jose": "^6.3.1",
     "pg": "^8.23.1",
     "sharp": "^0.35.6",
     "zod": "^4.6.7"
