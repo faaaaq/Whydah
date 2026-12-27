@@ -94,7 +94,7 @@ describe("artist discography with MusicBrainz and TIDAL", () => {
       const album = await catalog.findOrCreateLocalAlbum({ artistName: "Test Artist", albumTitle: "Album One", albumArtist: "Test Artist", year: 2020 });
       const service = new MusicDiscographyService({
         db, catalog, brainz: fakeBrainz(),
-        tidal: fakeTidal([tidalAlbum("900", "Album One", 2020), tidalAlbum("901", "New Single", 2022, "SINGLE")]),
+        tidal: fakeTidal([tidalAlbum("900", "Album One", 2020), tidalAlbum("901", "New Single", 2022, "SINGLE"), tidalAlbum("902", "New Single", 2022, "SINGLE")]),
       });
       const result = await service.list(local.id);
       expect(result.sources.musicbrainz.ok).toBe(false);

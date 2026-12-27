@@ -62,6 +62,20 @@ export class MusicDiscographyService {
     }
     return matches[0]!;
   }
+  private dedupeTidalAlbums(albums: TidalAlbumSummary[]): TidalAlbumSummary[] {
+    const kept = new Map<string, TidalAlbumSummary>();
+    for (const album of albums) {
+      const titleKey = normalizeMatchName(album.title);
+      if (!titleKey) continue;
+      const key = `${titleKey}|${album.year ?? ""}`;
+      const existing = kept.get(key);
+      if (!existing) { kept.set(key, album); continue; }
+      const score = (album.trackCount ?? 0) * 2 + (album.coverUrl ? 1 : 0);
+      const existingScore = (existing.trackCount ?? 0) * 2 + (existing.coverUrl ? 1 : 0);
+      if (score > existingScore) kept.set(key, album);
+    }
+    return [...kept.values()];
+  }
   private matchTidalAlbum(mb: MbAlbum, tidalAlbums: TidalAlbumSummary[], usedTidal: Set<string>): TidalAlbumSummary | null {
     const candidates = tidalAlbums.filter((album) => !usedTidal.has(album.tidalId) && titlesMatch(mb.title, album.title) && yearsCompatible(mb.year, album.year));
     if (candidates.length === 0) return null;
@@ -141,7 +155,7 @@ export class MusicDiscographyService {
           sources.tidal.artistId = chosen.artist.id;
           sources.tidal.artistName = chosen.artist.name;
           try {
-            tidalAlbums = await access.artistAlbums(chosen.artist.id);
+            tidalAlbums = this.dedupeTidalAlbums(await access.artistAlbums(chosen.artist.id));
             sources.tidal.ok = true;
             sources.tidal.message = `TIDAL returned ${tidalAlbums.length} album${tidalAlbums.length === 1 ? "" : "s"} for ${chosen.artist.name}.`;
           } catch (err) {
