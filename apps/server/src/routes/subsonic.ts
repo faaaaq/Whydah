@@ -5,7 +5,7 @@ import { MusicServerData, MusicServerService, MusicServerState, markKey, type Mu
 import type { Container } from "../container.js";
 
 const API_VERSION = "1.16.1";
-const SERVER_VERSION = process.env.WHYDAH_VERSION ?? "1.4.4";
+const SERVER_VERSION = process.env.WHYDAH_VERSION ?? "1.4.5";
 const ONE_PIXEL_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
 
 class SubsonicError extends Error {
