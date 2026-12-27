@@ -28,6 +28,7 @@ describe("artist song search", () => {
           { tidalId: "500", title: "One", artist: "Test Artist", primaryArtist: "Test Artist", album: "Album", albumArtist: "Test Artist", durationMs: 180_000, coverUrl: "https://resources.tidal.com/images/x/640x640.jpg" },
           { tidalId: "501", title: "One (Live)", artist: "Test Artist, Guest", primaryArtist: "Test Artist", album: "Live Album", albumArtist: "Test Artist", durationMs: 190_000, coverUrl: "" },
           { tidalId: "502", title: "Foreign", artist: "Someone Else", primaryArtist: "Someone Else", album: "Other", albumArtist: "Someone Else", durationMs: 1000, coverUrl: "" },
+          { tidalId: "503", title: "Other Song", artist: "Test Artist", primaryArtist: "Test Artist", album: "Album", albumArtist: "Test Artist", durationMs: 1000, coverUrl: "" },
         ];
       },
     });
@@ -44,6 +45,7 @@ describe("artist song search", () => {
       if (url.includes("api.deezer.com/search")) {
         return new Response(JSON.stringify({ data: [
           { title: "One", duration: 180, artist: { name: "Test Artist" }, album: { title: "Album", cover_xl: "https://cdn-images.dzcdn.net/cover1.jpg" } },
+          { title: "Other Song", duration: 120, artist: { name: "Test Artist" }, album: { title: "Album" } },
           { title: "Foreign", duration: 100, artist: { name: "Someone Else" }, album: { title: "Other" } },
         ] }), { status: 200 });
       }

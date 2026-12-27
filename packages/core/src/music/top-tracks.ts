@@ -29,6 +29,14 @@ function artistCreditsMatch(credit: string, target: string): boolean {
   if (sameArtist(credit, target)) return true;
   return credit.split(/\s*(?:,|&|\/|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b)\s*/i).map((part) => part.trim()).filter(Boolean).some((part) => sameArtist(part, target));
 }
+function songQueryTokens(query: string): string[] {
+  return normalizeMatchName(query).split(" ").filter((token) => token.length >= 2);
+}
+function songMatchesQuery(title: string, album: string, tokens: string[]): boolean {
+  if (tokens.length === 0) return true;
+  const haystack = normalizeMatchName(`${title} ${album}`);
+  return tokens.every((token) => haystack.includes(token));
+}
 interface DeezerArtist { id?: number; name?: string; }
 interface DeezerTrack {
   id?: number; title?: string; duration?: number; artist?: { name?: string };
@@ -131,6 +139,7 @@ export class MusicArtistDiscovery {
   private async tidalSongSearch(artistName: string, query: string, limit: number): Promise<ArtistSongTrack[]> {
     if (!this.deps.searchTidalTracks) return [];
     const raw = await this.deps.searchTidalTracks(`${artistName} ${query}`.trim(), Math.min(Math.max(limit, 1), 25));
+    const tokens = songQueryTokens(query);
     const seen = new Set<string>();
     const tracks: ArtistSongTrack[] = [];
     for (const item of raw) {
@@ -138,7 +147,7 @@ export class MusicArtistDiscovery {
       const title = item.title.trim();
       const key = titleKey(title);
       const dedupeKey = `${key}|${normalizeMatchName(item.album)}`;
-      if (!title || !key || seen.has(dedupeKey)) continue;
+      if (!title || !key || seen.has(dedupeKey) || !songMatchesQuery(title, item.album, tokens)) continue;
       seen.add(dedupeKey);
       const primary = item.primaryArtist || item.artist || artistName;
       tracks.push({
@@ -153,6 +162,7 @@ export class MusicArtistDiscovery {
   }
   private async deezerSongSearch(artistName: string, query: string, limit: number): Promise<ArtistSongTrack[]> {
     const raw = await this.fetchJson<{ data?: DeezerTrack[] }>(`https://api.deezer.com/search?q=${encodeURIComponent(`${artistName} ${query}`.trim())}&limit=${Math.min(Math.max(limit, 1), 25)}`);
+    const tokens = songQueryTokens(query);
     const seen = new Set<string>();
     const tracks: ArtistSongTrack[] = [];
     for (const item of raw?.data ?? []) {
@@ -162,7 +172,7 @@ export class MusicArtistDiscovery {
       if (!title || !key || !artistCreditsMatch(itemArtist, artistName)) continue;
       const album = String(item.album?.title ?? "");
       const dedupeKey = `${key}|${normalizeMatchName(album)}`;
-      if (seen.has(dedupeKey)) continue;
+      if (seen.has(dedupeKey) || !songMatchesQuery(title, album, tokens)) continue;
       seen.add(dedupeKey);
       tracks.push({
         position: tracks.length + 1, title, artist: itemArtist || artistName, album, albumArtist: itemArtist || artistName,
