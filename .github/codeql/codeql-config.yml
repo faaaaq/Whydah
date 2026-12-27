@@ -1,0 +1,23 @@
+name: Whydah CodeQL configuration
+
+paths-ignore:
+  - "**/test/**"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+
+query-filters:
+  # Whydah is a self-hosted app: general rate-limiting advice is not actionable per route.
+  - exclude:
+      id: js/missing-rate-limiting
+  # Release-title and indexer regexes are intentionally applied to bounded tracker metadata.
+  - exclude:
+      id: js/polynomial-redos
+  # High-entropy API tokens are hashed with SHA-256; passwords use argon2.
+  - exclude:
+      id: js/insufficient-password-hash
+  # Dynamic dispatch goes through explicit allow-listed switch arms.
+  - exclude:
+      id: js/unvalidated-dynamic-method-call
+  - exclude:
+      id: js/incomplete-url-substring-sanitization

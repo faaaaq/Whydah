@@ -59,7 +59,10 @@ export class TorznabAdapter implements IndexerAdapter {
   toRelease(result: IndexerResult, knownTitles?: string[]): ParsedRelease { return toParsedRelease(result, knownTitles); }
   async fetchTorrent(url: string): Promise<Uint8Array> { const res = await httpRequest<ArrayBuffer>(url, { expect: "buffer", timeoutMs: 30_000 }); return new Uint8Array(res.data); }
 }
-function decodeXml(value: string): string { return value.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'"); }
+function decodeXml(value: string): string {
+  const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+  return value.replace(/&(amp|lt|gt|quot|#39);/g, (match, entity: string) => entities[entity] ?? match);
+}
 export function validateIndexerConfig(config: Partial<IndexerConfig>): void {
   if (!config.name) throw new WhydahError("invalid_indexer", "Indexer name is required", { status: 400 });
   if (config.kind === "nyaa" || config.kind === "iptorrents") return;
