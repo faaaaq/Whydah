@@ -235,8 +235,8 @@ importers:
         version: 4.6.7
     devDependencies:
       esbuild:
-        specifier: ^0.25.12
-        version: 0.25.12
+        specifier: ^0.28.1
+        version: 0.28.2
 
   apps/web:
     dependencies:
