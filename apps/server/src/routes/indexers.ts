@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { notFound } from "@whydah/core";
 import { guard, parse } from "../http.js";
+import { dispatchMethod } from "./dispatch.js";
 
 export async function indexerRoutes(app: FastifyInstance): Promise<void> {
   const c = (app as unknown as { container: import("../container.js").Container }).container;
@@ -57,7 +58,7 @@ export async function indexerRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete("/indexers/:id", async (req) => {
     guard(req, "admin");
-    await c.indexers.remove((req.params as { id: string }).id);
+    await dispatchMethod(c.indexers, "remove", (req.params as { id: string }).id);
     return { ok: true };
   });
 
@@ -177,7 +178,7 @@ export async function indexerRoutes(app: FastifyInstance): Promise<void> {
       const check = await c.indexers.test(indexer.id).catch((err: Error) => ({ ok: false, error: err.message }));
       if (!check.ok) {
         // Roll back only a new entry; never delete a tracker the user already had.
-        if (!existing) await c.indexers.remove(indexer.id).catch(() => undefined);
+        if (!existing) await dispatchMethod(c.indexers, "remove", indexer.id)?.catch(() => undefined);
         return { error: check.error ?? "Tracker verification failed." };
       }
     }

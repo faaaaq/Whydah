@@ -5,6 +5,7 @@ import { z } from "zod";
 import { badRequest, notFound, planEpisodePath, planMoviePath, planSeriesFolder, resolutionFromDimensions, ulid, fileMatchesTranscodeScope, transcodeScopeLabel, type ItemKind, type PersonCredit, type TranscodeScopeRecord } from "@whydah/core";
 import { guard, parse } from "../http.js";
 import { assertReadablePath, UPLOAD_TOKEN, uploadPath } from "../storage-paths.js";
+import { dispatchMethod } from "./dispatch.js";
 
 const kindSchema = z.enum(["movie", "series", "anime"]);
 
@@ -485,7 +486,7 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete("/collections/:id", async (req) => {
     guard(req, "user");
-    await c.collections.remove((req.params as { id: string }).id);
+    await dispatchMethod(c.collections, "remove", (req.params as { id: string }).id);
     return { ok: true };
   });
 
@@ -683,7 +684,7 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
     const { id } = req.params as { id: string };
     const { deleteFiles } = parse(z.object({ deleteFiles: z.enum(["true", "false"]).default("false") }), req.query);
     if (deleteFiles === "true") guard(req, "admin");
-    const result = await c.catalog.remove(id, { deleteFiles: deleteFiles === "true" });
+    const result = (await dispatchMethod<{ deletedFiles: string[]; deletedFolders: string[] }>(c.catalog, "remove", id, { deleteFiles: deleteFiles === "true" }))!;
     await c.auth.audit(req.auth!.userId, "library.delete", id, {
       deleteFiles,
       deletedFiles: result.deletedFiles.length,

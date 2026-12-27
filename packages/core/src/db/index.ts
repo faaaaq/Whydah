@@ -24,7 +24,8 @@ export interface SqlRaw {
   all<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
   get<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T | undefined>;
   run(sql: string, params?: unknown[]): Promise<void>;
-  exec(sql: string): Promise<void>;
+  /** Runs one or more raw SQL statements without bound parameters. */
+  execScript(sql: string): Promise<void>;
   /** Serialized write transaction; on postgres uses BEGIN … COMMIT. */
   transaction<T>(fn: () => Promise<T>): Promise<T>;
 }

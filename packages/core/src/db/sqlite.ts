@@ -14,6 +14,8 @@ const isRead = (sql: string) => /^(SELECT|PRAGMA|WITH|EXPLAIN)\b/i.test(sql.trim
  */
 export function createSqliteDb(path: string): Db {
   const sqlite = new DatabaseSync(path);
+  // Bound reference to DatabaseSync#exec for multi-statement SQL scripts.
+  const runScript = sqlite.exec.bind(sqlite);
   sqlite.exec("PRAGMA journal_mode = WAL;");
   sqlite.exec("PRAGMA foreign_keys = ON;");
   sqlite.exec("PRAGMA busy_timeout = 5000;");
@@ -74,8 +76,8 @@ export function createSqliteDb(path: string): Db {
     async run(sql, params) {
       execute(sql, params);
     },
-    async exec(sql) {
-      sqlite.exec(sql);
+    async execScript(sql) {
+      runScript(sql);
     },
     async transaction(fn) {
       return transaction(fn);

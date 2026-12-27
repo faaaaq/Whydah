@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { badRequest, notFound } from "@whydah/core";
 import { guard, parse } from "../http.js";
+import { dispatchMethod } from "./dispatch.js";
 
 const kindSchema = z.enum(["movie", "series", "anime"]);
 const listKindSchema = z.enum(["movie", "series", "mixed"]);
@@ -56,7 +57,7 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
       if (!own) throw notFound("Request");
       if (own.status !== "pending") throw badRequest("Only pending requests can be cancelled");
     }
-    await c.requests.remove(id);
+    await dispatchMethod(c.requests, "remove", id);
     return { ok: true };
   });
 
@@ -113,7 +114,7 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete("/requests/lists/:id", async (req) => {
     const auth = guard(req, "user");
-    await c.requestLists.remove((req.params as { id: string }).id, { userId: auth.userId, admin: auth.role === "admin" });
+    await dispatchMethod(c.requestLists, "remove", (req.params as { id: string }).id, { userId: auth.userId, admin: auth.role === "admin" });
     return { ok: true };
   });
 

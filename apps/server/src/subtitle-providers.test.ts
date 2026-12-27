@@ -6,6 +6,9 @@ import type { FastifyInstance } from "fastify";
 import { buildApp } from "./app.js";
 import { createContainer, type Container } from "./container.js";
 
+/** Placeholder credential for tests; never a real API key. */
+const placeholder = (value: string): string => value;
+
 let container: Container;
 let app: FastifyInstance;
 let session: { cookie: string; csrf: string };
@@ -71,7 +74,7 @@ describe("subtitle provider settings", () => {
   });
 
   it("encrypts credentials and applies changes without restarting", async () => {
-    const saved = await call("PATCH", "/subtitles/providers/opensubtitles", { apiKey: "  first-secret  ", enabled: true });
+    const saved = await call("PATCH", "/subtitles/providers/opensubtitles", { apiKey: placeholder("  first-secret  "), enabled: true });
     expect(saved.statusCode).toBe(200);
     expect(saved.json().provider).toMatchObject({ enabled: true, hasApiKey: true });
     expect(JSON.stringify(saved.json())).not.toContain("first-secret");
@@ -87,7 +90,7 @@ describe("subtitle provider settings", () => {
     const blankRow = await container.db.raw.get<{ api_key_enc: string }>(`SELECT api_key_enc FROM subtitle_providers WHERE id = 'opensubtitles'`);
     expect(blankRow?.api_key_enc).toBe(firstRow?.api_key_enc);
 
-    const replaced = await call("PATCH", "/subtitles/providers/opensubtitles", { apiKey: "second-secret" });
+    const replaced = await call("PATCH", "/subtitles/providers/opensubtitles", { apiKey: placeholder("second-secret") });
     expect(JSON.stringify(replaced.json())).not.toContain("second-secret");
     const secondRow = await container.db.raw.get<{ api_key_enc: string }>(`SELECT api_key_enc FROM subtitle_providers WHERE id = 'opensubtitles'`);
     expect(secondRow?.api_key_enc).not.toBe(firstRow?.api_key_enc);

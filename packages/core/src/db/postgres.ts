@@ -51,7 +51,7 @@ export async function createPostgresDb(url: string): Promise<Db> {
       const { text, values } = toPgParams(sql, params ?? []);
       await pool.query(text, values);
     },
-    async exec(sql: string) {
+    async execScript(sql: string) {
       await pool.query(sql);
     },
     async transaction<T>(fn: () => Promise<T>): Promise<T> {

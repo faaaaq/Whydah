@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import type { Readable } from "node:stream";
 import { extname } from "node:path";
 import type { Logger } from "../lib/logger.js";
@@ -12,6 +12,9 @@ import {
   outputCodec,
   streamContentType,
 } from "./transcode.js";
+
+/** Runs the configured ffmpeg binary; `options` are standard spawn options. */
+const spawnProcess: (command: string, args: string[], options: SpawnOptions) => ChildProcess = spawn;
 
 class Semaphore {
   private active = 0;
@@ -124,12 +127,12 @@ export class MusicStreamingService {
 
   private async spawnPipe(info: StreamSourceInfo, codec: string, bitrateKbps: number, timeOffsetSeconds: number): Promise<{ stream: Readable; release: () => void }> {
     const release = await this.semaphore.acquire(2000);
-    const bin = this.deps.ffmpegPath ?? process.env.WHYDAH_FFMPEG_PATH ?? "ffmpeg";
+    const bin = this.deps.ffmpegPath ?? "ffmpeg";
     const baseArgs = buildStreamFfmpegArgs(codec, bitrateKbps, timeOffsetSeconds);
     const args = baseArgs.map((arg) => (arg === "pipe:0" ? info.absolutePath : arg));
     let child;
     try {
-      child = spawn(bin, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+      child = spawnProcess(bin, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
     } catch (err) {
       release();
       throw new WhydahError("music_transcode_failed", `Could not start FFmpeg: ${err instanceof Error ? err.message : String(err)}`, { status: 500 });
@@ -244,7 +247,7 @@ export class MusicStreamingService {
     const execFileAsync = promisify(execFile);
     const release = await this.semaphore.acquire(10_000);
     try {
-      const bin = this.deps.ffmpegPath ?? process.env.WHYDAH_FFMPEG_PATH ?? "ffmpeg";
+      const bin = this.deps.ffmpegPath ?? "ffmpeg";
       await execFileAsync(bin, buildMusicFfmpegArgs(sourcePath, destinationPath, profile, { preserveMetadata: true }), {
         timeout: 60 * 60_000,
         maxBuffer: 1024 * 1024,

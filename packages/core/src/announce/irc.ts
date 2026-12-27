@@ -142,7 +142,7 @@ export class IrcClient {
       return;
     }
     // :server 001 nick :Welcome
-    const numeric = /^:(\S+) (\d{3}) \S+ (.*)$/.exec(line);
+    const numeric = line.match(/^:(\S+) (\d{3}) \S+ (.*)$/);
     if (numeric) {
       const code = numeric[2];
       if (code === "001") {
@@ -159,7 +159,7 @@ export class IrcClient {
       }
       return;
     }
-    const privateMessage = /^:([^!\s]+)!\S+ PRIVMSG (\S+) :(.*)$/.exec(line);
+    const privateMessage = line.match(/^:([^!\s]+)!\S+ PRIVMSG (\S+) :(.*)$/);
     if (!privateMessage) return;
     const channel = privateMessage[2]!;
     if (!channel.startsWith("#")) return;
@@ -187,11 +187,11 @@ export function parseAnnounceLine(text: string, pattern?: string): ParsedAnnounc
   // "\x035[Anime]\x0310 Title - https://…/details.php?id=1 -\x034 116.61 MB"
   let clean = stripIrcFormatting(raw).replace(/^\s*(?:new[:\s]|\[new\])\s*/i, "");
   const freeleech = /\bfreeleech\b|\bfl\b/i.test(clean);
-  const detailsUrl = /https?:\/\/\S+/i.exec(clean)?.[0]?.replace(/[),.]+$/, "");
+  const detailsUrl = clean.match(/https?:\/\/\S+/i)?.[0]?.replace(/[),.]+$/, "");
 
   if (pattern) {
     try {
-      const match = new RegExp(pattern, "i").exec(clean);
+      const match = clean.match(new RegExp(pattern, "i"));
       if (match?.groups?.title) {
         const size = match.groups.size ? parseSizeText(match.groups.size) : undefined;
         return {
@@ -209,14 +209,14 @@ export function parseAnnounceLine(text: string, pattern?: string): ParsedAnnounc
   }
 
   let category: string | undefined;
-  const categoryMatch = /^\s*\[([^\]]{2,24})\]\s*/.exec(clean);
+  const categoryMatch = clean.match(/^\s*\[([^\]]{2,24})\]\s*/);
   if (categoryMatch && /movie|tv|series|anime|music|game|app|book|documentary|ebook/i.test(categoryMatch[1]!)) {
     category = categoryMatch[1]!;
     clean = clean.slice(categoryMatch[0].length);
   }
   // The tracker link is not part of the title.
   if (detailsUrl) clean = clean.split(detailsUrl).join(" ");
-  const sizeMatch = SIZE.exec(clean);
+  const sizeMatch = clean.match(SIZE);
   const sizeBytes = sizeMatch ? parseSizeText(sizeMatch[0]) : undefined;
   // Strip trailing size forms: "[1.4 GB]" and "- 116.61 MB".
   clean = clean.replace(/\s*[-–]\s*[\d.,]+\s*[KMGT]i?B\s*$/i, "").trim();
@@ -236,7 +236,7 @@ export function stripIrcFormatting(text: string): string {
 }
 
 function parseSizeText(text: string): number | undefined {
-  const match = /([\d.,]+)\s*([KMGT]i?B)/i.exec(text);
+  const match = text.match(/([\d.,]+)\s*([KMGT]i?B)/i);
   if (!match) return undefined;
   const value = Number(match[1]!.replace(/,/g, "."));
   if (!Number.isFinite(value)) return undefined;

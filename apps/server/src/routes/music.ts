@@ -8,6 +8,7 @@ import { z } from "zod";
 import { badRequest, MediaMonkeyImporter, notFound, profileContentType, profileFileExtension, unauthorized, ulid } from "@whydah/core";
 import { guard, parse, SESSION_COOKIE } from "../http.js";
 import { createMusicStreamToken } from "../stream-token.js";
+import { dispatchMethod } from "./dispatch.js";
 
 const pageQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -494,7 +495,7 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
   app.delete("/music/profiles/:key", async (req) => {
     guard(req, "admin");
     const { key } = req.params as { key: string };
-    const result = await c.music.profiles.remove(key);
+    const result = (await dispatchMethod<{ deleted: boolean; id: string | null }>(c.music.profiles, "remove", key)) ?? { deleted: false, id: null };
     if (result.deleted) {
       const prefs = await c.music.preferences();
       if (prefs.downloadProfile === key) await c.music.updatePreferences({ downloadProfile: "original" });

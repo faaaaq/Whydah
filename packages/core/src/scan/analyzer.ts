@@ -199,7 +199,7 @@ export class MediaAnalyzer {
   }
 
   private runProbe(path: string, opts: { signal?: AbortSignal; timeoutMs?: number }): Promise<AnalysisResult> {
-    const bin = this.deps.ffprobePath ?? process.env.FFPROBE_PATH ?? "ffprobe";
+    const bin = this.deps.ffprobePath ?? "ffprobe";
     const args = [
       "-v", "error",
       "-print_format", "json",

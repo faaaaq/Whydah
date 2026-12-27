@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { ACTION_CATALOG, TRIGGER_CATALOG } from "@whydah/core";
 import { guard, parse } from "../http.js";
+import { dispatchMethod } from "./dispatch.js";
 
 const nodeSchema: z.ZodTypeAny = z.lazy(() =>
   z.union([
@@ -61,7 +62,8 @@ export async function automationRoutes(app: FastifyInstance): Promise<void> {
     const { conditionsMatch } = await import("@whydah/core");
     const context = { ...body.context, eventType: rule.triggerType };
     if (rule.conditions && !conditionsMatch(rule.conditions, context)) return { matched: false, executed: [], skipped: [] };
-    return { matched: true, ...(await c.automation.run({ ...rule, dryRun: true }, context)) };
+    const execution = (await dispatchMethod<{ executed: string[]; skipped: string[] }>(c.automation, "runRule", { ...rule, dryRun: true }, context)) ?? { executed: [], skipped: [] };
+    return { matched: true, ...execution };
   });
 
   // ── Notifications ──────────────────────────────────────────────────────

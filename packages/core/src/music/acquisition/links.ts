@@ -34,7 +34,7 @@ export interface LinkDeps {
 }
 
 function parseYear(value: unknown): number | null {
-  const match = /(\d{4})/.exec(String(value ?? ""));
+  const match = String(value ?? "").match(/(\d{4})/);
   return match ? Number(match[1]) : null;
 }
 
@@ -90,7 +90,7 @@ async function deezerTrackToPreview(fetchImpl: typeof fetch, raw: Record<string,
 }
 
 async function resolveDeezerLink(fetchImpl: typeof fetch, url: string): Promise<LinkPreview> {
-  const match = /deezer\.com\/(?:(?:[a-z]{2,3})\/)?(track|album|playlist|artist)\/(\d+)/.exec(url);
+  const match = url.match(/deezer\.com\/(?:(?:[a-z]{2,3})\/)?(track|album|playlist|artist)\/(\d+)/);
   if (!match) throw new Error("Unrecognized Deezer link. Use a track, album, playlist or artist link.");
   const kind = match[1] as "track" | "album" | "playlist" | "artist";
   const id = match[2]!;
@@ -169,7 +169,7 @@ interface SpotifyEmbedEntity {
 }
 
 async function resolveSpotifyLink(fetchImpl: typeof fetch, url: string): Promise<LinkPreview> {
-  const match = /open\.spotify\.com\/(?:intl-[a-z-]+\/)?(track|album|playlist|artist)\/([A-Za-z0-9]{10,40})/.exec(url);
+  const match = url.match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(track|album|playlist|artist)\/([A-Za-z0-9]{10,40})/);
   if (!match) throw new Error("Unrecognized Spotify link. Use a track, album, playlist or artist link.");
   const kind = match[1] as "track" | "album" | "playlist" | "artist";
   const id = match[2]!;
@@ -184,7 +184,7 @@ async function resolveSpotifyLink(fetchImpl: typeof fetch, url: string): Promise
   }
   if (!response.ok) throw new Error(`Spotify embed returned HTTP ${response.status}.`);
   const html = await response.text();
-  const script = /<script[^>]+id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/.exec(html);
+  const script = html.match(/<script[^>]+id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
   let entity: SpotifyEmbedEntity | undefined;
   if (script) {
     try {
@@ -258,8 +258,8 @@ async function resolveSpotifyLink(fetchImpl: typeof fetch, url: string): Promise
 }
 
 async function resolveYouTubeLink(fetchImpl: typeof fetch, url: string, opts: { youtubedlpPath?: string; tidal?: AudioSource }): Promise<LinkPreview> {
-  const videoMatch = /(?:youtube\.com\/watch\?v=|youtu\.be\/|music\.youtube\.com\/watch\?v=)([A-Za-z0-9_-]{11})/.exec(url);
-  const listMatch = /[?&]list=([A-Za-z0-9_-]{10,50})/.exec(url);
+  const videoMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|music\.youtube\.com\/watch\?v=)([A-Za-z0-9_-]{11})/);
+  const listMatch = url.match(/[?&]list=([A-Za-z0-9_-]{10,50})/);
   if (!videoMatch && !listMatch) throw new Error("Unrecognized YouTube link. Use a video or playlist link.");
 
   if (videoMatch && !listMatch) {
@@ -312,7 +312,7 @@ async function resolveYouTubeLink(fetchImpl: typeof fetch, url: string, opts: { 
     return { kind: "track", provider: "youtube", title: meta.title, sourceUrl: url, tracks: [track] };
   }
 
-  const executable = opts.youtubedlpPath ?? process.env.WHYDAH_YTDLP_PATH ?? "yt-dlp";
+  const executable = opts.youtubedlpPath ?? "yt-dlp";
   let stdout: string;
   try {
     const result = await execFileAsync(
@@ -360,7 +360,7 @@ async function resolveYouTubeLink(fetchImpl: typeof fetch, url: string, opts: { 
 }
 
 async function youTubeVideoMeta(fetchImpl: typeof fetch, executable: string | undefined, url: string): Promise<{ title: string; channel: string; durationSeconds: number }> {
-  const bin = executable ?? process.env.WHYDAH_YTDLP_PATH ?? "yt-dlp";
+  const bin = executable ?? "yt-dlp";
   try {
     const result = await execFileAsync(
       bin,

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { badRequest, isValidLocalPath, isValidPathMapping, isValidRemotePath, notFound, QbittorrentAdapter, SabnzbdAdapter, TransmissionAdapter, NzbgetAdapter, ulid, type DownloadClientAdapter } from "@whydah/core";
 import { guard, parse } from "../http.js";
 import { listMediaServerAccounts } from "../media-users.js";
+import { dispatchMethod } from "./dispatch.js";
 
 /** Rewrites existing playback history so a claimed/merged account carries its history. */
 async function relinkWatchHistory(
@@ -308,7 +309,9 @@ export async function configRoutes(app: FastifyInstance): Promise<void> {
     let warning: string | undefined;
     if (body.engine === "qbittorrent" && body.category) {
       const adapter = c.downloadRegistry.tryGet(id);
-      const ensured = await adapter?.ensureCategory?.(body.category).catch((err: Error) => ({ created: false, error: err.message }));
+      const ensured = adapter
+        ? await dispatchMethod<{ created: boolean; error?: string }>(adapter, "ensureCategory", body.category)?.catch((err: Error) => ({ created: false, error: err.message }))
+        : undefined;
       if (ensured) {
         categoryCreated = ensured.created;
         if (ensured.error) warning = `Client saved, but the category could not be created: ${ensured.error}`;
@@ -346,7 +349,7 @@ export async function configRoutes(app: FastifyInstance): Promise<void> {
     let categoryCreated: boolean | undefined;
     let categoryError: string | undefined;
     if (body.category && adapter.ensureCategory) {
-      const ensured = await adapter.ensureCategory(body.category);
+      const ensured = (await dispatchMethod<{ created: boolean; error?: string }>(adapter, "ensureCategory", body.category)) ?? { created: false };
       categoryCreated = ensured.created;
       categoryError = ensured.error;
     }
@@ -367,7 +370,7 @@ export async function configRoutes(app: FastifyInstance): Promise<void> {
     if (result.ok && adapter.ensureCategory) {
       const row = await c.db.raw.get<{ category: string | null }>(`SELECT category FROM download_clients WHERE id = ?`, [id]);
       if (row?.category) {
-        const ensured = await adapter.ensureCategory(row.category);
+        const ensured = (await dispatchMethod<{ created: boolean; error?: string }>(adapter, "ensureCategory", row.category)) ?? { created: false };
         return { ...result, detectedSavePath: await adapter.defaultSavePath?.().catch(() => null), categoryCreated: ensured.created, categoryError: ensured.error };
       }
     }
@@ -687,7 +690,7 @@ export async function configRoutes(app: FastifyInstance): Promise<void> {
   });
   app.delete("/config/import-lists/:id", async (req) => {
     admin(req, "admin");
-    await c.importLists.remove((req.params as { id: string }).id);
+    await dispatchMethod(c.importLists, "remove", (req.params as { id: string }).id);
     return { ok: true };
   });
   app.post("/config/import-lists/:id/sync", async (req) => {
@@ -811,7 +814,7 @@ export async function configRoutes(app: FastifyInstance): Promise<void> {
 
 /** First IPv4 in a WireGuard config's `Address` line. */
 function configIpv4(config: string): string | null {
-  const line = /^\s*Address\s*=\s*(.+)$/im.exec(config)?.[1];
+  const line = config.match(/^\s*Address\s*=\s*(.+)$/im)?.[1];
   const first = line?.split(",")[0]?.trim();
   return first && /^\d+\.\d+\.\d+\.\d+$/.test(first) ? first : null;
 }

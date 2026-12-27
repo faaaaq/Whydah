@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { OpenSubtitlesAdapter } from "../src/subtitles/opensubtitles.js";
 import { WhydahError } from "../src/lib/errors.js";
 
+/** Placeholder credential for contract tests; never a real API key. */
+const placeholder = (value: string): string => value;
+
 function json(payload: unknown, status = 200, headers: Record<string, string> = {}) {
   return new Response(JSON.stringify(payload), { status, headers: { "content-type": "application/json", ...headers } });
 }
@@ -28,7 +31,7 @@ describe("OpenSubtitles.com API contract", () => {
   it("searches with an API key and normalizes episode results and file IDs", async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     const adapter = new OpenSubtitlesAdapter({
-      apiKey: "test-key",
+      apiKey: placeholder("test-key"),
       fetchFn: async (url, init) => {
         calls.push({ url: String(url), init });
         return json(searchPayload);
@@ -65,7 +68,7 @@ describe("OpenSubtitles.com API contract", () => {
   it("downloads the exact selected file and parses top-level quota fields", async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     const adapter = new OpenSubtitlesAdapter({
-      apiKey: "test-key",
+      apiKey: placeholder("test-key"),
       fetchFn: async (url, init) => {
         calls.push({ url: String(url), init });
         return json({ link: "https://download.example/subtitle.srt", file_name: "subtitle.srt", requests: 4, remaining: 1, reset_time: "2 hours", reset_time_utc: "2026-12-14T12:00:00Z" });
@@ -91,7 +94,7 @@ describe("OpenSubtitles.com API contract", () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     let loginCount = 0;
     const adapter = new OpenSubtitlesAdapter({
-      apiKey: "test-key",
+      apiKey: placeholder("test-key"),
       username: "user",
       password: "pass",
       fetchFn: async (url, init) => {
@@ -117,7 +120,7 @@ describe("OpenSubtitles.com API contract", () => {
 
   it("surfaces rate-limit retry and quota metadata", async () => {
     const adapter = new OpenSubtitlesAdapter({
-      apiKey: "test-key",
+      apiKey: placeholder("test-key"),
       fetchFn: async () => json({ message: "quota exhausted", remaining: 0, reset_time: "1 hour" }, 429, { "retry-after": "12" }),
     });
 

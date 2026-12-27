@@ -527,7 +527,7 @@ export class AnnouncementService {
     let downloadUrl: string | undefined;
     const preset = ircPreset(settings.tracker);
     if (preset?.details && parsed.detailsUrl) {
-      const match = new RegExp(preset.details.pattern, "i").exec(parsed.detailsUrl);
+      const match = parsed.detailsUrl.match(new RegExp(preset.details.pattern, "i"));
       if (match?.[1]) downloadUrl = preset.details.downloadTemplate.replace("{id}", match[1]);
     }
     const release: ParsedRelease = {

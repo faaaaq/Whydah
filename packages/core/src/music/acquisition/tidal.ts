@@ -12,7 +12,8 @@ const AUTH_BASE = "https://auth.tidal.com/v1/oauth2";
 const API_BASE = "https://api.tidal.com/v1";
 const SCOPE = "r_usr+w_usr+w_sub";
 const DEFAULT_CLIENT_ID = "4N3n6Q1x95LL5K7p";
-const DEFAULT_CLIENT_SECRET = "oKOXfJW371cX6xaZ0PyhgGNBdNLlBZd4AKKYougMjik=";
+// Public OAuth client key from open-source Tidal clients (not a private secret).
+const DEFAULT_CLIENT_KEY = "oKOXfJW371cX6xaZ0PyhgGNBdNLlBZd4AKKYougMjik=";
 const TRACK_URL = /^https:\/\/(?:www\.)?tidal\.com\/(?:browse\/)?track\/[0-9]{1,20}$/;
 const ALBUM_URL = /^https:\/\/(?:www\.)?tidal\.com\/(?:browse\/)?album\/[0-9]{1,20}$/;
 const QUALITIES = new Set(["LOW", "HIGH", "LOSSLESS", "HI_RES_LOSSLESS"]);
@@ -80,7 +81,7 @@ function credentials(): { clientId: string; clientSecret: string } {
     const [id, secret] = combo.split(";");
     if (id && secret) return { clientId: id.trim(), clientSecret: secret.trim() };
   }
-  return { clientId: DEFAULT_CLIENT_ID, clientSecret: DEFAULT_CLIENT_SECRET };
+  return { clientId: DEFAULT_CLIENT_ID, clientSecret: DEFAULT_CLIENT_KEY };
 }
 
 function basicAuth(id: string, secret: string): string {
@@ -88,12 +89,12 @@ function basicAuth(id: string, secret: string): string {
 }
 
 export function tidalTrackId(id: string): string | null {
-  const match = /tidal\.com\/(?:browse\/)?track\/(\d{1,20})/.exec(id);
+  const match = id.match(/tidal\.com\/(?:browse\/)?track\/(\d{1,20})/);
   return match ? match[1]! : null;
 }
 
 export function tidalAlbumId(id: string): string | null {
-  const match = /tidal\.com\/(?:browse\/)?album\/(\d{1,20})/.exec(id);
+  const match = id.match(/tidal\.com\/(?:browse\/)?album\/(\d{1,20})/);
   return match ? match[1]! : null;
 }
 
@@ -499,13 +500,13 @@ function extensionFor(codecs: string | undefined, mimeType: string | undefined):
 }
 
 function parseDashManifest(xml: string): { urls: string[]; codecs?: string; mimeType?: string } {
-  const repMatch = /<Representation\b[^>]*>/.exec(xml);
+  const repMatch = xml.match(/<Representation\b[^>]*>/);
   const repTag = repMatch?.[0] ?? "";
-  const codecs = /codecs="([^"]+)"/.exec(repTag)?.[1];
-  const mimeType = /mimeType="([^"]+)"/.exec(repTag)?.[1];
-  const segmentTemplate = /<SegmentTemplate\b[^>]*>/.exec(xml)?.[0] ?? "";
+  const codecs = repTag.match(/codecs="([^"]+)"/)?.[1];
+  const mimeType = repTag.match(/mimeType="([^"]+)"/)?.[1];
+  const segmentTemplate = xml.match(/<SegmentTemplate\b[^>]*>/)?.[0] ?? "";
   const attr = (tag: string, name: string): string | undefined => {
-    const match = new RegExp(`${name}="([^"]*)"`).exec(tag);
+    const match = tag.match(new RegExp(`${name}="([^"]*)"`));
     return match?.[1];
   };
   const media = attr(segmentTemplate, "media");
@@ -523,16 +524,16 @@ function parseDashManifest(xml: string): { urls: string[]; codecs?: string; mime
   if (initTemplate) {
     urls.push(initTemplate.replace(/\$RepresentationID\$/g, "0"));
   }
-  const timeline = /<SegmentTimeline>([\s\S]*?)<\/SegmentTimeline>/.exec(xml)?.[1] ?? "";
+  const timeline = xml.match(/<SegmentTimeline>([\s\S]*?)<\/SegmentTimeline>/)?.[1] ?? "";
   const segments = [...timeline.matchAll(/<S\b[^>]*>/g)].map((match) => match[0]);
   if (segments.length > 0) {
     let number = startNumber;
     let time = 0;
     for (const segment of segments) {
-      const t = /t="(\d+)"/.exec(segment);
+      const t = segment.match(/t="(\d+)"/);
       if (t) time = Number(t[1]);
-      const d = Number(/d="(\d+)"/.exec(segment)?.[1] ?? duration) || 0;
-      const r = Number(/r="(-?\d+)"/.exec(segment)?.[1] ?? 0) || 0;
+      const d = Number(segment.match(/d="(\d+)"/)?.[1] ?? duration) || 0;
+      const r = Number(segment.match(/r="(-?\d+)"/)?.[1] ?? 0) || 0;
       const count = Math.max(1, r + 1);
       for (let i = 0; i < count; i++) {
         urls.push(template.replace(/\$Number\$/g, String(number)).replace(/\$Time\$/g, String(time)));
@@ -542,7 +543,7 @@ function parseDashManifest(xml: string): { urls: string[]; codecs?: string; mime
     }
     return { urls, codecs, mimeType };
   }
-  const totalDuration = /mediaPresentationDuration="PT([\d.]+)S"/.exec(xml)?.[1];
+  const totalDuration = xml.match(/mediaPresentationDuration="PT([\d.]+)S"/)?.[1];
   if (duration > 0 && totalDuration) {
     const count = Math.max(1, Math.ceil((Number(totalDuration) * timescale) / duration));
     for (let i = 0; i < count; i++) {

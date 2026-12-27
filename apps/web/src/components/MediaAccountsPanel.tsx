@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQueries, type UseQueryResult } from "@tanstack/react-query";
-import { api, useMutate } from "../api.js";
+import { api as apiRequest, useMutate } from "../api.js";
 import { navigate } from "../App.js";
 import { type Connection, type MediaAccountRow, type MediaIdentity, type Member, connectionPath, usePeopleData } from "../people.js";
 import { MediaUserImportModal } from "./MediaUserImportModal.js";
@@ -22,14 +22,14 @@ function useServerDirectories(connections: Connection[]) {
   const accounts = useQueries({
     queries: connections.map((connection) => ({
       queryKey: ["media-accounts", connection.id],
-      queryFn: () => api<AccountsResponse>(connectionPath(connection.id, "accounts")),
+      queryFn: () => apiRequest<AccountsResponse>(connectionPath(connection.id, "accounts")),
     })),
     combine: (results) => keyedById(connections, results),
   });
   const names = useQueries({
     queries: connections.map((connection) => ({
       queryKey: ["media-server-users", connection.id],
-      queryFn: () => api<{ users: string[] }>(connectionPath(connection.id, "users")),
+      queryFn: () => apiRequest<{ users: string[] }>(connectionPath(connection.id, "users")),
     })),
     combine: (results) => keyedById(connections, results),
   });
@@ -145,12 +145,12 @@ function LinkedAccounts({
   const report = (err: Error) => toast("error", err.message);
   const link = useMutate(
     ({ userId, account }: { userId: string; account: MediaAccountRow }) =>
-      api(`/users/${userId}/media-identities`, { method: "POST", body: { connectionId, providerUserId: account.providerUserId, username: account.username } }),
+      apiRequest(`/users/${userId}/media-identities`, { method: "POST", body: { connectionId, providerUserId: account.providerUserId, username: account.username } }),
     { invalidate, onSuccess: (_, vars) => toast("ok", `${vars.account.username} linked to ${nameOf(vars.userId)}`), onError: report },
   );
   const unlink = useMutate(
     ({ userId, identityId, username }: { userId: string; identityId: string; username: string }) =>
-      api(`/users/${userId}/media-identities/${identityId}`, { method: "DELETE" }),
+      apiRequest(`/users/${userId}/media-identities/${identityId}`, { method: "DELETE" }),
     { invalidate, onSuccess: (_, vars) => toast("ok", `${vars.username} unlinked`), onError: report },
   );
   const unmap = useMutate(
@@ -158,7 +158,7 @@ function LinkedAccounts({
       const userMap = { ...connection.userMap };
       delete userMap[account.username];
       delete userMap[account.providerUserId];
-      return api(connectionPath(connectionId, "user-map"), { method: "PATCH", body: { userMap } });
+      return apiRequest(connectionPath(connectionId, "user-map"), { method: "PATCH", body: { userMap } });
     },
     { invalidate, onSuccess: (_, account) => toast("ok", `${account.username} unlinked`), onError: report },
   );
@@ -245,7 +245,7 @@ function RecordedNames({
       const userMap = { ...connection.userMap };
       if (userId) userMap[name] = userId;
       else delete userMap[name];
-      return api(connectionPath(connection.id, "user-map"), { method: "PATCH", body: { userMap } });
+      return apiRequest(connectionPath(connection.id, "user-map"), { method: "PATCH", body: { userMap } });
     },
     {
       invalidate: [["media-servers"], ["media-accounts"]],

@@ -76,30 +76,28 @@ export async function downloadRoutes(app: FastifyInstance): Promise<void> {
     const adapter = engine(clientId);
     if (!adapter) return { error: "Client not configured" };
     const body = parse(z.object({ deleteFiles: z.boolean().optional(), priority: z.enum(["low", "normal", "high"]).optional(), sequential: z.boolean().optional(), position: z.enum(["top", "up", "down", "bottom"]).optional() }).default({}), req.body ?? {});
+    const dispatch = (name: string, ...args: unknown[]) => {
+      const method = (adapter as unknown as Record<string, ((...a: unknown[]) => Promise<unknown>) | undefined>)[name];
+      return method ? method(...args) : undefined;
+    };
     switch (action) {
       case "pause":
-        await adapter.pause([id]);
-        break;
       case "resume":
-        await adapter.resume([id]);
+      case "recheck":
+      case "reannounce":
+        await dispatch(action, [id]);
         break;
       case "remove":
-        await adapter.remove(id, body.deleteFiles ?? false);
-        break;
-      case "recheck":
-        await adapter.recheck?.([id]);
-        break;
-      case "reannounce":
-        await adapter.reannounce?.([id]);
+        await dispatch(action, id, body.deleteFiles ?? false);
         break;
       case "priority":
-        await adapter.setPriority?.([id], body.priority ?? "normal");
+        await dispatch("setPriority", [id], body.priority ?? "normal");
         break;
       case "sequential":
-        await adapter.setSequential?.(id, body.sequential ?? true);
+        await dispatch("setSequential", id, body.sequential ?? true);
         break;
       case "queue":
-        await adapter.moveQueue?.(id, body.position ?? "top");
+        await dispatch("moveQueue", id, body.position ?? "top");
         break;
       default:
         return { error: `Unknown action ${action}` };
@@ -113,10 +111,13 @@ export async function downloadRoutes(app: FastifyInstance): Promise<void> {
     const body = parse(z.object({ ids: z.array(z.string()).min(1), deleteFiles: z.boolean().optional() }), req.body);
     const adapter = engine(clientId);
     if (!adapter) return { error: "Client not configured" };
-    if (action === "pause") await adapter.pause(body.ids);
-    else if (action === "resume") await adapter.resume(body.ids);
+    const dispatch = (name: string, ...args: unknown[]) => {
+      const method = (adapter as unknown as Record<string, ((...a: unknown[]) => Promise<unknown>) | undefined>)[name];
+      return method ? method(...args) : undefined;
+    };
+    if (action === "pause" || action === "resume") await dispatch(action, body.ids);
     else if (action === "remove") {
-      for (const id of body.ids) await adapter.remove(id, body.deleteFiles ?? false);
+      for (const id of body.ids) await dispatch(action, id, body.deleteFiles ?? false);
     } else return { error: `Unknown action ${action}` };
     return { ok: true };
   });

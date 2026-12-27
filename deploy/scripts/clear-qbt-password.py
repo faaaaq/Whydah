@@ -2,6 +2,8 @@
 temporary password on next start (used to recover from a bad manual hash)."""
 import configparser
 import glob
+import io
+from pathlib import Path
 
 PREFIX = "WebUI" + "\\"
 KEYS = (PREFIX + "Username", PREFIX + "Password_PBKDF2")
@@ -22,8 +24,9 @@ def main() -> int:
         for key in KEYS:
             if parser.has_option("Preferences", key):
                 parser.remove_option("Preferences", key)
-    with open(path, "w") as fh:
-        parser.write(fh)
+    out = io.StringIO()
+    parser.write(out)
+    Path(path).write_text(out.getvalue(), encoding="utf-8")
     print("cleared", path)
     return 0
 

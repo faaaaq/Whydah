@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import { readdir, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
-const exec = promisify(execFile);
+const execFileAsync = promisify(execFile);
 const SEVEN_ZIP = process.env.WHYDAH_7Z ?? "7z";
 const ARCHIVE_EXT = /\.(rar|7z|zip|tar|tgz|tar\.gz)$/i;
 
@@ -18,7 +18,7 @@ function isFirstVolume(name: string): boolean {
   if (!ARCHIVE_EXT.test(lower)) return false;
   if (/\.r\d{2}$/.test(lower)) return false; // old-style multi-part RAR: only .rar is the entry point
   if (/\.7z\.\d{3}$/.test(lower)) return lower.endsWith(".001");
-  const part = /\.part(\d+)\.rar$/.exec(lower);
+  const part = lower.match(/\.part(\d+)\.rar$/);
   if (part && Number(part[1]) !== 1) return false;
   return true;
 }
@@ -78,7 +78,7 @@ export async function unpackArchives(
 ): Promise<UnpackResult> {
   const command = opts.command ?? [SEVEN_ZIP];
   const run = (args: string[], options: { timeout: number; maxBuffer: number }) =>
-    exec(command[0]!, [...command.slice(1), ...args], options);
+    execFileAsync(command[0]!, [...command.slice(1), ...args], options);
   const result: UnpackResult = { extracted: [], failed: [], skipped: [] };
   let root = path;
   let initial: string[] = [];

@@ -58,13 +58,13 @@ const HOME_CANDIDATES: { route: Route; path: string; label: string }[] = [
 
 export function App() {
   // Path and query together: a "?view=…" link on the current page must re-render it.
-  const [location, setLocation] = useState(() => `${window.location.pathname}${window.location.search}`);
+  const [location, setRouteLocation] = useState(() => `${window.location.pathname}${window.location.search}`);
   const [authVersion, setAuthVersion] = useState(0);
   const auth = useApi<AuthStatus>(["auth"], "/auth/status", { refetchInterval: 0 });
   const modules = useApi<ModulesResponse>(["modules"], "/modules", { enabled: auth.data?.authenticated === true });
 
   useEffect(() => {
-    const onPop = () => setLocation(`${window.location.pathname}${window.location.search}`);
+    const onPop = () => setRouteLocation(`${window.location.pathname}${window.location.search}`);
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);

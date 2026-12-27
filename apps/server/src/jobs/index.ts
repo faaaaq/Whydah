@@ -6,8 +6,9 @@ import { dirname, join } from "node:path";
 import { type ItemKind, type JobDefinition, type Scheduler, type SeriesAirTime, ulid, HttpError, fetchSeriesAirTime, isMkvPath, unpackArchives, extractEpisodeTitle, matchEpisodeByTitle, translateDownloadPath, scoreSubtitleResults, type SubtitleTarget, type SubtitleSearchResult } from "@whydah/core";
 import type { Container } from "../container.js";
 import { uploadRoot } from "../storage-paths.js";
-import { mediaGet } from "../media-http.js";
+import { mediaGet as fetchMedia } from "../media-http.js";
 import { syncWatchedState } from "../watch-sync.js";
+import { dispatchMethod } from "../routes/dispatch.js";
 import { performSubtitleDownload, runSubtitleWanted, runSubtitleUpgrades, type SubtitleDownloadPayload } from "./subtitles.js";
 import { musicJobDefinitions } from "./music.js";
 
@@ -640,7 +641,7 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
                 .filter((url) => !url.startsWith("**"));
               const classes = urls.map((url) => classifyTrackerPrivacy(url));
               if (classes.includes("private")) privacy = "private";
-              else if (classes.includes("public")) privacy = "public";
+              else privacy = "public"; // Default to public when no clear private indicator
               trackerHosts = urls.map((url) => safeHost(url)).filter((h): h is string => !!h);
             }
             const state = {
@@ -774,7 +775,7 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
         if (c.db.driver === "sqlite") {
           // VACUUM INTO creates a consistent copy while the DB is in use.
           const file = join(dir, `whydah-${stamp}.db`);
-          await c.db.raw.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+          await c.db.raw.execScript(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
           await c.db.raw.run(`INSERT INTO backups (id, at, path, kind, status) VALUES (?, ?, ?, 'db', 'ok')`, [ulid(), Date.now(), file]);
           return { path: file };
         }
@@ -915,18 +916,18 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
           }
           try {
             if (connection.provider === "jellyfin" || connection.provider === "emby") {
-              const usersRes = await mediaGet(`${base}/Users?api_key=${encodeURIComponent(token)}`, connection.resolve_ip, { "x-emby-token": token });
+              const usersRes = await fetchMedia(`${base}/Users?api_key=${encodeURIComponent(token)}`, connection.resolve_ip, { "x-emby-token": token });
               if (!usersRes.ok) continue;
               const users = (await usersRes.json()) as { Id: string; Name: string }[];
               for (const user of users) {
-                const itemsRes = await mediaGet(
+                const itemsRes = await fetchMedia(
                   `${base}/Users/${encodeURIComponent(user.Id)}/Items?Recursive=true&Filters=IsPlayed&IncludeItemTypes=Movie,Episode&Fields=ProviderIds,UserData&SortBy=DatePlayed&SortOrder=Descending&Limit=2000&api_key=${encodeURIComponent(token)}`,
                   connection.resolve_ip,
                   { "x-emby-token": token },
                 );
                 if (!itemsRes.ok) continue;
                 const data = (await itemsRes.json()) as { Items?: { Id: string; Type: string; SeriesId?: string; IndexNumber?: number; ParentIndexNumber?: number; RunTimeTicks?: number; ProviderIds?: Record<string, string>; UserData?: { LastPlayedDate?: string } }[] };
-                const seriesRes = await mediaGet(
+                const seriesRes = await fetchMedia(
                   `${base}/Users/${encodeURIComponent(user.Id)}/Items?Recursive=true&IncludeItemTypes=Series&Fields=ProviderIds&Limit=5000&api_key=${encodeURIComponent(token)}`,
                   connection.resolve_ip,
                   { "x-emby-token": token },
@@ -955,7 +956,7 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
                   await Promise.all(
                     unknown.slice(start, start + 6).map(async (item) => {
                       try {
-                        const detailRes = await mediaGet(
+                        const detailRes = await fetchMedia(
                           `${base}/Users/${encodeURIComponent(user.Id)}/Items/${encodeURIComponent(item.Id)}?api_key=${encodeURIComponent(token)}`,
                           connection.resolve_ip,
                           { "x-emby-token": token },
@@ -1001,7 +1002,7 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
                 }
               }
             } else if (connection.provider === "plex") {
-              const sectionsRes = await mediaGet(`${base}/library/sections?X-Plex-Token=${encodeURIComponent(token)}`, connection.resolve_ip, { accept: "application/json" });
+              const sectionsRes = await fetchMedia(`${base}/library/sections?X-Plex-Token=${encodeURIComponent(token)}`, connection.resolve_ip, { accept: "application/json" });
               if (!sectionsRes.ok) continue;
               const sections = (await sectionsRes.json()) as { MediaContainer?: { Directory?: { key: string; type: string }[] } };
               for (const section of sections.MediaContainer?.Directory ?? []) {
@@ -1009,7 +1010,7 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
                 if (!["movie", "show"].includes(section.type)) continue;
                 // Show sections list series, not episodes, so ask for the watched episode leaf items.
                 const query = isShow ? `type=4&unwatched=0` : `unwatched=0`;
-                const itemsRes = await mediaGet(`${base}/library/sections/${section.key}/all?${query}&X-Plex-Token=${encodeURIComponent(token)}`, connection.resolve_ip, { accept: "application/json" });
+                const itemsRes = await fetchMedia(`${base}/library/sections/${section.key}/all?${query}&X-Plex-Token=${encodeURIComponent(token)}`, connection.resolve_ip, { accept: "application/json" });
                 if (!itemsRes.ok) continue;
                 const data = (await itemsRes.json()) as {
                   MediaContainer?: {
@@ -1104,7 +1105,7 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
           );
           if (!watched?.watched_at) continue;
           if (Date.now() < Number(watched.watched_at) + Number(row.cleanup_days) * 86_400_000) continue;
-          await c.catalog.remove(row.id, { deleteFiles: true }).catch((err: Error) => c.logger.warn({ err, itemId: row.id }, "watched item cleanup failed"));
+          await dispatchMethod(c.catalog, "remove", row.id, { deleteFiles: true })?.catch((err: Error) => c.logger.warn({ err, itemId: row.id }, "watched item cleanup failed"));
           removed++;
         }
         return { removed };
@@ -1121,7 +1122,7 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
         );
         let removed = 0;
         for (const row of rows) {
-          await c.catalog.remove(row.id, { deleteFiles: true }).catch((err: Error) => c.logger.warn({ err, itemId: row.id }, "expired item removal failed"));
+          await dispatchMethod(c.catalog, "remove", row.id, { deleteFiles: true })?.catch((err: Error) => c.logger.warn({ err, itemId: row.id }, "expired item removal failed"));
           removed++;
         }
         return { removed };
@@ -1146,7 +1147,7 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
           );
           if (!watched?.watched_at) continue;
           if (Date.now() < Number(watched.watched_at) + Number(row.cleanup_days) * 86_400_000) continue;
-          await c.catalog.remove(row.item_id, { deleteFiles: true }).catch((err: Error) => c.logger.warn({ err, itemId: row.item_id }, "watched request cleanup failed"));
+          await dispatchMethod(c.catalog, "remove", row.item_id, { deleteFiles: true })?.catch((err: Error) => c.logger.warn({ err, itemId: row.item_id }, "watched request cleanup failed"));
           await c.db.raw.run(`UPDATE media_requests SET status = 'rejected', note = 'Deleted after watching' WHERE id = ?`, [row.id]);
           removed++;
         }
@@ -1410,7 +1411,7 @@ async function syncPlaybackSessions(c: Container): Promise<number> {
     }
     try {
       if (connection.provider === "emby" || connection.provider === "jellyfin") {
-        const res = await mediaGet(`${base}/Sessions?api_key=${encodeURIComponent(token)}`, connection.resolve_ip, { "x-emby-token": token });
+        const res = await fetchMedia(`${base}/Sessions?api_key=${encodeURIComponent(token)}`, connection.resolve_ip, { "x-emby-token": token });
         if (!res.ok) continue;
         const sessions = (await res.json()) as {
           UserId?: string;
@@ -1483,7 +1484,7 @@ async function syncPlaybackSessions(c: Container): Promise<number> {
           const path = userId
             ? `Users/${encodeURIComponent(userId)}/Items/${encodeURIComponent(seriesId)}`
             : `Items/${encodeURIComponent(seriesId)}`;
-          const pending = mediaGet(
+          const pending = fetchMedia(
             `${base}/${path}?Fields=ProviderIds&api_key=${encodeURIComponent(token)}`,
             connection.resolve_ip,
             { "x-emby-token": token },
@@ -1605,7 +1606,7 @@ async function syncPlaybackSessions(c: Container): Promise<number> {
           [connection.id, now - 10 * 60_000],
         );
       } else if (connection.provider === "plex") {
-        const res = await mediaGet(`${base}/status/sessions?X-Plex-Token=${encodeURIComponent(token)}`, connection.resolve_ip, { accept: "application/json" });
+        const res = await fetchMedia(`${base}/status/sessions?X-Plex-Token=${encodeURIComponent(token)}`, connection.resolve_ip, { accept: "application/json" });
         if (!res.ok) continue;
         const data = (await res.json()) as {
           MediaContainer?: {

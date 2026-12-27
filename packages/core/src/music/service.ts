@@ -42,6 +42,7 @@ export interface MusicServiceDeps {
   ffmpegPath?: string;
   ffprobePath?: string;
   fpcalcPath?: string;
+  ytdlpPath?: string;
   events?: EventBus;
 }
 
@@ -159,6 +160,7 @@ export class MusicService {
       storageDir: deps.storageDir ?? process.env.WHYDAH_STORAGE_DIR ?? "/storage",
       ffmpegPath: deps.ffmpegPath,
       ffprobePath: deps.ffprobePath,
+      ytdlpPath: deps.ytdlpPath,
       getIntegration: (kind) => this.getIntegration(kind),
       saveIntegration: (kind, value) => this.saveIntegration(kind, value),
       deleteIntegration: (kind) => this.deleteIntegration(kind),

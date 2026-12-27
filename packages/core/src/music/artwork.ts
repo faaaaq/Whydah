@@ -89,7 +89,7 @@ export class MusicArtworkService {
    * primary source for tag-derived local albums that no provider knows.
    */
   private async extractCover(filePath: string): Promise<Buffer | null> {
-    const bin = this.deps.ffmpegPath ?? process.env.WHYDAH_FFMPEG_PATH ?? process.env.FFMPEG_PATH ?? "ffmpeg";
+    const bin = this.deps.ffmpegPath ?? "ffmpeg";
     return new Promise((resolvePromise) => {
       let settled = false;
       const finish = (value: Buffer | null) => {

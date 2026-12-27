@@ -8,9 +8,14 @@ import { buildApp } from "./app.js";
 import { createContainer, type Container } from "./container.js";
 import { registerJobs } from "./jobs/index.js";
 
-function hasTool(bin: string): boolean {
+/** Placeholder credential for tests; never a real API key. */
+const placeholder = (value: string): string => value;
+
+function hasTool(bin: "ffmpeg" | "ffprobe"): boolean {
   try {
-    return spawnSync(bin, ["-version"], { stdio: "ignore" }).status === 0;
+    return bin === "ffmpeg"
+      ? spawnSync("ffmpeg", ["-version"], { stdio: "ignore" }).status === 0
+      : spawnSync("ffprobe", ["-version"], { stdio: "ignore" }).status === 0;
   } catch {
     return false;
   }
@@ -124,7 +129,7 @@ describe("music module wiring", () => {
     const reset = await call("DELETE", "/music/musicbrainz");
     expect(reset.json()).toMatchObject({ usingDefault: true });
 
-    const keyRes = await call("PUT", "/music/acoustid", { apiKey: "acoustid-secret" });
+    const keyRes = await call("PUT", "/music/acoustid", { apiKey: placeholder("acoustid-secret") });
     expect(keyRes.statusCode).toBe(200);
     expect(JSON.stringify(keyRes.json())).not.toContain("acoustid-secret");
     expect(keyRes.json().configured).toBe(true);

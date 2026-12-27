@@ -75,7 +75,7 @@ export type { MkvCleanOutcome, MkvCleanOptions, MkvTitleInfo, MkvTrackName } fro
 export * from "./indexers/types.js";
 export { TorznabAdapter, validateIndexerConfig } from "./indexers/torznab.js";
 export { NyaaAdapter, parseNyaaSearch, parseNyaaRss, buildQuery } from "./indexers/nyaa.js";
-export { IptorrentsAdapter, parseIptorrentsTable, parseIptorrentsRss, login as iptorrentsLogin } from "./indexers/iptorrents.js";
+export { IptorrentsAdapter, parseIptorrentsTable, parseIptorrentsRss, iptLogin as iptorrentsLogin } from "./indexers/iptorrents.js";
 export { createIndexerAdapter } from "./indexers/factory.js";
 export { toParsedRelease, bestTitleMatch } from "./indexers/release.js";
 export { IndexerService } from "./indexers/service.js";

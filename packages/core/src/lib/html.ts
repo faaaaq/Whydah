@@ -64,9 +64,9 @@ export function absoluteUrl(base: string, href: string): string {
 /** Extracts the info hash from a magnet link (hex or base32). */
 export function magnetInfoHash(magnet: string | undefined): string | undefined {
   if (!magnet) return undefined;
-  const hex = /xt=urn:btih:([a-f0-9]{40})/i.exec(magnet)?.[1];
+  const hex = magnet.match(/xt=urn:btih:([a-f0-9]{40})/i)?.[1];
   if (hex) return hex.toLowerCase();
-  const b32 = /xt=urn:btih:([a-z2-7]{32})/i.exec(magnet)?.[1];
+  const b32 = magnet.match(/xt=urn:btih:([a-z2-7]{32})/i)?.[1];
   if (!b32) return undefined;
   // Base32 → hex for a stable id.
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";

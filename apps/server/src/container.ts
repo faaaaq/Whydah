@@ -359,6 +359,7 @@ export async function createContainer(config: ServerConfig): Promise<Container> 
     ffmpegPath: config.ffmpegPath,
     ffprobePath: config.ffprobePath,
     fpcalcPath: process.env.WHYDAH_FPCALC_PATH,
+    ytdlpPath: process.env.WHYDAH_YTDLP_PATH,
     events,
   });
   await music.init();

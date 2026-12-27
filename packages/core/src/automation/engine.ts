@@ -122,12 +122,12 @@ export class AutomationEngine {
     for (const rule of rules) {
       const context = { ...(event.payload as Record<string, unknown>), eventType: event.type };
       if (rule.conditions && !conditionsMatch(rule.conditions, context)) continue;
-      await this.run(rule, context);
+      await this.runRule(rule, context);
     }
   }
 
   /** Executes a rule against a context (also used by dry-run and tests). */
-  async run(rule: AutomationRule, context: Record<string, unknown>): Promise<{ executed: string[]; skipped: string[] }> {
+  async runRule(rule: AutomationRule, context: Record<string, unknown>): Promise<{ executed: string[]; skipped: string[] }> {
     const executed: string[] = [];
     const skipped: string[] = [];
     for (const action of rule.actions) {

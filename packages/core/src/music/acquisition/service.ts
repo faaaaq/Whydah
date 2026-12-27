@@ -70,6 +70,7 @@ export interface AcquisitionDeps {
   storageDir: string;
   ffmpegPath?: string;
   ffprobePath?: string;
+  ytdlpPath?: string;
   getIntegration<T>(kind: string): Promise<T | null>;
   saveIntegration(kind: string, value: unknown): Promise<void>;
   deleteIntegration(kind: string): Promise<void>;
@@ -108,7 +109,7 @@ export class MusicAcquisitionService {
   private externalTidal: ExternalTidalProvider | null = null;
 
   constructor(private readonly deps: AcquisitionDeps) {
-    this.youtubeDefault = new YouTubeAudioSource({ executable: process.env.WHYDAH_YTDLP_PATH });
+    this.youtubeDefault = new YouTubeAudioSource({ executable: this.deps.ytdlpPath });
     this.youtube = this.youtubeDefault;
   }
 
@@ -943,12 +944,12 @@ export class MusicAcquisitionService {
     if (detected.provider === "youtube") {
       // YouTube video previews may consult Tidal for canonical metadata.
       try {
-        return await previewLink(input, { tidal: this.tidalSource(), youtubedlpPath: process.env.WHYDAH_YTDLP_PATH });
+        return await previewLink(input, { tidal: this.tidalSource(), youtubedlpPath: this.deps.ytdlpPath });
       } catch {
         // fall through to generic preview without tidal metadata
       }
     }
-    return previewLink(input, { youtubedlpPath: process.env.WHYDAH_YTDLP_PATH });
+    return previewLink(input, { youtubedlpPath: this.deps.ytdlpPath });
   }
 
   async createLinkAcquisition(input: {

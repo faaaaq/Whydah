@@ -4,6 +4,7 @@ Run on the host while the torrent container is stopped:
     python3 patch-qbt-conf.py /tmp/qbt.conf '<@ByteArray(...) hash>'
 """
 import sys
+from pathlib import Path
 
 USER_KEY = "WebUI" + "\\" + "Username"
 PASS_KEY = "WebUI" + "\\" + "Password_PBKDF2"
@@ -14,7 +15,7 @@ def main() -> int:
         print("usage: patch-qbt-conf.py <conf> <hash>")
         return 2
     path, hash_value = sys.argv[1], sys.argv[2]
-    lines = open(path).read().splitlines()
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
     out, in_prefs = [], False
     for line in lines:
         if line.strip() == "[Preferences]":
@@ -30,8 +31,7 @@ def main() -> int:
         out += ["", "[Preferences]"]
     idx = out.index("[Preferences]")
     out[idx + 1:idx + 1] = [USER_KEY + "=admin", PASS_KEY + "=" + hash_value]
-    with open(path, "w") as fh:
-        fh.write("\n".join(out) + "\n")
+    Path(path).write_text("\n".join(out) + "\n", encoding="utf-8")
     print([line for line in out if line.startswith("WebUI")][:2])
     return 0
 

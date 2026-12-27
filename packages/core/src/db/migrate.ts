@@ -34,7 +34,7 @@ export function loadMigrations(dir: string, dialect: "sqlite" | "postgres" = "sq
 export async function migrate(db: Db, migrationsDir: string): Promise<string[]> {
   const migrations = loadMigrations(migrationsDir, db.driver === "postgres" ? "postgres" : "sqlite");
   const applied: string[] = [];
-  await db.raw.exec(MIGRATION_TABLE);
+  await db.raw.execScript(MIGRATION_TABLE);
 
   // Serialize concurrent migration attempts (app + worker booting together).
   await db.raw.transaction(async () => {
@@ -71,7 +71,7 @@ export async function migrate(db: Db, migrationsDir: string): Promise<string[]> 
         .split(/;\s*\n/)
         .map((s) => s.trim())
         .filter(Boolean);
-      for (const stmt of statements) await db.raw.exec(stmt.endsWith(";") ? stmt : `${stmt};`);
+      for (const stmt of statements) await db.raw.execScript(stmt.endsWith(";") ? stmt : `${stmt};`);
       await db.raw.run(`INSERT INTO schema_meta (key, value) VALUES (?, ?)`, [
         `migration:${m.name}`,
         m.checksum,

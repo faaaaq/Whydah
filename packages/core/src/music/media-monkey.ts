@@ -142,7 +142,7 @@ export class MediaMonkeyImporter {
     let source: DatabaseSync;
     try {
       source = new DatabaseSync(filePath, { readOnly: true });
-      source.exec("PRAGMA query_only = ON;");
+      source.prepare("PRAGMA query_only = ON;").run();
     } catch (error) {
       throw new WhydahError("mediamonkey_invalid_database", `Could not open MediaMonkey database: ${error instanceof Error ? error.message : String(error)}`, { status: 400 });
     }

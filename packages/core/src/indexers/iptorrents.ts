@@ -173,7 +173,7 @@ export class IptorrentsAdapter implements IndexerAdapter {
       );
     }
     try {
-      this.cookies = await login(this.base, username, password);
+      this.cookies = await iptLogin(this.base, username, password);
     } catch {
       throw new WhydahError(
         "ipt_login_failed",
@@ -199,7 +199,7 @@ export class IptorrentsAdapter implements IndexerAdapter {
 }
 
 /** Performs the login form POST and returns a Cookie header. */
-export async function login(base: string, username: string, password: string): Promise<string> {
+export async function iptLogin(base: string, username: string, password: string): Promise<string> {
   const body = new URLSearchParams({ username, password, submit: "Log in", torrents: "1" });
   const res = await fetch(`${base}/do-login.php`, {
     method: "POST",

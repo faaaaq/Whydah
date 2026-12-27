@@ -10,8 +10,10 @@ import base64
 import configparser
 import glob
 import hashlib
+import io
 import os
 import sys
+from pathlib import Path
 
 PREFIX = "WebUI" + "\\"
 USERNAME_KEY = PREFIX + "Username"
@@ -29,7 +31,7 @@ def main() -> int:
         return 1
     path = files[0]
     salt = os.urandom(16)
-    key = hashlib.pbkdf2_hmac("sha512", sys.argv[1].encode(), salt, 100_000)
+    key = hashlib.pbkdf2_hmac("sha512", sys.argv[1].encode(), salt, 100000)
     value = "@ByteArray(" + base64.b64encode(salt + key).decode() + ")"
 
     parser = configparser.ConfigParser()
@@ -40,8 +42,9 @@ def main() -> int:
     parser.set("Preferences", USERNAME_KEY, "admin")
     parser.set("Preferences", PASSWORD_KEY, value)
     parser.set("Preferences", LOCALAUTH_KEY, "false")
-    with open(path, "w") as fh:
-        parser.write(fh)
+    out = io.StringIO()
+    parser.write(out)
+    Path(path).write_text(out.getvalue(), encoding="utf-8")
     print("password set in", path)
     return 0
 
