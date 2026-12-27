@@ -33,7 +33,7 @@ RUN mkdir -p apps/server/dist/node_modules && cd apps/server \
 # Pin one of upstream's monthly builds. Its daily autobuilds are deleted again
 # after about two weeks, which broke the 1.4.0 image build on 2026-12-26; the
 # monthly ones stay downloadable for months.
-FROM ubuntu:24.04 AS media
+FROM ubuntu:24.10 AS media
 ADD --checksum=sha256:e74164b65c9ea1487ace76af2c1ff7b3b1476bd4d62bd584b0fd986e0a8f3222 \
     https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-shared-8.1.tar.xz \
     /tmp/ffmpeg.tar.xz
@@ -45,7 +45,7 @@ RUN apt-get update \
  && rm /tmp/ffmpeg.tar.xz
 
 # ── Base runtime: app + media CLI. No engines, VPN packages or capabilities. ──
-FROM ubuntu:24.04 AS base
+FROM ubuntu:24.10 AS base
 ARG WHYDAH_VERSION
 # Intel/QSV VAAPI runtime is small and covers the common iGPU case. AMD's
 # Mesa VAAPI driver pulls LLVM/gallium (~180 MB), so it is opt-in at build time.
