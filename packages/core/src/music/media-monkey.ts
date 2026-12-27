@@ -2,95 +2,31 @@ import { DatabaseSync } from "node:sqlite";
 import type { Db } from "../db/index.js";
 import { WhydahError } from "../lib/errors.js";
 import { ulid } from "../lib/ids.js";
-
 type Row = Record<string, unknown>;
-
-export interface MediaMonkeyImportOptions {
-  importRatings?: boolean;
-  importPlaylists?: boolean;
-}
-
+export interface MediaMonkeyImportOptions { importRatings?: boolean; importPlaylists?: boolean; }
 export interface MediaMonkeyImportResult {
   songs: { total: number; matched: number; unmatched: number };
   ratings: { imported: number; unchanged: number; unmatched: number; ignored: number };
-  playlists: {
-    total: number;
-    created: number;
-    updated: number;
-    unchanged: number;
-    skipped: number;
-    tracksAdded: number;
-    tracksMatched: number;
-    tracksUnmatched: number;
-  };
+  playlists: { total: number; created: number; updated: number; unchanged: number; skipped: number; tracksAdded: number; tracksMatched: number; tracksUnmatched: number; };
   unmatchedSongs: Array<{ title: string; artist: string; album: string }>;
 }
-
-interface SourceSong {
-  id: string;
-  title: string;
-  artist: string;
-  album: string;
-  path: string;
-  rating: number | null;
-  durationMs: number;
-}
-
-interface CatalogTrack {
-  id: string;
-  title: string;
-  artist: string;
-  album: string;
-  durationMs: number;
-  rating: number;
-  paths: string[];
-}
-
-function quoteIdent(name: string): string {
-  return `"${name.replace(/"/g, '""')}"`;
-}
-
+interface SourceSong { id: string; title: string; artist: string; album: string; path: string; rating: number | null; durationMs: number; }
+interface CatalogTrack { id: string; title: string; artist: string; album: string; durationMs: number; rating: number; paths: string[]; }
+function quoteIdent(name: string): string { return `"${name.replace(/"/g, '""')}"`; }
 function normalizeText(value: unknown): string {
-  return String(value ?? "")
-    .normalize("NFKD")
-    .replace(/\p{M}+/gu, "")
-    .toLowerCase()
-    .replace(/&/g, " and ")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim()
-    .replace(/^the\s+/, "");
+  return String(value ?? "").normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase().replace(/&/g, " and ").replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/^the\s+/, "");
 }
-
-function normalizePath(value: unknown): string {
-  return String(value ?? "").trim().replace(/\\/g, "/").replace(/\/+/g, "/").toLowerCase();
-}
-
-function pathParts(value: string): string[] {
-  return normalizePath(value).split("/").filter(Boolean);
-}
-
-function columnMap(columns: Row[]): Map<string, string> {
-  return new Map(columns.map((column) => [String(column.name).toLowerCase(), String(column.name)]));
-}
-
+function normalizePath(value: unknown): string { return String(value ?? "").trim().replace(/\\/g, "/").replace(/\/+/g, "/").toLowerCase(); }
+function pathParts(value: string): string[] { return normalizePath(value).split("/").filter(Boolean); }
+function columnMap(columns: Row[]): Map<string, string> { return new Map(columns.map((column) => [String(column.name).toLowerCase(), String(column.name)])); }
 function pickColumn(columns: Map<string, string>, candidates: string[]): string | undefined {
-  for (const candidate of candidates) {
-    const found = columns.get(candidate);
-    if (found) return found;
-  }
+  for (const candidate of candidates) { const found = columns.get(candidate); if (found) return found; }
   return undefined;
 }
-
-function tableInfo(source: DatabaseSync, table: string): Map<string, string> {
-  return columnMap(source.prepare(`PRAGMA table_info(${quoteIdent(table)})`).all() as Row[]);
-}
-
+function tableInfo(source: DatabaseSync, table: string): Map<string, string> { return columnMap(source.prepare(`PRAGMA table_info(${quoteIdent(table)})`).all() as Row[]); }
 function tablesOf(source: DatabaseSync): string[] {
-  return (source.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Row[])
-    .map((row) => String(row.name ?? ""))
-    .filter(Boolean);
+  return (source.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Row[]).map((row) => String(row.name ?? "")).filter(Boolean);
 }
-
 function buildTrackLookup(tracks: CatalogTrack[]) {
   const byMeta = new Map<string, CatalogTrack[]>();
   const byTitleArtist = new Map<string, CatalogTrack[]>();
@@ -121,7 +57,6 @@ function buildTrackLookup(tracks: CatalogTrack[]) {
   }
   return { byMeta, byTitleArtist, byTitle, byPath, byTail3, byTail2 };
 }
-
 function chooseCandidate(candidates: CatalogTrack[] | undefined, song: SourceSong): CatalogTrack | null {
   if (!candidates?.length) return null;
   const unique = [...new Map(candidates.map((track) => [track.id, track])).values()];
@@ -132,10 +67,8 @@ function chooseCandidate(candidates: CatalogTrack[] | undefined, song: SourceSon
   }
   return null;
 }
-
 export class MediaMonkeyImporter {
   constructor(private readonly deps: { db: Db }) {}
-
   async importDatabase(filePath: string, options: MediaMonkeyImportOptions = {}): Promise<MediaMonkeyImportResult> {
     const importRatings = options.importRatings !== false;
     const importPlaylists = options.importPlaylists !== false;
@@ -146,7 +79,6 @@ export class MediaMonkeyImporter {
     } catch (error) {
       throw new WhydahError("mediamonkey_invalid_database", `Could not open MediaMonkey database: ${error instanceof Error ? error.message : String(error)}`, { status: 400 });
     }
-
     try {
       const tables = tablesOf(source);
       const tableByLower = new Map(tables.map((table) => [table.toLowerCase(), table]));
@@ -166,27 +98,15 @@ export class MediaMonkeyImporter {
       const pathCol = pickColumn(songCols, ["path", "filepath", "file_path", "fullpath", "full_path"]);
       const filenameCol = pickColumn(songCols, ["filename", "file_name"]);
       const durationCol = pickColumn(songCols, ["songlength", "duration", "duration_ms", "length"]);
-
       const songRows = source.prepare(`SELECT * FROM ${quoteIdent(songsTable)}`).all() as Row[];
       const songs: SourceSong[] = songRows.map((row) => {
         const pathValue = pathCol ? String(row[pathCol] ?? "") : "";
         const filenameValue = filenameCol ? String(row[filenameCol] ?? "") : "";
-        const combinedPath = pathValue && filenameValue && !normalizePath(pathValue).endsWith(`/${normalizePath(filenameValue)}`)
-          ? `${pathValue.replace(/[\\/]$/, "")}/${filenameValue}`
-          : filenameValue || pathValue;
+        const combinedPath = pathValue && filenameValue && !normalizePath(pathValue).endsWith(`/${normalizePath(filenameValue)}`) ? `${pathValue.replace(/[\\/]$/, "")}/${filenameValue}` : filenameValue || pathValue;
         const rawRating = ratingCol ? Number(row[ratingCol]) : null;
         const rawDuration = durationCol ? Number(row[durationCol]) : 0;
-        return {
-          id: String(row[songIdCol] ?? ""),
-          title: String(row[titleCol] ?? ""),
-          artist: artistCol ? String(row[artistCol] ?? "") : "",
-          album: albumCol ? String(row[albumCol] ?? "") : "",
-          path: combinedPath,
-          rating: rawRating === null || !Number.isFinite(rawRating) ? null : rawRating,
-          durationMs: Number.isFinite(rawDuration) ? rawDuration : 0,
-        };
+        return { id: String(row[songIdCol] ?? ""), title: String(row[titleCol] ?? ""), artist: artistCol ? String(row[artistCol] ?? "") : "", album: albumCol ? String(row[albumCol] ?? "") : "", path: combinedPath, rating: rawRating === null || !Number.isFinite(rawRating) ? null : rawRating, durationMs: Number.isFinite(rawDuration) ? rawDuration : 0, };
       });
-
       const catalogRows = await this.deps.db.raw.all<Row>(
         `SELECT t.id, t.title, t.duration_ms, t.rating,
            al.title AS album_title, a.name AS artist_name
@@ -205,45 +125,24 @@ export class MediaMonkeyImporter {
         list.push(`${String(file.root ?? "")}/${String(file.relative_path ?? "")}`);
         pathsByTrack.set(trackId, list);
       }
-      const tracks: CatalogTrack[] = catalogRows.map((row) => ({
-        id: String(row.id),
-        title: String(row.title ?? ""),
-        artist: String(row.artist_name ?? ""),
-        album: String(row.album_title ?? ""),
-        durationMs: Number(row.duration_ms ?? 0) || 0,
-        rating: Number(row.rating ?? 0) || 0,
-        paths: pathsByTrack.get(String(row.id)) ?? [],
-      }));
+      const tracks: CatalogTrack[] = catalogRows.map((row) => ({ id: String(row.id), title: String(row.title ?? ""), artist: String(row.artist_name ?? ""), album: String(row.album_title ?? ""), durationMs: Number(row.duration_ms ?? 0) || 0, rating: Number(row.rating ?? 0) || 0, paths: pathsByTrack.get(String(row.id)) ?? [], }));
       const lookup = buildTrackLookup(tracks);
-
       const resolveSong = (song: SourceSong): CatalogTrack | null => {
         if (song.path) {
           const normalizedPath = normalizePath(song.path);
           const parts = pathParts(song.path);
-          const pathTries = [
-            lookup.byPath.get(normalizedPath),
-            parts.length >= 3 ? lookup.byTail3.get(parts.slice(-3).join("/")) : undefined,
-            parts.length >= 2 ? lookup.byTail2.get(parts.slice(-2).join("/")) : undefined,
-          ];
-          for (const candidate of pathTries) {
-            const chosen = chooseCandidate(candidate, song);
-            if (chosen) return chosen;
-          }
+          const pathTries = [ lookup.byPath.get(normalizedPath), parts.length >= 3 ? lookup.byTail3.get(parts.slice(-3).join("/")) : undefined, parts.length >= 2 ? lookup.byTail2.get(parts.slice(-2).join("/")) : undefined, ];
+          for (const candidate of pathTries) { const chosen = chooseCandidate(candidate, song); if (chosen) return chosen; }
         }
         const title = normalizeText(song.title);
         const artist = normalizeText(song.artist);
         const album = normalizeText(song.album);
-        for (const candidate of [
-          lookup.byMeta.get(`${title}|${artist}|${album}`),
-          lookup.byTitleArtist.get(`${title}|${artist}`),
-          lookup.byTitle.get(title),
-        ]) {
+        for (const candidate of [ lookup.byMeta.get(`${title}|${artist}|${album}`), lookup.byTitleArtist.get(`${title}|${artist}`), lookup.byTitle.get(title), ]) {
           const chosen = chooseCandidate(candidate, song);
           if (chosen) return chosen;
         }
         return null;
       };
-
       const matchedBySourceId = new Map<string, CatalogTrack>();
       const unmatchedSamples: Array<{ title: string; artist: string; album: string }> = [];
       for (const song of songs) {
@@ -251,14 +150,12 @@ export class MediaMonkeyImporter {
         if (track) matchedBySourceId.set(song.id, track);
         else if (unmatchedSamples.length < 25) unmatchedSamples.push({ title: song.title, artist: song.artist, album: song.album });
       }
-
       const result: MediaMonkeyImportResult = {
         songs: { total: songs.length, matched: matchedBySourceId.size, unmatched: songs.length - matchedBySourceId.size },
         ratings: { imported: 0, unchanged: 0, unmatched: 0, ignored: 0 },
         playlists: { total: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, tracksAdded: 0, tracksMatched: 0, tracksUnmatched: 0 },
         unmatchedSongs: unmatchedSamples,
       };
-
       if (importRatings && ratingCol) {
         const updates: Array<{ trackId: string; rating: number }> = [];
         for (const song of songs) {
@@ -274,15 +171,12 @@ export class MediaMonkeyImporter {
         const deduped = [...new Map(updates.map((entry) => [entry.trackId, entry])).values()];
         const now = Date.now();
         await this.deps.db.raw.transaction(async () => {
-          for (const update of deduped) {
-            await this.deps.db.raw.run(`UPDATE music_tracks SET rating = ?, updated_at = ? WHERE id = ?`, [update.rating, now, update.trackId]);
-          }
+          for (const update of deduped) { await this.deps.db.raw.run(`UPDATE music_tracks SET rating = ?, updated_at = ? WHERE id = ?`, [update.rating, now, update.trackId]); }
         });
         result.ratings.imported = deduped.length;
       } else if (importRatings) {
         result.ratings.ignored = songs.length;
       }
-
       if (importPlaylists) {
         const playlistsTable = tableByLower.get("playlists");
         if (playlistsTable) {
@@ -341,24 +235,15 @@ export class MediaMonkeyImporter {
               if (!existing) {
                 const id = ulid();
                 await this.deps.db.raw.transaction(async () => {
-                  await this.deps.db.raw.run(
-                    `INSERT INTO music_library_playlists (id, name, revision, created_at, updated_at) VALUES (?, ?, 1, ?, ?)`,
-                    [id, name, now, now],
-                  );
+                  await this.deps.db.raw.run(`INSERT INTO music_library_playlists (id, name, revision, created_at, updated_at) VALUES (?, ?, 1, ?, ?)`, [id, name, now, now],);
                   for (let index = 0; index < trackIds.length; index++) {
-                    await this.deps.db.raw.run(
-                      `INSERT INTO music_library_playlist_entries (playlist_id, track_id, position) VALUES (?, ?, ?)`,
-                      [id, trackIds[index], index + 1],
-                    );
+                    await this.deps.db.raw.run(`INSERT INTO music_library_playlist_entries (playlist_id, track_id, position) VALUES (?, ?, ?)`, [id, trackIds[index], index + 1],);
                   }
                 });
                 result.playlists.created++;
                 result.playlists.tracksAdded += trackIds.length;
               } else {
-                const currentRows = await this.deps.db.raw.all<{ track_id: string }>(
-                  `SELECT track_id FROM music_library_playlist_entries WHERE playlist_id = ? ORDER BY position ASC`,
-                  [existing.id],
-                );
+                const currentRows = await this.deps.db.raw.all<{ track_id: string }>(`SELECT track_id FROM music_library_playlist_entries WHERE playlist_id = ? ORDER BY position ASC`, [existing.id],);
                 const existingIds = new Set(currentRows.map((row) => row.track_id));
                 const missing = trackIds.filter((trackId) => !existingIds.has(trackId));
                 if (missing.length === 0) {
@@ -368,15 +253,9 @@ export class MediaMonkeyImporter {
                     let position = currentRows.length;
                     for (const trackId of missing) {
                       position++;
-                      await this.deps.db.raw.run(
-                        `INSERT INTO music_library_playlist_entries (playlist_id, track_id, position) VALUES (?, ?, ?)`,
-                        [existing.id, trackId, position],
-                      );
+                      await this.deps.db.raw.run(`INSERT INTO music_library_playlist_entries (playlist_id, track_id, position) VALUES (?, ?, ?)`, [existing.id, trackId, position],);
                     }
-                    await this.deps.db.raw.run(
-                      `UPDATE music_library_playlists SET revision = revision + 1, updated_at = ? WHERE id = ?`,
-                      [now, existing.id],
-                    );
+                    await this.deps.db.raw.run(`UPDATE music_library_playlists SET revision = revision + 1, updated_at = ? WHERE id = ?`, [now, existing.id],);
                   });
                   result.playlists.updated++;
                   result.playlists.tracksAdded += missing.length;
@@ -388,7 +267,7 @@ export class MediaMonkeyImporter {
       }
       return result;
     } finally {
-      try { source.close(); } catch { /* ignore close failure */ }
+      try { source.close(); } catch {}
     }
   }
 }

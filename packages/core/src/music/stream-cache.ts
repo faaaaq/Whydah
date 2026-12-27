@@ -7,71 +7,30 @@ import type { Db } from "../db/index.js";
 import { ulid } from "../lib/ids.js";
 import type { Logger } from "../lib/logger.js";
 import { buildStreamFfmpegArgs } from "./transcode.js";
-
 const execFileAsync = promisify(execFile);
-
 export interface StreamCacheStats {
-  entries: number;
-  sizeBytes: number;
-  limitBytes: number;
-  hits: number;
-  misses: number;
-  direct: number;
-  live: number;
-  offset: number;
-  activeFills: number;
-  fillFailures: number;
+  entries: number; sizeBytes: number; limitBytes: number; hits: number; misses: number;
+  direct: number; live: number; offset: number; activeFills: number; fillFailures: number;
 }
-
 type Row = Record<string, unknown>;
-
-function validProfileKey(key: string): boolean {
-  return /^[a-z0-9]+-\d{1,4}$/i.test(key) && key.length <= 64;
-}
-
+function validProfileKey(key: string): boolean { return /^[a-z0-9]+-\d{1,4}$/i.test(key) && key.length <= 64; }
 export class MusicStreamCache {
   readonly root: string;
   private counters = { hits: 0, misses: 0, direct: 0, live: 0, offset: 0, fillFailures: 0 };
   private inflight = new Map<string, Promise<void>>();
   private activeFills = 0;
-  private readonly maxFills = 4;
-
-  constructor(
-    private readonly deps: { db: Db; logger?: Logger; storageDir: string; ffmpegPath?: string },
-  ) {
+  constructor(private readonly deps: { db: Db; logger?: Logger; storageDir: string; ffmpegPath?: string },) {
     this.root = join(deps.storageDir, ".whydah-stream-cache");
   }
-
-  static profileKey(codec: string, bitrateKbps: number): string {
-    return `${codec}-${Math.max(0, Math.round(bitrateKbps))}`;
-  }
-
-  countDirect(): void {
-    this.counters.direct++;
-  }
-
-  countLive(): void {
-    this.counters.live++;
-  }
-
-  countOffset(): void {
-    this.counters.offset++;
-  }
-
-  private entryPath(fileId: string, profileKey: string): string {
-    return join(fileId, `${profileKey}.cache`);
-  }
-
+  static profileKey(codec: string, bitrateKbps: number): string { return `${codec}-${Math.max(0, Math.round(bitrateKbps))}`; }
+  countDirect(): void { this.counters.direct++; }
+  countLive(): void { this.counters.live++; }
+  countOffset(): void { this.counters.offset++; }
+  private entryPath(fileId: string, profileKey: string): string { return join(fileId, `${profileKey}.cache`); }
   async get(fileId: string, profileKey: string, sourceSha: string): Promise<string | null> {
     if (!validProfileKey(profileKey)) return null;
-    const row = await this.deps.db.raw.get<Row>(
-      `SELECT * FROM music_stream_cache WHERE file_id = ? AND profile_key = ?`,
-      [fileId, profileKey],
-    );
-    if (!row) {
-      this.counters.misses++;
-      return null;
-    }
+    const row = await this.deps.db.raw.get<Row>(`SELECT * FROM music_stream_cache WHERE file_id = ? AND profile_key = ?`, [fileId, profileKey],);
+    if (!row) { this.counters.misses++; return null; }
     const full = join(this.root, String(row.relative_path));
     const valid = String(row.source_sha256 ?? "") === sourceSha && existsSync(full);
     if (!valid) {
@@ -84,15 +43,11 @@ export class MusicStreamCache {
     this.counters.hits++;
     return full;
   }
-
   private async evict(limitBytes: number, keepId: string): Promise<void> {
     const totalRow = await this.deps.db.raw.get<{ total: number | null }>(`SELECT SUM(size_bytes) AS total FROM music_stream_cache`);
     let total = Number(totalRow?.total ?? 0);
     if (total <= limitBytes) return;
-    const rows = await this.deps.db.raw.all<Row>(
-      `SELECT * FROM music_stream_cache WHERE id != ? ORDER BY last_used_at ASC, id ASC`,
-      [keepId],
-    );
+    const rows = await this.deps.db.raw.all<Row>(`SELECT * FROM music_stream_cache WHERE id != ? ORDER BY last_used_at ASC, id ASC`, [keepId],);
     for (const row of rows) {
       if (total <= limitBytes) break;
       await this.deps.db.raw.run(`DELETE FROM music_stream_cache WHERE id = ?`, [row.id]);
@@ -100,8 +55,6 @@ export class MusicStreamCache {
       total -= Number(row.size_bytes ?? 0);
     }
   }
-
-  /** Encodes a full converted stream into the cache. Deduplicated per (file, profile). */
   ensure(fileId: string, profileKey: string, codec: string, bitrateKbps: number, sourcePath: string, sourceSha: string, limitMb: number): void {
     const key = `${fileId}:${profileKey}`;
     if (this.inflight.has(key)) return;
@@ -142,32 +95,14 @@ export class MusicStreamCache {
     })();
     this.inflight.set(key, task);
   }
-
   async stats(limitMb: number): Promise<StreamCacheStats> {
-    const row = await this.deps.db.raw.get<{ n: number | null; total: number | null }>(
-      `SELECT COUNT(*) AS n, SUM(size_bytes) AS total FROM music_stream_cache`,
-    );
-    return {
-      entries: Number(row?.n ?? 0),
-      sizeBytes: Number(row?.total ?? 0),
-      limitBytes: Math.max(64, limitMb) * 1024 * 1024,
-      hits: this.counters.hits,
-      misses: this.counters.misses,
-      direct: this.counters.direct,
-      live: this.counters.live,
-      offset: this.counters.offset,
-      activeFills: this.activeFills,
-      fillFailures: this.counters.fillFailures,
-    };
+    const row = await this.deps.db.raw.get<{ n: number | null; total: number | null }>(`SELECT COUNT(*) AS n, SUM(size_bytes) AS total FROM music_stream_cache`,);
+    return { entries: Number(row?.n ?? 0), sizeBytes: Number(row?.total ?? 0), limitBytes: Math.max(64, limitMb) * 1024 * 1024, hits: this.counters.hits, misses: this.counters.misses, direct: this.counters.direct, live: this.counters.live, offset: this.counters.offset, activeFills: this.activeFills, fillFailures: this.counters.fillFailures, };
   }
-
-  /** Removes all cached files and rows; never touches registered music. */
   async clear(): Promise<void> {
     await this.deps.db.raw.run(`DELETE FROM music_stream_cache`);
     await rm(this.root, { recursive: true, force: true }).catch(() => undefined);
   }
-
-  /** Startup pruning: remove crash residue and rows whose file is gone. */
   async prune(): Promise<void> {
     try {
       if (!existsSync(this.root)) return;
@@ -175,9 +110,7 @@ export class MusicStreamCache {
       for (const dir of dirs) {
         if (!dir.isDirectory()) continue;
         const files = await readdir(join(this.root, dir.name)).catch(() => []);
-        for (const name of files) {
-          if (name.endsWith(".part")) await unlink(join(this.root, dir.name, name)).catch(() => undefined);
-        }
+        for (const name of files) { if (name.endsWith(".part")) await unlink(join(this.root, dir.name, name)).catch(() => undefined); }
       }
       const rows = await this.deps.db.raw.all<Row>(`SELECT * FROM music_stream_cache`);
       for (const row of rows) {
@@ -188,8 +121,6 @@ export class MusicStreamCache {
           await unlink(cachedPath).catch(() => undefined);
         }
       }
-    } catch (err) {
-      this.deps.logger?.warn({ err }, "music stream cache prune failed");
-    }
+    } catch (err) { this.deps.logger?.warn({ err }, "music stream cache prune failed"); }
   }
 }

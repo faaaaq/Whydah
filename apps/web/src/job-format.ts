@@ -1,10 +1,5 @@
 import type { JobRow } from "./api.js";
-
-interface JobCopy {
-  label: string;
-  description: string;
-}
-
+interface JobCopy { label: string; description: string; }
 const JOBS: Record<string, JobCopy> = {
   "search.monitored": { label: "Search monitored library", description: "Checks monitored movies and shows for missing or upgradeable releases and grabs the best accepted result." },
   "search.item": { label: "Search for a title", description: "Runs an automatic search for one library item." },
@@ -47,112 +42,41 @@ const JOBS: Record<string, JobCopy> = {
   "subtitle.wanted": { label: "Search wanted subtitles", description: "Searches providers for missing subtitles on opted-in items." },
   "subtitle.upgrades": { label: "Upgrade subtitles", description: "Checks managed sidecar subtitles for meaningful provider score improvements." },
 };
-
 export function jobLabel(type: string): string {
   return JOBS[type]?.label ?? type.replace(/[._]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
-
-export function jobDescription(type: string): string {
-  return JOBS[type]?.description ?? "Background work queued by Whydah.";
-}
-
+export function jobDescription(type: string): string { return JOBS[type]?.description ?? "Background work queued by Whydah."; }
 const PAYLOAD_LABELS: Record<string, string> = {
-  kinds: "Libraries",
-  scheduled: "Scheduled run",
-  itemId: "Library item",
-  downloadId: "Download",
-  rootFolderId: "Root folder",
-  path: "Path",
-  kind: "Library type",
-  season: "Season",
-  episode: "Episode",
-  scope: "Search scope",
-  source: "Source",
-  id: "Target",
-  options: "Options",
-  itemIds: "Items",
-  scanId: "Scan",
-  jobId: "Job",
-  manual: "Manual run",
+  kinds: "Libraries", scheduled: "Scheduled run", itemId: "Library item", downloadId: "Download", rootFolderId: "Root folder", path: "Path",
+  kind: "Library type", season: "Season", episode: "Episode", scope: "Search scope", source: "Source", id: "Target", options: "Options", itemIds: "Items",
+  scanId: "Scan", jobId: "Job", manual: "Manual run",
 };
-
-
 const RESULT_LABELS: Record<string, string> = {
-  searched: "Titles searched",
-  grabbed: "Releases grabbed",
-  failed: "Failures",
-  skipped: "Skipped",
-  imported: "Files imported",
-  transcoded: "Files transcoded",
-  transcodeSkipped: "Already compliant",
-  transcodeFailed: "Kept original after transcode failure",
-  added: "Titles added",
-  updated: "Items updated",
-  found: "Titles found",
-  requested: "Requests created",
-  alreadyOwned: "Already in library",
-  alreadyRequested: "Already requested",
-  skippedKind: "Wrong type skipped",
-  total: "Total considered",
-  synced: "Lists synced",
-  applied: "Posters updated",
-  renewed: "Port renewed",
-  port: "Port",
-  state: "State",
-  verified: "Isolation verified",
-  errors: "Errors",
-  failures: "Failed items",
-  queued: "Queued",
-  running: "Running",
-  completed: "Completed",
-  linked: "Files linked",
-  folders: "Folders scanned",
-  unmapped: "Unmatched files",
-  unresolved: "Unresolved folders",
-  archived: "Archives extracted",
-  matched: "Matched",
-  deferred: "Deferred",
-  remaining: "Remaining",
-  processed: "Tracks processed",
-  checked: "Sources checked",
-  wanted: "Wanted albums",
-  mode: "Mode",
-  restored: "Files restored",
-  portForward: "Forwarded port",
-  categories: "Categories",
+  searched: "Titles searched", grabbed: "Releases grabbed", failed: "Failures", skipped: "Skipped", imported: "Files imported", transcoded: "Files transcoded",
+  transcodeSkipped: "Already compliant", transcodeFailed: "Kept original after transcode failure", added: "Titles added", updated: "Items updated", found: "Titles found",
+  requested: "Requests created", alreadyOwned: "Already in library", alreadyRequested: "Already requested", skippedKind: "Wrong type skipped", total: "Total considered",
+  synced: "Lists synced", applied: "Posters updated", renewed: "Port renewed", port: "Port", state: "State", verified: "Isolation verified", errors: "Errors",
+  failures: "Failed items", queued: "Queued", running: "Running", completed: "Completed", linked: "Files linked", folders: "Folders scanned", unmapped: "Unmatched files",
+  unresolved: "Unresolved folders", archived: "Archives extracted", matched: "Matched", deferred: "Deferred", remaining: "Remaining", processed: "Tracks processed",
+  checked: "Sources checked", wanted: "Wanted albums", mode: "Mode", restored: "Files restored", portForward: "Forwarded port", categories: "Categories",
 };
-
 function humanKey(key: string): string {
   return RESULT_LABELS[key] ?? PAYLOAD_LABELS[key] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 }
-
 function asObject(value: unknown): unknown {
   if (typeof value !== "string") return value;
   const text = value.trim();
   if (!text.startsWith("{") && !text.startsWith("[") && text !== "null") return value;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return value;
-  }
+  try { return JSON.parse(text); } catch { return value; }
 }
-
 function displayValue(value: unknown): string {
   if (value === null || value === undefined) return "—";
   if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (Array.isArray(value)) {
-    if (value.length === 0) return "—";
-    return value.map((entry) => (typeof entry === "object" ? JSON.stringify(entry) : String(entry))).join(", ");
-  }
+  if (Array.isArray(value)) { if (value.length === 0) return "—"; return value.map((entry) => (typeof entry === "object" ? JSON.stringify(entry) : String(entry))).join(", "); }
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
 }
-
-export interface DetailRow {
-  label: string;
-  value: string;
-}
-
+export interface DetailRow { label: string; value: string; }
 export function payloadRows(payload: unknown): DetailRow[] {
   payload = asObject(payload);
   if (!payload || typeof payload !== "object") return [];
@@ -160,7 +84,6 @@ export function payloadRows(payload: unknown): DetailRow[] {
     .filter(([, value]) => value !== null && value !== undefined && !(Array.isArray(value) && value.length === 0))
     .map(([key, value]) => ({ label: humanKey(key), value: displayValue(value) }));
 }
-
 export function resultRows(result: unknown): DetailRow[] {
   result = asObject(result);
   if (!result || typeof result !== "object") return result === null || result === undefined ? [] : [{ label: "Outcome", value: displayValue(result) }];
@@ -168,21 +91,17 @@ export function resultRows(result: unknown): DetailRow[] {
     .filter(([key, value]) => !["failures", "errors"].includes(key) && value !== null && value !== undefined)
     .map(([key, value]) => ({ label: humanKey(key), value: displayValue(value) }));
 }
-
 const SUMMARY_ORDER = ["searched", "grabbed", "imported", "added", "updated", "applied", "found", "synced", "linked", "folders", "unmapped", "failed", "skipped", "errors"];
-
 export function resultSummary(result: unknown): string {
   result = asObject(result);
   if (!result || typeof result !== "object" || Array.isArray(result)) return displayValue(result);
-  const rows = result as Record<string, unknown>;
-  const parts: string[] = [];
+  const rows = result as Record<string, unknown>; const parts: string[] = [];
   for (const key of SUMMARY_ORDER) {
     if (typeof rows[key] === "number" && rows[key] !== 0) parts.push(`${humanKey(key).toLowerCase()}: ${rows[key]}`);
     if (parts.length === 3) break;
   }
   return parts.join(" · ");
 }
-
 export function failureHint(error: string | null): string | null {
   if (!error) return null;
   const text = error.toLowerCase();
@@ -195,7 +114,6 @@ export function failureHint(error: string | null): string | null {
   if (text.includes("null") || text.includes("undefined")) return "Whydah hit an internal data problem. The technical error below identifies the missing value.";
   return "Open the technical details below for the exact error.";
 }
-
 export function actionSummary(job: JobRow): string {
   if (job.status === "failed") return job.error ?? "Failed";
   if (job.status === "running") return job.progress != null ? `${job.progress}% complete` : "Running";

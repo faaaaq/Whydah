@@ -4,132 +4,51 @@ import { api, apiUpload, formatBytes, useApi, useMutate } from "../api.js";
 import { navigate } from "../App.js";
 import { Badge, ConfirmDialog, Empty, Loading, Modal, Panel, useToast } from "./ui.js";
 import { IconX } from "./icons.js";
-
-export interface SubtitleLanguageRequirement {
-  language: string;
-  forced: "any" | "only" | "never";
-  hearingImpaired: "any" | "only" | "never";
-}
-
-export interface SubtitleProfile {
-  id: string;
-  name: string;
-  languages: SubtitleLanguageRequirement[];
-  isDefault: boolean;
-}
-
+export interface SubtitleLanguageRequirement { language: string; forced: "any" | "only" | "never"; hearingImpaired: "any" | "only" | "never"; }
+export interface SubtitleProfile { id: string; name: string; languages: SubtitleLanguageRequirement[]; isDefault: boolean; }
 export interface SubtitleTarget {
-  mediaFileId: string;
-  itemId: string;
-  itemKind: "movie" | "series" | "anime";
-  title: string;
-  year: number | null;
-  mediaPath: string | null;
-  episodeId?: string;
-  seasonNumber?: number;
-  episodeNumber?: number;
-  episodeTitle?: string;
+  mediaFileId: string; itemId: string; itemKind: "movie" | "series" | "anime"; title: string; year: number | null; mediaPath: string | null;
+  episodeId?: string; seasonNumber?: number; episodeNumber?: number; episodeTitle?: string;
 }
-
 export interface SubtitleTrack {
-  id: string;
-  kind: "embedded" | "external";
-  path: string | null;
-  streamIndex: number | null;
-  language: string | null;
-  format: string;
-  title: string | null;
-  forced: boolean;
-  default: boolean;
-  hearingImpaired: boolean;
-  origin: string;
-  providerId: string | null;
-  releaseName: string | null;
-  score: number | null;
+  id: string; kind: "embedded" | "external"; path: string | null; streamIndex: number | null; language: string | null; format: string; title: string | null;
+  forced: boolean; default: boolean; hearingImpaired: boolean; origin: string; providerId: string | null; releaseName: string | null; score: number | null;
 }
-
 export interface SubtitleFileInventory {
-  target: SubtitleTarget;
-  tracks: SubtitleTrack[];
-  missing: SubtitleLanguageRequirement[];
-  profile: SubtitleProfile;
-  autoDownload: boolean;
-  autoUpgrade: boolean;
-  analysisPending: boolean;
+  target: SubtitleTarget; tracks: SubtitleTrack[]; missing: SubtitleLanguageRequirement[]; profile: SubtitleProfile; autoDownload: boolean; autoUpgrade: boolean; analysisPending: boolean;
 }
-
 export interface SubtitleSearchResult {
-  id: string;
-  searchId: string;
-  providerId: string;
-  language: string;
-  format: string;
-  flags: string[];
-  release?: string;
-  fileName?: string;
-  movieName: string;
-  movieYear?: number;
-  seasonNumber?: number;
-  episodeNumber?: number;
-  downloadCount?: number;
-  score?: number;
-  hearingImpaired?: boolean;
-  foreignPartsOnly?: boolean;
-  aiTranslated?: boolean;
-  machineTranslated?: boolean;
+  id: string; searchId: string; providerId: string; language: string; format: string; flags: string[]; release?: string; fileName?: string; movieName: string;
+  movieYear?: number; seasonNumber?: number; episodeNumber?: number; downloadCount?: number; score?: number; hearingImpaired?: boolean; foreignPartsOnly?: boolean;
+  aiTranslated?: boolean; machineTranslated?: boolean;
 }
-
-export function SubtitleFileTable({
-  files,
-  canManage,
-  selectedItems,
-  onSelectItem,
-}: {
-  files: SubtitleFileInventory[];
-  canManage: boolean;
-  selectedItems?: Set<string>;
-  onSelectItem?: (itemId: string) => void;
+export function SubtitleFileTable({ files, canManage, selectedItems, onSelectItem }: {
+  files: SubtitleFileInventory[]; canManage: boolean; selectedItems?: Set<string>; onSelectItem?: (itemId: string) => void;
 }) {
   const [searchTarget, setSearchTarget] = useState<SubtitleTarget | null>(null);
   const [uploadTarget, setUploadTarget] = useState<SubtitleTarget | null>(null);
   const [deleteTrack, setDeleteTrack] = useState<SubtitleTrack | null>(null);
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const refresh = () => {
-    for (const key of ["subtitle-wanted", "item-subtitles", "subtitle-history", "item"]) {
-      void queryClient.invalidateQueries({ queryKey: [key] });
-    }
-  };
+  const queryClient = useQueryClient(); const toast = useToast();
+  const refresh = () => { for (const key of ["subtitle-wanted", "item-subtitles", "subtitle-history", "item"]) { void queryClient.invalidateQueries({ queryKey: [key] }); } };
   const automatic = useMutate(
     async (target: SubtitleTarget) => api<{ queued: boolean; reason?: string }>("/subtitles/auto", { method: "POST", body: { mediaFileId: target.mediaFileId } }),
     {
       invalidate: [["subtitle-wanted"], ["subtitle-history"]],
-      onSuccess: (result) => {
-        if (result.queued) toast("ok", "Best subtitle match queued");
-        else toast("ok", result.reason ?? "No matching subtitles found");
-        refresh();
-      },
+      onSuccess: (result) => { if (result.queued) toast("ok", "Best subtitle match queued"); else toast("ok", result.reason ?? "No matching subtitles found"); refresh(); },
       onError: (error) => toast("error", error.message),
     },
   );
   const setAuto = useMutate(
     async (vars: { itemId: string; enabled: boolean; upgrade?: boolean }) => api(`/library/${vars.itemId}/subtitles`, {
-      method: "PATCH",
-      body: vars.upgrade === undefined ? { autoDownload: vars.enabled } : { autoUpgrade: vars.enabled },
+      method: "PATCH", body: vars.upgrade === undefined ? { autoDownload: vars.enabled } : { autoUpgrade: vars.enabled },
     }),
     { invalidate: [["subtitle-wanted"], ["item-subtitles"], ["item"]], onError: (error) => toast("error", error.message) },
   );
   const remove = useMutate(async (trackId: string) => api(`/subtitles/tracks/${trackId}`, { method: "DELETE" }), {
-    onSuccess: () => {
-      toast("ok", "Subtitle sidecar deleted");
-      setDeleteTrack(null);
-      refresh();
-    },
+    onSuccess: () => { toast("ok", "Subtitle sidecar deleted"); setDeleteTrack(null); refresh(); },
     onError: (error) => toast("error", error.message),
   });
-
   if (files.length === 0) return <Empty title="No mapped media files">Files must be linked to a movie or episode before subtitles can be managed.</Empty>;
-
   return (
     <>
       <div className="table-wrap">
@@ -137,9 +56,7 @@ export function SubtitleFileTable({
           <thead>
             <tr>
               {onSelectItem && <th style={{ width: 24 }}></th>}
-              <th>Title / file</th>
-              <th>Subtitle coverage</th>
-              <th>Automation</th>
+              <th>Title / file</th><th>Subtitle coverage</th><th>Automation</th>
               {canManage && <th className="right">Actions</th>}
             </tr>
           </thead>
@@ -147,17 +64,11 @@ export function SubtitleFileTable({
             {files.map((file) => (
               <tr key={file.target.mediaFileId}>
                 {onSelectItem && (
-                  <td>
-                    <input type="checkbox" checked={selectedItems?.has(file.target.itemId) ?? false} onChange={() => onSelectItem(file.target.itemId)} aria-label={`Select ${file.target.title}`} />
-                  </td>
+                  <td><input type="checkbox" checked={selectedItems?.has(file.target.itemId) ?? false} onChange={() => onSelectItem(file.target.itemId)} aria-label={`Select ${file.target.title}`} /></td>
                 )}
                 <td>
-                  <button className="link-button" onClick={() => navigate(`/${file.target.itemKind === "movie" ? "movies" : file.target.itemKind}/${file.target.itemId}`)}>
-                    <strong>{file.target.title}</strong>
-                  </button>
-                  {file.target.seasonNumber !== undefined && (
-                    <div className="small">S{String(file.target.seasonNumber).padStart(2, "0")}E{String(file.target.episodeNumber ?? 0).padStart(2, "0")} · {file.target.episodeTitle ?? "Episode"}</div>
-                  )}
+                  <button className="link-button" onClick={() => navigate(`/${file.target.itemKind === "movie" ? "movies" : file.target.itemKind}/${file.target.itemId}`)}><strong>{file.target.title}</strong></button>
+                  {file.target.seasonNumber !== undefined && <div className="small">S{String(file.target.seasonNumber).padStart(2, "0")}E{String(file.target.episodeNumber ?? 0).padStart(2, "0")} · {file.target.episodeTitle ?? "Episode"}</div>}
                   <div className="small dim">{file.profile.name}{file.analysisPending ? " · embedded analysis pending" : ""}</div>
                 </td>
                 <td>
@@ -174,9 +85,7 @@ export function SubtitleFileTable({
                     ))}
                     {file.missing.map((requirement) => (
                       <span key={requirement.language} title="Missing subtitle requirement">
-                        <Badge tone="warn">
-                          {requirement.language.toUpperCase()}{requirement.forced === "only" ? " · forced" : ""}{requirement.hearingImpaired === "only" ? " · SDH" : ""} · missing
-                        </Badge>
+                        <Badge tone="warn">{requirement.language.toUpperCase()}{requirement.forced === "only" ? " · forced" : ""}{requirement.hearingImpaired === "only" ? " · SDH" : ""} · missing</Badge>
                       </span>
                     ))}
                     {file.tracks.length === 0 && file.missing.length === 0 && <span className="small dim">No tracks</span>}
@@ -213,58 +122,29 @@ export function SubtitleFileTable({
       {searchTarget && <SubtitleSearchModal target={searchTarget} onClose={() => setSearchTarget(null)} onDownloaded={refresh} />}
       {uploadTarget && <SubtitleUploadModal target={uploadTarget} onClose={() => setUploadTarget(null)} onUploaded={refresh} />}
       {deleteTrack && (
-        <ConfirmDialog
-          title="Delete subtitle sidecar?"
-          message={<>Delete the {deleteTrack.language?.toUpperCase() ?? "unknown-language"} {deleteTrack.format} sidecar? Embedded tracks and video files are not changed.</>}
-          confirmLabel="Delete sidecar"
-          danger
-          onConfirm={() => remove.mutate(deleteTrack.id)}
-          onCancel={() => setDeleteTrack(null)}
-        />
+        <ConfirmDialog title="Delete subtitle sidecar?" message={<>Delete the {deleteTrack.language?.toUpperCase() ?? "unknown-language"} {deleteTrack.format} sidecar? Embedded tracks and video files are not changed.</>} confirmLabel="Delete sidecar" danger onConfirm={() => remove.mutate(deleteTrack.id)} onCancel={() => setDeleteTrack(null)} />
       )}
     </>
   );
 }
-
 function SubtitleSearchModal({ target, onClose, onDownloaded }: { target: SubtitleTarget; onClose: () => void; onDownloaded: () => void }) {
   const [results, setResults] = useState<SubtitleSearchResult[]>([]);
-  const [language, setLanguage] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [replace, setReplace] = useState(false);
-  const toast = useToast();
-
+  const [language, setLanguage] = useState(""); const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null);
+  const [replace, setReplace] = useState(false); const toast = useToast();
   const runSearch = async (selectedLanguage?: string) => {
-    setLoading(true);
-    setError(null);
+    setLoading(true); setError(null);
     try {
-      const response = await api<{ results: SubtitleSearchResult[] }>("/subtitles/search", {
-        method: "POST",
-        body: { mediaFileId: target.mediaFileId, language: selectedLanguage || undefined },
-      });
+      const response = await api<{ results: SubtitleSearchResult[] }>("/subtitles/search", { method: "POST", body: { mediaFileId: target.mediaFileId, language: selectedLanguage || undefined } });
       setResults(response.results);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setLoading(false);
-    }
+    } catch (err) { setError((err as Error).message); } finally { setLoading(false); }
   };
   useEffect(() => { void runSearch(); }, [target.mediaFileId]);
-
   const download = useMutate(
     async (searchId: string) => api("/subtitles/download", { method: "POST", body: { mediaFileId: target.mediaFileId, searchId, replace } }),
-    {
-      onSuccess: () => {
-        toast("ok", "Selected subtitle queued for download");
-        onDownloaded();
-        onClose();
-      },
-      onError: (err) => toast("error", err.message),
-    },
+    { onSuccess: () => { toast("ok", "Selected subtitle queued for download"); onDownloaded(); onClose(); }, onError: (err) => toast("error", err.message) },
   );
   const languages = useMemo(() => [...new Set(results.map((result) => result.language))].sort(), [results]);
   const visible = language ? results.filter((result) => result.language === language) : results;
-
   return (
     <Modal title={`Subtitle search — ${target.title}`} onClose={onClose} wide footer={<button className="btn" onClick={onClose}>Close</button>}>
       <div className="row" style={{ marginBottom: 12, flexWrap: "wrap" }}>
@@ -302,14 +182,9 @@ function SubtitleSearchModal({ target, onClose, onDownloaded }: { target: Subtit
     </Modal>
   );
 }
-
 function SubtitleUploadModal({ target, onClose, onUploaded }: { target: SubtitleTarget; onClose: () => void; onUploaded: () => void }) {
-  const [file, setFile] = useState<File | null>(null);
-  const [language, setLanguage] = useState("en");
-  const [format, setFormat] = useState("srt");
-  const [forced, setForced] = useState(false);
-  const [hearingImpaired, setHearingImpaired] = useState(false);
-  const [replace, setReplace] = useState(false);
+  const [file, setFile] = useState<File | null>(null); const [language, setLanguage] = useState("en"); const [format, setFormat] = useState("srt");
+  const [forced, setForced] = useState(false); const [hearingImpaired, setHearingImpaired] = useState(false); const [replace, setReplace] = useState(false);
   const toast = useToast();
   const upload = useMutate(
     async () => {
@@ -317,26 +192,14 @@ function SubtitleUploadModal({ target, onClose, onUploaded }: { target: Subtitle
       const query = new URLSearchParams({ mediaFileId: target.mediaFileId, language, format, forced: String(forced), hearingImpaired: String(hearingImpaired), replace: String(replace) });
       return apiUpload(`/subtitles/upload?${query}`, file, () => undefined);
     },
-    {
-      onSuccess: () => {
-        toast("ok", "Subtitle uploaded");
-        onUploaded();
-        onClose();
-      },
-      onError: (error) => toast("error", error.message),
-    },
+    { onSuccess: () => { toast("ok", "Subtitle uploaded"); onUploaded(); onClose(); }, onError: (error) => toast("error", error.message) },
   );
-
   return (
     <Modal title={`Upload subtitle — ${target.title}`} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!file || upload.isPending} onClick={() => upload.mutate(undefined)}>{upload.isPending ? "Uploading…" : "Upload"}</button></>}>
       <div className="form-row">
         <div className="field"><label>Subtitle file</label><input className="input" type="file" accept=".srt,.ass,.ssa,.vtt,.sub,.idx,.sup" onChange={(event) => {
-          const selected = event.target.files?.[0] ?? null;
-          setFile(selected);
-          if (selected) {
-            const extension = selected.name.split(".").pop()?.toLowerCase();
-            if (extension && ["srt", "ass", "ssa", "vtt", "sub", "idx", "sup"].includes(extension)) setFormat(extension);
-          }
+          const selected = event.target.files?.[0] ?? null; setFile(selected);
+          if (selected) { const extension = selected.name.split(".").pop()?.toLowerCase(); if (extension && ["srt", "ass", "ssa", "vtt", "sub", "idx", "sup"].includes(extension)) setFormat(extension); }
         }} />{file && <span className="hint">{formatBytes(file.size)}</span>}</div>
         <div className="field"><label>Language</label><input className="input" value={language} onChange={(event) => setLanguage(event.target.value)} placeholder="en" /></div>
         <div className="field"><label>Format</label><select className="select" value={format} onChange={(event) => setFormat(event.target.value)}>{["srt", "ass", "ssa", "vtt", "sub", "idx", "sup"].map((entry) => <option key={entry}>{entry}</option>)}</select></div>
@@ -350,7 +213,6 @@ function SubtitleUploadModal({ target, onClose, onUploaded }: { target: Subtitle
     </Modal>
   );
 }
-
 export function ItemSubtitlesPanel({ itemId, canManage }: { itemId: string; canManage: boolean }) {
   const query = useApi<{ files: SubtitleFileInventory[] }>(["item-subtitles", itemId], `/library/${itemId}/subtitles`);
   if (query.isLoading) return <Panel title="Subtitles"><Loading rows={3} /></Panel>;

@@ -3,7 +3,7 @@ import { api, formatBytes, useApi, useMutate, type HealthResponse, type LibraryI
 import { navigate } from "../App.js";
 import { MediaServersPanel } from "../components/MediaServersPanel.js";
 import { IconCheck, IconPlus, IconRefresh, IconShield, IconX } from "../components/icons.js";
-import { Badge, ConfirmDialog, Empty, Loading, Modal, PageHead, Panel, StatusDot, Tabs, TimeAgo, useDebounced, useToast } from "../components/ui.js";
+import { Badge, ConfirmDialog, Empty, Field, Loading, Modal, PageHead, Panel, StatusDot, Tabs, TimeAgo, useDebounced, useToast } from "../components/ui.js";
 import { PathInput } from "../components/FileBrowser.js";
 import { TidalSettings } from "../components/TidalSettings.js";
 import { useModules, useModuleEnabled, type ModuleId, type ModulesResponse } from "../modules.js";
@@ -13,24 +13,9 @@ type SectionId = SettingsSectionId;
 
 /** The page of every Settings section. A section without an entry here does not build. */
 const SECTION_PAGES: Record<SectionId, ComponentType> = {
-  general: GeneralSection,
-  media: MediaSection,
-  quality: QualitySection,
-  clients: ClientsSection,
-  vpn: VpnSection,
-  metadata: MetadataSection,
-  subtitles: SubtitlesSection,
-  music: MusicSection,
-  automation: AutomationSection,
-  notifications: NotificationsSection,
-  "media-analysis": MediaAnalysisSection,
-  transcoding: TranscodingSection,
-  storage: StorageSection,
-  import: ImportSection,
-  "import-lists": ImportListsSection,
-  "media-servers": MediaServersSection,
-  modules: ModulesSection,
-  system: SystemSection,
+  general: GeneralSection, media: MediaSection, quality: QualitySection, clients: ClientsSection, vpn: VpnSection, metadata: MetadataSection, subtitles: SubtitlesSection, music: MusicSection,
+  automation: AutomationSection, notifications: NotificationsSection, "media-analysis": MediaAnalysisSection, transcoding: TranscodingSection, storage: StorageSection,
+  import: ImportSection, "import-lists": ImportListsSection, "media-servers": MediaServersSection, modules: ModulesSection, system: SystemSection,
 };
 
 const searchText = (entry: SettingsSection) => [entry.label, entry.description, ...(entry.keywords ?? [])].join(" ").toLowerCase();
@@ -42,30 +27,18 @@ export function SettingsPage({ section }: { section: string }) {
   const filterRef = useRef<HTMLInputElement>(null);
   // The section index behaves like a menu: it closes on an outside click or Escape.
   useEffect(() => {
-    const closeOutside = (event: PointerEvent) => {
-      if (!browserRef.current?.contains(event.target as Node)) browserRef.current?.removeAttribute("open");
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") browserRef.current?.removeAttribute("open");
-    };
+    const closeOutside = (event: PointerEvent) => { if (!browserRef.current?.contains(event.target as Node)) browserRef.current?.removeAttribute("open"); };
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") browserRef.current?.removeAttribute("open"); };
     document.addEventListener("pointerdown", closeOutside);
     document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOutside);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
+    return () => { document.removeEventListener("pointerdown", closeOutside); document.removeEventListener("keydown", closeOnEscape); };
   }, []);
-  const visible = useMemo(
-    () => SETTINGS_SECTIONS.filter((entry) => !entry.module || modules.some((module) => module.id === entry.module && module.enabled)),
-    [modules],
-  );
+  const visible = useMemo(() => SETTINGS_SECTIONS.filter((entry) => !entry.module || modules.some((module) => module.id === entry.module && module.enabled)), [modules]);
   const current = (visible.find((entry) => entry.id === section)?.id ?? "general") as SectionId;
   const shown = visible.find((entry) => entry.id === current) ?? SETTINGS_SECTIONS.find((entry) => entry.id === "general")!;
   const CurrentPage = SECTION_PAGES[current];
   const terms = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const groups = SETTINGS_GROUPS
-    .map((group) => ({ group, entries: visible.filter((entry) => entry.group === group.id && terms.every((term) => searchText(entry).includes(term))) }))
-    .filter(({ entries }) => entries.length > 0);
+  const groups = SETTINGS_GROUPS.map((group) => ({ group, entries: visible.filter((entry) => entry.group === group.id && terms.every((term) => searchText(entry).includes(term))) })).filter(({ entries }) => entries.length > 0);
 
   return (
     <>
@@ -76,42 +49,20 @@ export function SettingsPage({ section }: { section: string }) {
           <select className="select" value={current} onChange={(event) => navigate(`/settings/${event.target.value}`)}>
             {SETTINGS_GROUPS.map((group) => {
               const entries = visible.filter((entry) => entry.group === group.id);
-              return entries.length ? (
-                <optgroup key={group.id} label={group.label}>
-                  {entries.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
-                </optgroup>
-              ) : null;
+              return entries.length ? (<optgroup key={group.id} label={group.label}>{entries.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}</optgroup>) : null;
             })}
           </select>
         </label>
-        <details
-          className="settings-browser"
-          ref={browserRef}
-          onToggle={(event) => {
-            if (event.currentTarget.open) filterRef.current?.focus();
-          }}
-        >
+        <details className="settings-browser" ref={browserRef} onToggle={(event) => { if (event.currentTarget.open) filterRef.current?.focus(); }}>
           <summary>Browse all sections</summary>
           <div className="settings-browser-panel">
-            <input
-              ref={filterRef}
-              className="input"
-              type="search"
-              aria-label="Filter sections"
-              placeholder="Filter sections — try “vpn”, “rename”, “discord”"
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-            />
+            <input ref={filterRef} className="input" type="search" aria-label="Filter sections" placeholder="Filter sections — try “vpn”, “rename”, “discord”" value={filter} onChange={(event) => setFilter(event.target.value)} />
             {groups.map(({ group, entries }) => (
               <div key={group.id} className="settings-browser-group">
                 <div className="settings-browser-group-label">{group.label}</div>
                 <div className="settings-browser-grid">
                   {entries.map((entry) => (
-                    <button
-                      key={entry.id}
-                      className={`settings-section-link ${current === entry.id ? "active" : ""}`}
-                      onClick={() => { setFilter(""); navigate(`/settings/${entry.id}`); }}
-                    >
+                    <button key={entry.id} className={`settings-section-link ${current === entry.id ? "active" : ""}`} onClick={() => { setFilter(""); navigate(`/settings/${entry.id}`); }}>
                       <span>{entry.label}</span>
                       <span className="settings-section-link-desc">{entry.description}</span>
                     </button>
@@ -125,9 +76,7 @@ export function SettingsPage({ section }: { section: string }) {
                 </div>
               </div>
             ))}
-            {groups.length === 0 && (
-              <p className="small dim" style={{ margin: 4 }}>No section matches “{filter.trim()}”. Try a shorter word, or search from the masthead.</p>
-            )}
+            {groups.length === 0 && (<p className="small dim" style={{ margin: 4 }}>No section matches “{filter.trim()}”. Try a shorter word, or search from the masthead.</p>)}
           </div>
         </details>
       </div>
@@ -165,16 +114,11 @@ function GeneralSection() {
   return (
     <Panel title="General">
       <div className="form-row">
-        <div className="field">
-          <label>Instance name</label>
-          <input className="input" value={name ?? settings.instanceName} onChange={(e) => setName(e.target.value)} />
-        </div>
+        <div className="field"><label>Instance name</label><input className="input" value={name ?? settings.instanceName} onChange={(e) => setName(e.target.value)} /></div>
         <div className="field">
           <label>Theme</label>
           <select className="select" value={settings.theme} onChange={(e) => save.mutate({ theme: e.target.value })}>
-            <option value="dark">Dark</option>
-            <option value="light">Light</option>
-            <option value="system">System</option>
+            <option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option>
           </select>
         </div>
       </div>
@@ -182,9 +126,7 @@ function GeneralSection() {
         <div className="field">
           <label>Date format</label>
           <select className="select" value={settings.dateFormat} onChange={(e) => save.mutate({ dateFormat: e.target.value })}>
-            <option value="iso">ISO (2024-12-31)</option>
-            <option value="us">US (12/31/2024)</option>
-            <option value="eu">EU (31/12/2024)</option>
+            <option value="iso">ISO (2024-12-31)</option><option value="us">US (12/31/2024)</option><option value="eu">EU (31/12/2024)</option>
           </select>
         </div>
         <div className="field">
@@ -193,65 +135,18 @@ function GeneralSection() {
           <span className="hint">Takes effect after restart.</span>
         </div>
       </div>
-      <label className="checkbox">
-        <input
-          type="checkbox"
-          checked={settings.backups?.enabled ?? false}
-          onChange={(e) => save.mutate({ backups: { ...settings.backups, enabled: e.target.checked } })}
-        />
-        Enable scheduled database backups
-      </label>
+      <label className="checkbox"><input type="checkbox" checked={settings.backups?.enabled ?? false} onChange={(e) => save.mutate({ backups: { ...settings.backups, enabled: e.target.checked } })} />Enable scheduled database backups</label>
       <div className="form-row" style={{ marginTop: 8 }}>
-        <div className="field">
-          <label>Backup interval (hours)</label>
-          <input
-            className="input"
-            type="number"
-            min={1}
-            defaultValue={settings.backups?.intervalHours ?? 24}
-            disabled={!settings.backups?.enabled}
-            onBlur={(e) => save.mutate({ backups: { ...settings.backups, intervalHours: Number(e.target.value) } })}
-          />
-        </div>
-        <div className="field">
-          <label>Backups to keep</label>
-          <input
-            className="input"
-            type="number"
-            min={1}
-            defaultValue={settings.backups?.retention ?? 7}
-            disabled={!settings.backups?.enabled}
-            onBlur={(e) => save.mutate({ backups: { ...settings.backups, retention: Number(e.target.value) } })}
-          />
-        </div>
+        <div className="field"><label>Backup interval (hours)</label><input className="input" type="number" min={1} defaultValue={settings.backups?.intervalHours ?? 24} disabled={!settings.backups?.enabled} onBlur={(e) => save.mutate({ backups: { ...settings.backups, intervalHours: Number(e.target.value) } })} /></div>
+        <div className="field"><label>Backups to keep</label><input className="input" type="number" min={1} defaultValue={settings.backups?.retention ?? 7} disabled={!settings.backups?.enabled} onBlur={(e) => save.mutate({ backups: { ...settings.backups, retention: Number(e.target.value) } })} /></div>
       </div>
-      <div className="form-actions">
-        <button className="btn primary" disabled={name === null} onClick={() => { save.mutate({ instanceName: name }); setName(null); }}>Save</button>
-      </div>
+      <div className="form-actions"><button className="btn primary" disabled={name === null} onClick={() => { save.mutate({ instanceName: name }); setName(null); }}>Save</button></div>
     </Panel>
   );
 }
 
-type RootCapabilities = {
-  exists: boolean;
-  readable: boolean;
-  writable: boolean;
-  executable: boolean;
-  hardlink: boolean;
-  rename: boolean;
-  symlink: boolean;
-  error?: string;
-};
-
-type RootFolderRow = {
-  id: string;
-  path: string;
-  category: string;
-  freeSpaceMinGb: number | null;
-  quotaGb: number | null;
-  namingPreset: string | null;
-  capabilities: RootCapabilities | null;
-};
+type RootCapabilities = { exists: boolean; readable: boolean; writable: boolean; executable: boolean; hardlink: boolean; rename: boolean; symlink: boolean; error?: string };
+type RootFolderRow = { id: string; path: string; category: string; freeSpaceMinGb: number | null; quotaGb: number | null; namingPreset: string | null; capabilities: RootCapabilities | null };
 
 function capabilityWarning(capabilities: RootCapabilities | null): string | null {
   if (!capabilities) return null;
@@ -269,49 +164,17 @@ function MediaSection() {
   const roots = useApi<RootFolderRow[]>(["root-folders"], "/config/root-folders");
   const naming = useApi<Record<string, unknown>[]>(["naming-configs"], "/config/naming");
   const [editingNaming, setEditingNaming] = useState<Record<string, unknown> | null>(null);
-  const [overlayOptions, setOverlayOptions] = useState({ resolution: true, hdr: true, audio: true, codec: true, position: "top-right", size: "normal", rating: "none" });
-  const [overlayConfirm, setOverlayConfirm] = useState(false);
   const preview = useApi<{ movie: { relativePath: string }; episode: { relativePath: string } }>(["naming-preview"], "/import/naming/preview");
   const [form, setForm] = useState({ path: "", category: "mixed", freeSpaceMinGb: "", quotaGb: "", namingPreset: "plex" });
   const addRoot = useMutate(async () => api<{ id: string; capabilities: RootCapabilities }>("/config/root-folders", { method: "POST", body: { path: form.path, category: form.category, freeSpaceMinGb: form.freeSpaceMinGb ? Number(form.freeSpaceMinGb) : null, quotaGb: form.quotaGb ? Number(form.quotaGb) : null, namingPreset: form.namingPreset } }), {
     invalidate: [["root-folders"], ["naming-preview"]],
-    onSuccess: (result) => {
-      const warning = capabilityWarning(result.capabilities);
-      toast(warning ? "info" : "ok", warning ? `Root folder added — ${warning}` : "Root folder added");
-      setForm({ ...form, path: "" });
-    },
+    onSuccess: (result) => { const warning = capabilityWarning(result.capabilities); toast(warning ? "info" : "ok", warning ? `Root folder added — ${warning}` : "Root folder added"); setForm({ ...form, path: "" }); },
     onError: (e) => toast("error", e.message),
   });
   const removeRoot = useMutate(async (id: string) => api(`/config/root-folders/${id}`, { method: "DELETE" }), { invalidate: [["root-folders"]] });
-  const applyOverlays = useMutate(async () => api("/library/overlays", { method: "POST", body: overlayOptions }), {
-    onSuccess: () => { setOverlayConfirm(false); toast("ok", "Poster overlay job queued — progress appears in Jobs"); },
-    onError: (e) => toast("error", e.message),
-  });
-  const fetchRatings = useMutate(async () => api("/library/backfill-ratings", { method: "POST" }), {
-    onSuccess: () => toast("ok", "Rating fetch queued — requires WHYDAH_OMDB_KEY"),
-    onError: (e) => toast("error", e.message),
-  });
   const saveRoot = useMutate(
-    async (vars: { row: RootFolderRow; namingPreset: string }) =>
-      api<{ id: string; capabilities: RootCapabilities }>("/config/root-folders", {
-        method: "POST",
-        body: {
-          id: vars.row.id,
-          path: vars.row.path,
-          category: vars.row.category,
-          freeSpaceMinGb: vars.row.freeSpaceMinGb,
-          quotaGb: vars.row.quotaGb,
-          namingPreset: vars.namingPreset,
-        },
-      }),
-    {
-      invalidate: [["root-folders"], ["naming-preview"]],
-      onSuccess: (result) => {
-        const warning = capabilityWarning(result.capabilities);
-        toast(warning ? "info" : "ok", warning ? `Naming preset updated — ${warning}` : "Naming preset updated — applies to future imports");
-      },
-      onError: (e) => toast("error", e.message),
-    },
+    async (vars: { row: RootFolderRow; namingPreset: string }) => api<{ id: string; capabilities: RootCapabilities }>("/config/root-folders", { method: "POST", body: { id: vars.row.id, path: vars.row.path, category: vars.row.category, freeSpaceMinGb: vars.row.freeSpaceMinGb, quotaGb: vars.row.quotaGb, namingPreset: vars.namingPreset } }),
+    { invalidate: [["root-folders"], ["naming-preview"]], onSuccess: (result) => { const warning = capabilityWarning(result.capabilities); toast(warning ? "info" : "ok", warning ? `Naming preset updated — ${warning}` : "Naming preset updated — applies to future imports"); }, onError: (e) => toast("error", e.message) },
   );
   const presets = useMemo(() => {
     const byPreset = new Map<string, string>();
@@ -321,10 +184,7 @@ function MediaSection() {
     }
     return [...byPreset.entries()].map(([value, label]) => ({ value, label }));
   }, [naming.data]);
-  const syncRoot = useMutate(
-    async (id: string) => api<{ jobId: string | null }>(`/library-sync/${id}`, { method: "POST", body: {} }),
-    { invalidate: [["jobs"]], onSuccess: () => toast("ok", "Library scan queued — progress is in Jobs"), onError: (e) => toast("error", e.message) },
-  );
+  const syncRoot = useMutate(async (id: string) => api<{ jobId: string | null }>(`/library-sync/${id}`, { method: "POST", body: {} }), { invalidate: [["jobs"]], onSuccess: () => toast("ok", "Library scan queued — progress is in Jobs"), onError: (e) => toast("error", e.message) });
 
   return (
     <>
@@ -336,114 +196,43 @@ function MediaSection() {
               <tr key={r.id}>
                 <td className="mono small">{r.path}</td>
                 <td><Badge>{r.category}</Badge></td>
-                <td className="small">
-                  {!r.capabilities ? <span className="dim">Not checked</span> : (
-                    <div className="row" style={{ gap: 4, flexWrap: "wrap" }}>
-                      <Badge tone={r.capabilities.exists && r.capabilities.writable ? "ok" : "danger"}>{r.capabilities.exists ? "online" : "offline"}</Badge>
-                      <Badge tone={r.capabilities.hardlink ? "ok" : "warn"}>{r.capabilities.hardlink ? "hardlink" : "copy-only"}</Badge>
-                      {!r.capabilities.symlink && <Badge tone="warn">no symlinks</Badge>}
-                    </div>
-                  )}
-                </td>
+                <td className="small">{!r.capabilities ? <span className="dim">Not checked</span> : (<div className="row" style={{ gap: 4, flexWrap: "wrap" }}><Badge tone={r.capabilities.exists && r.capabilities.writable ? "ok" : "danger"}>{r.capabilities.exists ? "online" : "offline"}</Badge><Badge tone={r.capabilities.hardlink ? "ok" : "warn"}>{r.capabilities.hardlink ? "hardlink" : "copy-only"}</Badge>{!r.capabilities.symlink && <Badge tone="warn">no symlinks</Badge>}</div>)}</td>
                 <td className="num">{r.freeSpaceMinGb ? `${r.freeSpaceMinGb} GB` : "—"}</td>
                 <td className="num">{r.quotaGb ? `${r.quotaGb} GB` : "—"}</td>
-                <td>
-                  <select
-                    className="select"
-                    style={{ height: 26, width: 140 }}
-                    value={r.namingPreset ?? "plex"}
-                    onChange={(e) => saveRoot.mutate({ row: r, namingPreset: e.target.value })}
-                  >
-                    {presets.map((preset) => (
-                      <option key={preset.value} value={preset.value}>{preset.label}</option>
-                    ))}
-                    {!presets.some((preset) => preset.value === (r.namingPreset ?? "plex")) && (
-                      <option value={r.namingPreset ?? "plex"}>{r.namingPreset ?? "Plex"}</option>
-                    )}
-                  </select>
-                </td>
-                <td className="right">
-                  <div className="row" style={{ justifyContent: "flex-end" }}>
-                    <button className="btn sm" onClick={() => syncRoot.mutate(r.id)}>Scan &amp; import</button>
-                    <button className="btn sm ghost" onClick={() => removeRoot.mutate(r.id)}>Remove</button>
-                  </div>
-                </td>
+                <td><select className="select" style={{ height: 26, width: 140 }} value={r.namingPreset ?? "plex"} onChange={(e) => saveRoot.mutate({ row: r, namingPreset: e.target.value })}>{presets.map((preset) => (<option key={preset.value} value={preset.value}>{preset.label}</option>))}{!presets.some((preset) => preset.value === (r.namingPreset ?? "plex")) && (<option value={r.namingPreset ?? "plex"}>{r.namingPreset ?? "Plex"}</option>)}</select></td>
+                <td className="right"><div className="row" style={{ justifyContent: "flex-end" }}><button className="btn sm" onClick={() => syncRoot.mutate(r.id)}>Scan &amp; import</button><button className="btn sm ghost" onClick={() => removeRoot.mutate(r.id)}>Remove</button></div></td>
               </tr>
             ))}</tbody>
           </table>
         )}
         <div className="row" style={{ padding: 12, borderTop: "1px solid var(--border)", gap: 8 }}>
-          <div style={{ flex: 1, minWidth: 260 }}>
-            <PathInput mode="folder" placeholder="/media/movies (absolute path inside container)" value={form.path} onChange={(path) => setForm({ ...form, path })} />
-          </div>
-          <select className="select" style={{ width: 120 }} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
-            <option value="mixed">Mixed</option>
-            <option value="movies">Movies</option>
-            <option value="series">TV Shows</option>
-            {animeEnabled && <option value="anime">Anime</option>}
-          </select>
-          <select className="select" style={{ width: 140 }} value={form.namingPreset} onChange={(e) => setForm({ ...form, namingPreset: e.target.value })}>
-            {(presets.length ? presets : [{ value: "plex", label: "Plex" }]).map((preset) => (
-              <option key={preset.value} value={preset.value}>{preset.label}</option>
-            ))}
-          </select>
+          <div style={{ flex: 1, minWidth: 260 }}><PathInput mode="folder" placeholder="/media/movies (absolute path inside container)" value={form.path} onChange={(path) => setForm({ ...form, path })} /></div>
+          <select className="select" style={{ width: 120 }} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}><option value="mixed">Mixed</option><option value="movies">Movies</option><option value="series">TV Shows</option>{animeEnabled && <option value="anime">Anime</option>}</select>
+          <select className="select" style={{ width: 140 }} value={form.namingPreset} onChange={(e) => setForm({ ...form, namingPreset: e.target.value })}>{(presets.length ? presets : [{ value: "plex", label: "Plex" }]).map((preset) => (<option key={preset.value} value={preset.value}>{preset.label}</option>))}</select>
           <button className="btn" disabled={!form.path} onClick={() => addRoot.mutate(undefined)}><IconPlus size={13} /> Add</button>
         </div>
       </Panel>
       <div style={{ height: 16 }} />
       <div style={{ height: 16 }} />
       <ImportMonitoringPanel />
-      <Panel
-        title="Naming preview"
-        actions={<Badge>{preview.data ? "live" : "—"}</Badge>}
-      >
-        <p className="hint" style={{ marginTop: 0 }}>
-          Each root folder picks a preset above. Presets are fully editable below; changes affect future
-          imports and manual imports, not files already in the library.
-        </p>
+      <Panel title="Naming preview" actions={<Badge>{preview.data ? "live" : "—"}</Badge>}>
+        <p className="hint" style={{ marginTop: 0 }}>Each root folder picks a preset above. Presets are fully editable below; changes affect future imports and manual imports, not files already in the library.</p>
         <div className="col" style={{ gap: 10 }}>
-          <div>
-            <div className="small dim">Movie</div>
-            <div className="mono small">{preview.data?.movie.relativePath ?? "…"}</div>
-          </div>
-          <div>
-            <div className="small dim">Episode</div>
-            <div className="mono small">{preview.data?.episode.relativePath ?? "…"}</div>
-          </div>
+          <div><div className="small dim">Movie</div><div className="mono small">{preview.data?.movie.relativePath ?? "…"}</div></div>
+          <div><div className="small dim">Episode</div><div className="mono small">{preview.data?.episode.relativePath ?? "…"}</div></div>
         </div>
         <div className="section-title">Templates</div>
         <table className="table compact">
           <thead><tr><th>Preset</th><th>Movie file</th><th>Episode file</th><th></th></tr></thead>
-          <tbody>{(naming.data ?? []).map((n) => (
-            <tr key={String(n.id)}>
-              <td>{String(n.name)}</td>
-              <td className="mono small truncate" style={{ maxWidth: 300 }}>{String(n.movie_file)}</td>
-              <td className="mono small truncate" style={{ maxWidth: 300 }}>{String(n.episode_file)}</td>
-              <td className="right"><button className="btn sm" onClick={() => setEditingNaming(n)}>Edit</button></td>
-            </tr>
-          ))}</tbody>
+          <tbody>{(naming.data ?? []).map((n) => (<tr key={String(n.id)}><td>{String(n.name)}</td><td className="mono small truncate" style={{ maxWidth: 300 }}>{String(n.movie_file)}</td><td className="mono small truncate" style={{ maxWidth: 300 }}>{String(n.episode_file)}</td><td className="right"><button className="btn sm" onClick={() => setEditingNaming(n)}>Edit</button></td></tr>))}</tbody>
         </table>
       </Panel>
-      {editingNaming && (
-        <NamingEditModal
-          config={editingNaming}
-          onClose={() => setEditingNaming(null)}
-          onSaved={() => { setEditingNaming(null); void naming.refetch(); void preview.refetch(); }}
-        />
-      )}
+      {editingNaming && (<NamingEditModal config={editingNaming} onClose={() => setEditingNaming(null)} onSaved={() => { setEditingNaming(null); void naming.refetch(); void preview.refetch(); }} />)}
     </>
   );
 }
 
-function NamingEditModal({
-  config,
-  onClose,
-  onSaved,
-}: {
-  config: Record<string, unknown>;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
+function NamingEditModal({ config, onClose, onSaved }: { config: Record<string, unknown>; onClose: () => void; onSaved: () => void; }) {
   const toast = useToast();
   const [form, setForm] = useState({
     name: String(config.name ?? ""),
@@ -458,30 +247,11 @@ function NamingEditModal({
   });
   const set = (key: keyof typeof form) => (e: ChangeEvent<HTMLInputElement>) => setForm({ ...form, [key]: e.target.value });
   const save = useMutate(
-    async () =>
-      api("/config/naming", {
-        method: "POST",
-        body: { id: String(config.id), preset: String(config.preset ?? "custom"), ...form },
-      }),
-    {
-      onSuccess: () => { toast("ok", "Naming preset saved"); onSaved(); },
-      onError: (e) => toast("error", e.message),
-    },
+    async () => api("/config/naming", { method: "POST", body: { id: String(config.id), preset: String(config.preset ?? "custom"), ...form } }),
+    { onSuccess: () => { toast("ok", "Naming preset saved"); onSaved(); }, onError: (e) => toast("error", e.message) },
   );
   return (
-    <Modal
-      title={`Edit naming preset — ${String(config.name ?? "")}`}
-      onClose={onClose}
-      wide
-      footer={
-        <>
-          <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={!form.name.trim() || save.isPending} onClick={() => save.mutate(undefined)}>
-            Save preset
-          </button>
-        </>
-      }
-    >
+    <Modal title={`Edit naming preset — ${String(config.name ?? "")}`} onClose={onClose} wide footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!form.name.trim() || save.isPending} onClick={() => save.mutate(undefined)}>Save preset</button></>}>
       <p className="hint" style={{ marginBottom: 12 }}>
         Templates accept <code>{"{Token}"}</code> placeholders and optional <code>[...]</code> groups that
         disappear when empty. Useful tokens: <code>{"{Movie Title}"}</code>, <code>{"{Series Title}"}</code>,{" "}
@@ -519,29 +289,18 @@ function ImportMonitoringPanel() {
   const [overlayOptions, setOverlayOptions] = useState({ resolution: true, hdr: true, audio: true, codec: true, position: "top-right", size: "normal", rating: "none" });
   const [overlayConfirm, setOverlayConfirm] = useState(false);
   const applyOverlays = useMutate(async () => api("/library/overlays", { method: "POST", body: overlayOptions }), {
-    onSuccess: () => { setOverlayConfirm(false); toast("ok", "Poster overlay job queued — progress appears in Jobs"); },
-    onError: (e) => toast("error", e.message),
+    onSuccess: () => { setOverlayConfirm(false); toast("ok", "Poster overlay job queued — progress appears in Jobs"); }, onError: (e) => toast("error", e.message),
   });
-  const fetchRatings = useMutate(async () => api("/library/backfill-ratings", { method: "POST" }), {
-    onSuccess: () => toast("ok", "Rating fetch queued — requires WHYDAH_OMDB_KEY"),
-    onError: (e) => toast("error", e.message),
-  });
+  const fetchRatings = useMutate(async () => api("/library/backfill-ratings", { method: "POST" }), { onSuccess: () => toast("ok", "Rating fetch queued — requires WHYDAH_OMDB_KEY"), onError: (e) => toast("error", e.message) });
   if (loading || !settings) return <Loading rows={2} />;
   const policy = (settings.library?.importMonitoring ?? "airing") as "unmonitored" | "airing" | "monitored";
   const apply = async () => {
     setBusy(true);
     try {
-      const result = await api<{ total: number; monitored: number; unmonitored: number }>("/library/apply-monitoring-policy", {
-        method: "POST",
-        body: { policy },
-      });
+      const result = await api<{ total: number; monitored: number; unmonitored: number }>("/library/apply-monitoring-policy", { method: "POST", body: { policy } });
       toast("ok", `Applied to ${result.total} items · ${result.monitored} monitored, ${result.unmonitored} unmonitored`);
       setConfirming(false);
-    } catch (err) {
-      toast("error", (err as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    } catch (err) { toast("error", (err as Error).message); } finally { setBusy(false); }
   };
   return (
     <>
@@ -550,13 +309,9 @@ function ImportMonitoringPanel() {
           <div className="field">
             <label>When a scan discovers a new title</label>
             <select className="select" value={policy} onChange={(e) => save.mutate({ library: { importMonitoring: e.target.value } })}>
-              <option value="airing">Monitor returning series only (recommended)</option>
-              <option value="unmonitored">Leave everything unmonitored</option>
-              <option value="monitored">Monitor everything</option>
+              <option value="airing">Monitor returning series only (recommended)</option><option value="unmonitored">Leave everything unmonitored</option><option value="monitored">Monitor everything</option>
             </select>
-            <span className="hint">
-              Titles already in Whydah keep their current state. This applies to Movies, TV Shows and Anime added by library scans/imports.
-            </span>
+            <span className="hint">Titles already in Whydah keep their current state. This applies to Movies, TV Shows and Anime added by library scans/imports.</span>
           </div>
           <div className="field">
             <label>Existing library</label>
@@ -568,42 +323,19 @@ function ImportMonitoringPanel() {
       <Panel title="Library scanning">
         <div className="form-row">
           <div className="field">
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={settings.scanning?.followSymlinks ?? false}
-                onChange={(e) => save.mutate({ scanning: { followSymlinks: e.target.checked } })}
-              />
-              Follow symlinked files and folders
-            </label>
-            <span className="hint">
-              Enable for symlink-heavy NAS/mergerfs layouts. Disabled by default to avoid loops and duplicate paths.
-            </span>
+            <label className="checkbox"><input type="checkbox" checked={settings.scanning?.followSymlinks ?? false} onChange={(e) => save.mutate({ scanning: { followSymlinks: e.target.checked } })} />Follow symlinked files and folders</label>
+            <span className="hint">Enable for symlink-heavy NAS/mergerfs layouts. Disabled by default to avoid loops and duplicate paths.</span>
           </div>
           <div className="field">
             <label>Reconciliation interval (minutes)</label>
-            <input
-              className="input"
-              type="number"
-              min={15}
-              defaultValue={settings.scanning?.reconciliationIntervalMin ?? 360}
-              onBlur={(e) => save.mutate({ scanning: { reconciliationIntervalMin: Number(e.target.value) } })}
-            />
-            <span className="hint">
-              Scheduled re-scan for network mounts where filesystem notifications are unreliable. Default 360 minutes.
-            </span>
+            <input className="input" type="number" min={15} defaultValue={settings.scanning?.reconciliationIntervalMin ?? 360} onBlur={(e) => save.mutate({ scanning: { reconciliationIntervalMin: Number(e.target.value) } })} />
+            <span className="hint">Scheduled re-scan for network mounts where filesystem notifications are unreliable. Default 360 minutes.</span>
           </div>
         </div>
         <div className="form-row">
           <div className="field">
             <label>Discovery batch size</label>
-            <input
-              className="input"
-              type="number"
-              min={50}
-              defaultValue={settings.scanning?.discoveryBatchSize ?? 500}
-              onBlur={(e) => save.mutate({ scanning: { discoveryBatchSize: Number(e.target.value) } })}
-            />
+            <input className="input" type="number" min={50} defaultValue={settings.scanning?.discoveryBatchSize ?? 500} onBlur={(e) => save.mutate({ scanning: { discoveryBatchSize: Number(e.target.value) } })} />
             <span className="hint">Files written per database batch during scans.</span>
           </div>
         </div>
@@ -614,15 +346,9 @@ function ImportMonitoringPanel() {
           <label className="checkbox small"><input type="checkbox" checked={overlayOptions.hdr} onChange={(e) => setOverlayOptions({ ...overlayOptions, hdr: e.target.checked })} />HDR / DV</label>
           <label className="checkbox small"><input type="checkbox" checked={overlayOptions.audio} onChange={(e) => setOverlayOptions({ ...overlayOptions, audio: e.target.checked })} />Audio</label>
           <label className="checkbox small"><input type="checkbox" checked={overlayOptions.codec} onChange={(e) => setOverlayOptions({ ...overlayOptions, codec: e.target.checked })} />Video codec</label>
-          <select className="select" style={{ width: 130, height: 26 }} value={overlayOptions.position} onChange={(e) => setOverlayOptions({ ...overlayOptions, position: e.target.value })}>
-            <option value="top-right">Top right</option><option value="top-left">Top left</option><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option>
-          </select>
-          <select className="select" style={{ width: 105, height: 26 }} value={overlayOptions.size} onChange={(e) => setOverlayOptions({ ...overlayOptions, size: e.target.value })}>
-            <option value="small">Small</option><option value="normal">Normal</option><option value="large">Large</option>
-          </select>
-          <select className="select" style={{ width: 160, height: 26 }} value={overlayOptions.rating} onChange={(e) => setOverlayOptions({ ...overlayOptions, rating: e.target.value })}>
-            <option value="none">No rating</option><option value="tmdb">TMDB</option><option value="imdb">IMDb</option><option value="rt">Rotten Tomatoes</option>
-          </select>
+          <select className="select" style={{ width: 130, height: 26 }} value={overlayOptions.position} onChange={(e) => setOverlayOptions({ ...overlayOptions, position: e.target.value })}><option value="top-right">Top right</option><option value="top-left">Top left</option><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option></select>
+          <select className="select" style={{ width: 105, height: 26 }} value={overlayOptions.size} onChange={(e) => setOverlayOptions({ ...overlayOptions, size: e.target.value })}><option value="small">Small</option><option value="normal">Normal</option><option value="large">Large</option></select>
+          <select className="select" style={{ width: 160, height: 26 }} value={overlayOptions.rating} onChange={(e) => setOverlayOptions({ ...overlayOptions, rating: e.target.value })}><option value="none">No rating</option><option value="tmdb">TMDB</option><option value="imdb">IMDb</option><option value="rt">Rotten Tomatoes</option></select>
         </div>
         <span className="hint">Badges are rendered on every poster using real media analysis and written as poster.jpg beside the media. Existing custom posters are kept. IMDb and Rotten Tomatoes scores require a free OMDb API key in WHYDAH_OMDB_KEY; TMDB ratings work without it.</span>
       </Panel>
@@ -630,79 +356,43 @@ function ImportMonitoringPanel() {
       <Panel title="Movie availability">
         <div className="field" style={{ maxWidth: 420 }}>
           <label>When automatic search may look for a movie</label>
-          <select
-            className="select"
-            value={settings?.library?.minimumAvailability ?? "released"}
-            onChange={(e) => save.mutate({ library: { minimumAvailability: e.target.value } })}
-          >
-            <option value="announced">Announced — as soon as it is added</option>
-            <option value="inCinemas">In cinemas — theatrical release date</option>
-            <option value="released">Released — digital or physical release</option>
+          <select className="select" value={settings?.library?.minimumAvailability ?? "released"} onChange={(e) => save.mutate({ library: { minimumAvailability: e.target.value } })}>
+            <option value="announced">Announced — as soon as it is added</option><option value="inCinemas">In cinemas — theatrical release date</option><option value="released">Released — digital or physical release</option>
           </select>
           <span className="hint">Manual searches and grabs are always allowed. Movies with no known release dates are not blocked.</span>
         </div>
       </Panel>
       {confirming && (
-        <ConfirmDialog
-          title="Apply monitoring policy?"
-          danger
-          confirmLabel={busy ? "Applying…" : "Apply to library"}
-          message={
-            policy === "unmonitored"
-              ? "All movies, TV shows and anime become unmonitored. Files and episodes are untouched."
-              : policy === "monitored"
-                ? "All movies, TV shows and anime become monitored, including ended shows already on disk. Files are untouched."
-                : "Movies become unmonitored. TV shows and anime remain monitored only if they are still airing or have future episodes. Files are untouched."
-          }
-          onConfirm={() => { if (!busy) void apply(); }}
-          onCancel={() => setConfirming(false)}
-        />
+        <ConfirmDialog title="Apply monitoring policy?" danger confirmLabel={busy ? "Applying…" : "Apply to library"} message={policy === "unmonitored" ? "All movies, TV shows and anime become unmonitored. Files and episodes are untouched." : policy === "monitored" ? "All movies, TV shows and anime become monitored, including ended shows already on disk. Files are untouched." : "Movies become unmonitored. TV shows and anime remain monitored only if they are still airing or have future episodes. Files are untouched."} onConfirm={() => { if (!busy) void apply(); }} onCancel={() => setConfirming(false)} />
       )}
     </>
   );
 }
 
 interface TranscodeProfileRow {
-  id: string;
-  name: string;
-  videoCodec: "h264" | "hevc" | "av1";
-  resolution: "source" | "2160p" | "1440p" | "1080p" | "720p" | "480p";
-  rateControl: "bitrate" | "quality";
-  videoBitrateKbps: number | null;
-  quality: number | null;
-  preset: "fast" | "medium" | "slow";
-  audioMode: "copy" | "aac" | "opus";
-  audioBitrateKbps: number | null;
-  hardware: "auto" | "cpu" | "nvenc" | "qsv" | "vaapi";
-  assignedCount?: number;
+  id: string; name: string; videoCodec: "h264" | "hevc" | "av1"; resolution: "source" | "2160p" | "1440p" | "1080p" | "720p" | "480p";
+  rateControl: "bitrate" | "quality"; videoBitrateKbps: number | null; quality: number | null; preset: "fast" | "medium" | "slow";
+  audioMode: "copy" | "aac" | "opus"; audioBitrateKbps: number | null; hardware: "auto" | "cpu" | "nvenc" | "qsv" | "vaapi"; assignedCount?: number;
 }
 
 interface TranscodeDraft {
-  id?: string;
-  name: string;
-  videoCodec: TranscodeProfileRow["videoCodec"];
-  resolution: TranscodeProfileRow["resolution"];
-  rateControl: TranscodeProfileRow["rateControl"];
-  bitrateMbps: string;
-  quality: string;
-  preset: TranscodeProfileRow["preset"];
-  audioMode: TranscodeProfileRow["audioMode"];
-  audioBitrateKbps: string;
-  hardware: TranscodeProfileRow["hardware"];
+  id?: string; name: string; videoCodec: TranscodeProfileRow["videoCodec"]; resolution: TranscodeProfileRow["resolution"];
+  rateControl: TranscodeProfileRow["rateControl"]; bitrateMbps: string; quality: string; preset: TranscodeProfileRow["preset"];
+  audioMode: TranscodeProfileRow["audioMode"]; audioBitrateKbps: string; hardware: TranscodeProfileRow["hardware"];
 }
 
-const EMPTY_TRANSCODE_DRAFT: TranscodeDraft = {
-  name: "",
-  videoCodec: "h264",
-  resolution: "1080p",
-  rateControl: "quality",
-  bitrateMbps: "8",
-  quality: "20",
-  preset: "medium",
-  audioMode: "copy",
-  audioBitrateKbps: "192",
-  hardware: "auto",
-};
+const EMPTY_TRANSCODE_DRAFT: TranscodeDraft = { name: "", videoCodec: "h264", resolution: "1080p", rateControl: "quality", bitrateMbps: "8", quality: "20", preset: "medium", audioMode: "copy", audioBitrateKbps: "192", hardware: "auto" };
+
+const TRANSCODE_OPTIONS = {
+  videoCodec: [["h264", "H.264"], ["hevc", "HEVC / H.265"], ["av1", "AV1"]],
+  resolution: [["source", "Same as source"], ["2160p", "2160p / 4K"], ["1440p", "1440p"], ["1080p", "1080p"], ["720p", "720p"], ["480p", "480p"]],
+  rateControl: [["quality", "Constant quality (CRF/CQ)"], ["bitrate", "Target bitrate"]],
+  preset: [["fast", "Fast"], ["medium", "Balanced"], ["slow", "Slow / smaller"]],
+  hardware: [["auto", "Auto (GPU if available, else CPU)"], ["cpu", "CPU only"], ["nvenc", "NVIDIA NVENC"], ["qsv", "Intel Quick Sync"], ["vaapi", "VAAPI (Intel/AMD)"]],
+  audioMode: [["copy", "Copy all tracks"], ["aac", "Convert to AAC"], ["opus", "Convert to Opus"]],
+} as const;
+
+const renderOptions = (options: readonly (readonly [string, string])[]) => options.map(([value, label]) => <option key={value} value={value}>{label}</option>);
 
 function transcodeRate(profile: TranscodeProfileRow): string {
   if (profile.rateControl === "bitrate") return `${((profile.videoBitrateKbps ?? 0) / 1000).toFixed(1)} Mbps`;
@@ -716,208 +406,73 @@ function TranscodingSection() {
   const [draft, setDraft] = useState<TranscodeDraft | null>(null);
   const [removing, setRemoving] = useState<TranscodeProfileRow | null>(null);
   const persist = useMutate(
-    async (value: TranscodeDraft) =>
-      api<TranscodeProfileRow>("/config/transcode-profiles", {
-        method: "POST",
-        body: {
-          id: value.id,
-          name: value.name.trim(),
-          videoCodec: value.videoCodec,
-          resolution: value.resolution,
-          rateControl: value.rateControl,
-          videoBitrateKbps: value.rateControl === "bitrate" ? Math.round(Number(value.bitrateMbps) * 1000) : null,
-          quality: value.rateControl === "quality" ? Number(value.quality) : null,
-          preset: value.preset,
-          audioMode: value.audioMode,
-          audioBitrateKbps: value.audioMode === "copy" ? null : Number(value.audioBitrateKbps),
-          hardware: value.hardware,
-        },
-      }),
-    {
-      invalidate: [["transcode-profiles"], ["item"]],
-      onSuccess: () => { setDraft(null); toast("ok", "Transcode profile saved"); },
-      onError: (e) => toast("error", e.message),
-    },
+    async (value: TranscodeDraft) => api<TranscodeProfileRow>("/config/transcode-profiles", {
+      method: "POST",
+      body: {
+        id: value.id, name: value.name.trim(), videoCodec: value.videoCodec, resolution: value.resolution, rateControl: value.rateControl,
+        videoBitrateKbps: value.rateControl === "bitrate" ? Math.round(Number(value.bitrateMbps) * 1000) : null,
+        quality: value.rateControl === "quality" ? Number(value.quality) : null, preset: value.preset, audioMode: value.audioMode,
+        audioBitrateKbps: value.audioMode === "copy" ? null : Number(value.audioBitrateKbps), hardware: value.hardware,
+      },
+    }),
+    { invalidate: [["transcode-profiles"], ["item"]], onSuccess: () => { setDraft(null); toast("ok", "Transcode profile saved"); }, onError: (e) => toast("error", e.message) },
   );
-  const remove = useMutate(async (id: string) => api(`/config/transcode-profiles/${id}`, { method: "DELETE" }), {
-    invalidate: [["transcode-profiles"], ["item"]],
-    onSuccess: () => { setRemoving(null); toast("ok", "Transcode profile deleted"); },
-    onError: (e) => toast("error", e.message),
-  });
-
+  const remove = useMutate(async (id: string) => api(`/config/transcode-profiles/${id}`, { method: "DELETE" }), { invalidate: [["transcode-profiles"], ["item"]], onSuccess: () => { setRemoving(null); toast("ok", "Transcode profile deleted"); }, onError: (e) => toast("error", e.message) });
   if (loading || !settings) return <Loading />;
   const edit = (profile: TranscodeProfileRow) => setDraft({
-    id: profile.id,
-    name: profile.name,
-    videoCodec: profile.videoCodec,
-    resolution: profile.resolution,
-    rateControl: profile.rateControl,
-    bitrateMbps: String((profile.videoBitrateKbps ?? 8000) / 1000),
-    quality: String(profile.quality ?? (profile.videoCodec === "av1" ? 30 : 20)),
-    preset: profile.preset,
-    audioMode: profile.audioMode,
-    audioBitrateKbps: String(profile.audioBitrateKbps ?? 192),
-    hardware: profile.hardware,
+    id: profile.id, name: profile.name, videoCodec: profile.videoCodec, resolution: profile.resolution, rateControl: profile.rateControl,
+    bitrateMbps: String((profile.videoBitrateKbps ?? 8000) / 1000), quality: String(profile.quality ?? (profile.videoCodec === "av1" ? 30 : 20)),
+    preset: profile.preset, audioMode: profile.audioMode, audioBitrateKbps: String(profile.audioBitrateKbps ?? 192), hardware: profile.hardware,
   });
 
   return (
     <>
-      <Panel
-        title="Transcode profiles"
-        flush
-        actions={<button className="btn sm primary" onClick={() => setDraft({ ...EMPTY_TRANSCODE_DRAFT })}><IconPlus size={12} /> New profile</button>}
-      >
-        <p className="hint" style={{ margin: 0, padding: "10px 12px 0" }}>
-          Assign a profile to a show, anime or movie on its detail page. Completed downloads are transcoded to MKV before import; the original stays in the download client for seeding. Existing items can be re-encoded in place from the detail page’s <strong>Transcode existing</strong> button.
-        </p>
+      <Panel title="Transcode profiles" flush actions={<button className="btn sm primary" onClick={() => setDraft({ ...EMPTY_TRANSCODE_DRAFT })}><IconPlus size={12} /> New profile</button>}>
+        <p className="hint" style={{ margin: 0, padding: "10px 12px 0" }}>Assign a profile to a show, anime or movie on its detail page. Completed downloads are transcoded to MKV before import; the original stays in the download client for seeding. Existing items can be re-encoded in place from the detail page’s <strong>Transcode existing</strong> button.</p>
         {profiles.isLoading ? <Loading rows={2} /> : (profiles.data ?? []).length === 0 ? (
-          <Empty title="No transcode profiles yet">
-            Create a profile to define output codec, resolution, bitrate/quality, audio and hardware acceleration.
-          </Empty>
+          <Empty title="No transcode profiles yet">Create a profile to define output codec, resolution, bitrate/quality, audio and hardware acceleration.</Empty>
         ) : (
           <div className="table-wrap" style={{ marginTop: 8 }}>
             <table className="table compact">
               <thead><tr><th>Name</th><th>Output</th><th>Rate</th><th>Audio</th><th>Hardware</th><th>Assigned</th><th></th></tr></thead>
-              <tbody>{profiles.data!.map((profile) => (
-                <tr key={profile.id}>
-                  <td style={{ fontWeight: 500 }}>{profile.name}</td>
-                  <td><Badge>{profile.videoCodec.toUpperCase()}</Badge> <span className="small muted">{profile.resolution === "source" ? "Source" : profile.resolution}</span></td>
-                  <td className="small">{transcodeRate(profile)}</td>
-                  <td className="small">{profile.audioMode === "copy" ? <span className="dim">Copy</span> : `${profile.audioMode.toUpperCase()} ${profile.audioBitrateKbps ?? ""}`}</td>
-                  <td className="small">{profile.hardware === "auto" ? "Auto" : profile.hardware.toUpperCase()}</td>
-                  <td className="small">{profile.assignedCount ? <Badge tone="accent">{profile.assignedCount}</Badge> : <span className="dim">0</span>}</td>
-                  <td className="right"><div className="row" style={{ justifyContent: "flex-end", gap: 6 }}><button className="btn sm" onClick={() => edit(profile)}>Edit</button><button className="btn sm ghost" onClick={() => setRemoving(profile)}>Delete</button></div></td>
-                </tr>
-              ))}</tbody>
+              <tbody>{profiles.data!.map((profile) => (<tr key={profile.id}><td style={{ fontWeight: 500 }}>{profile.name}</td><td><Badge>{profile.videoCodec.toUpperCase()}</Badge> <span className="small muted">{profile.resolution === "source" ? "Source" : profile.resolution}</span></td><td className="small">{transcodeRate(profile)}</td><td className="small">{profile.audioMode === "copy" ? <span className="dim">Copy</span> : `${profile.audioMode.toUpperCase()} ${profile.audioBitrateKbps ?? ""}`}</td><td className="small">{profile.hardware === "auto" ? "Auto" : profile.hardware.toUpperCase()}</td><td className="small">{profile.assignedCount ? <Badge tone="accent">{profile.assignedCount}</Badge> : <span className="dim">0</span>}</td><td className="right"><div className="row" style={{ justifyContent: "flex-end", gap: 6 }}><button className="btn sm" onClick={() => edit(profile)}>Edit</button><button className="btn sm ghost" onClick={() => setRemoving(profile)}>Delete</button></div></td></tr>))}</tbody>
             </table>
           </div>
         )}
       </Panel>
       <Panel title="Transcode concurrency">
         <div className="form-row">
-          <div className="field">
-            <label>Maximum concurrent transcodes</label>
-            <input
-              className="input"
-              type="number"
-              min={1}
-              max={8}
-              defaultValue={settings.transcode?.concurrency ?? 1}
-              onBlur={(e) => save.mutate({ transcode: { concurrency: Number(e.target.value) } })}
-            />
-            <span className="hint">Takes effect after restart. Keep at 1 on CPU-only systems to avoid saturating the host.</span>
-          </div>
-          <div className="field">
-            <label>Output container</label>
-            <input className="input" value="MKV (all audio, subtitles and attachments preserved)" readOnly />
-          </div>
+          <div className="field"><label>Maximum concurrent transcodes</label><input className="input" type="number" min={1} max={8} defaultValue={settings.transcode?.concurrency ?? 1} onBlur={(e) => save.mutate({ transcode: { concurrency: Number(e.target.value) } })} /><span className="hint">Takes effect after restart. Keep at 1 on CPU-only systems to avoid saturating the host.</span></div>
+          <div className="field"><label>Output container</label><input className="input" value="MKV (all audio, subtitles and attachments preserved)" readOnly /></div>
         </div>
       </Panel>
       {draft && (
-        <Modal
-          title={draft.id ? "Edit transcode profile" : "New transcode profile"}
-          wide
-          onClose={() => setDraft(null)}
-          footer={<><button className="btn" onClick={() => setDraft(null)}>Cancel</button><button className="btn primary" disabled={!draft.name.trim() || persist.isPending} onClick={() => persist.mutate(draft)}>{persist.isPending ? "Saving…" : "Save"}</button></>}
-        >
-          <div className="field">
-            <label>Name</label>
-            <input className="input" autoFocus placeholder="e.g. 1080p HEVC 4 Mbps" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+        <Modal title={draft.id ? "Edit transcode profile" : "New transcode profile"} wide onClose={() => setDraft(null)} footer={<><button className="btn" onClick={() => setDraft(null)}>Cancel</button><button className="btn primary" disabled={!draft.name.trim() || persist.isPending} onClick={() => persist.mutate(draft)}>{persist.isPending ? "Saving…" : "Save"}</button></>}>
+          <Field label="Name"><input className="input" autoFocus placeholder="e.g. 1080p HEVC 4 Mbps" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Field>
+          <div className="form-row">
+            <Field label="Video codec"><select className="select" value={draft.videoCodec} onChange={(e) => setDraft({ ...draft, videoCodec: e.target.value as TranscodeDraft["videoCodec"] })}>{renderOptions(TRANSCODE_OPTIONS.videoCodec)}</select></Field>
+            <Field label="Maximum resolution" hint="Never upscales; smaller sources keep their resolution."><select className="select" value={draft.resolution} onChange={(e) => setDraft({ ...draft, resolution: e.target.value as TranscodeDraft["resolution"] })}>{renderOptions(TRANSCODE_OPTIONS.resolution)}</select></Field>
           </div>
           <div className="form-row">
-            <div className="field">
-              <label>Video codec</label>
-              <select className="select" value={draft.videoCodec} onChange={(e) => setDraft({ ...draft, videoCodec: e.target.value as TranscodeDraft["videoCodec"] })}>
-                <option value="h264">H.264</option>
-                <option value="hevc">HEVC / H.265</option>
-                <option value="av1">AV1</option>
-              </select>
-            </div>
-            <div className="field">
-              <label>Maximum resolution</label>
-              <select className="select" value={draft.resolution} onChange={(e) => setDraft({ ...draft, resolution: e.target.value as TranscodeDraft["resolution"] })}>
-                <option value="source">Same as source</option>
-                <option value="2160p">2160p / 4K</option>
-                <option value="1440p">1440p</option>
-                <option value="1080p">1080p</option>
-                <option value="720p">720p</option>
-                <option value="480p">480p</option>
-              </select>
-              <span className="hint">Never upscales; smaller sources keep their resolution.</span>
-            </div>
-          </div>
-          <div className="form-row">
-            <div className="field">
-              <label>Rate control</label>
-              <select className="select" value={draft.rateControl} onChange={(e) => setDraft({ ...draft, rateControl: e.target.value as TranscodeDraft["rateControl"] })}>
-                <option value="quality">Constant quality (CRF/CQ)</option>
-                <option value="bitrate">Target bitrate</option>
-              </select>
-            </div>
+            <Field label="Rate control"><select className="select" value={draft.rateControl} onChange={(e) => setDraft({ ...draft, rateControl: e.target.value as TranscodeDraft["rateControl"] })}>{renderOptions(TRANSCODE_OPTIONS.rateControl)}</select></Field>
             {draft.rateControl === "quality" ? (
-              <div className="field">
-                <label>Quality value</label>
-                <input className="input" type="number" min={0} max={draft.videoCodec === "av1" ? 63 : 51} value={draft.quality} onChange={(e) => setDraft({ ...draft, quality: e.target.value })} />
-                <span className="hint">Lower is better quality. 18–24 is a typical H.264/HEVC range.</span>
-              </div>
+              <Field label="Quality value" hint="Lower is better quality. 18–24 is a typical H.264/HEVC range."><input className="input" type="number" min={0} max={draft.videoCodec === "av1" ? 63 : 51} value={draft.quality} onChange={(e) => setDraft({ ...draft, quality: e.target.value })} /></Field>
             ) : (
-              <div className="field">
-                <label>Target bitrate (Mbps)</label>
-                <input className="input" type="number" min={0.1} max={200} step={0.5} value={draft.bitrateMbps} onChange={(e) => setDraft({ ...draft, bitrateMbps: e.target.value })} />
-                <span className="hint">Applied as average bitrate with a 1.5× max rate.</span>
-              </div>
+              <Field label="Target bitrate (Mbps)" hint="Applied as average bitrate with a 1.5× max rate."><input className="input" type="number" min={0.1} max={200} step={0.5} value={draft.bitrateMbps} onChange={(e) => setDraft({ ...draft, bitrateMbps: e.target.value })} /></Field>
             )}
           </div>
           <div className="form-row">
-            <div className="field">
-              <label>Speed preset</label>
-              <select className="select" value={draft.preset} onChange={(e) => setDraft({ ...draft, preset: e.target.value as TranscodeDraft["preset"] })}>
-                <option value="fast">Fast</option>
-                <option value="medium">Balanced</option>
-                <option value="slow">Slow / smaller</option>
-              </select>
-            </div>
-            <div className="field">
-              <label>Hardware</label>
-              <select className="select" value={draft.hardware} onChange={(e) => setDraft({ ...draft, hardware: e.target.value as TranscodeDraft["hardware"] })}>
-                <option value="auto">Auto (GPU if available, else CPU)</option>
-                <option value="cpu">CPU only</option>
-                <option value="nvenc">NVIDIA NVENC</option>
-                <option value="qsv">Intel Quick Sync</option>
-                <option value="vaapi">VAAPI (Intel/AMD)</option>
-              </select>
-              <span className="hint">Falls back to CPU if the selected encoder is unavailable or fails.</span>
-            </div>
+            <Field label="Speed preset"><select className="select" value={draft.preset} onChange={(e) => setDraft({ ...draft, preset: e.target.value as TranscodeDraft["preset"] })}>{renderOptions(TRANSCODE_OPTIONS.preset)}</select></Field>
+            <Field label="Hardware" hint="Falls back to CPU if the selected encoder is unavailable or fails."><select className="select" value={draft.hardware} onChange={(e) => setDraft({ ...draft, hardware: e.target.value as TranscodeDraft["hardware"] })}>{renderOptions(TRANSCODE_OPTIONS.hardware)}</select></Field>
           </div>
           <div className="form-row">
-            <div className="field">
-              <label>Audio</label>
-              <select className="select" value={draft.audioMode} onChange={(e) => setDraft({ ...draft, audioMode: e.target.value as TranscodeDraft["audioMode"] })}>
-                <option value="copy">Copy all tracks</option>
-                <option value="aac">Convert to AAC</option>
-                <option value="opus">Convert to Opus</option>
-              </select>
-            </div>
-            {draft.audioMode !== "copy" && (
-              <div className="field">
-                <label>Audio bitrate (kbps)</label>
-                <input className="input" type="number" min={32} max={512} value={draft.audioBitrateKbps} onChange={(e) => setDraft({ ...draft, audioBitrateKbps: e.target.value })} />
-              </div>
-            )}
+            <Field label="Audio"><select className="select" value={draft.audioMode} onChange={(e) => setDraft({ ...draft, audioMode: e.target.value as TranscodeDraft["audioMode"] })}>{renderOptions(TRANSCODE_OPTIONS.audioMode)}</select></Field>
+            {draft.audioMode !== "copy" && (<Field label="Audio bitrate (kbps)"><input className="input" type="number" min={32} max={512} value={draft.audioBitrateKbps} onChange={(e) => setDraft({ ...draft, audioBitrateKbps: e.target.value })} /></Field>)}
           </div>
           <p className="hint">Output is always MKV. All audio tracks, subtitles, attachments and chapters are preserved; audio is copied unless you choose a conversion.</p>
         </Modal>
       )}
-      {removing && (
-        <ConfirmDialog
-          title={`Delete “${removing.name}”?`}
-          message="Items using this profile must be switched to Off or another profile first."
-          confirmLabel="Delete profile"
-          danger
-          onConfirm={() => remove.mutate(removing.id)}
-          onCancel={() => setRemoving(null)}
-        />
-      )}
+      {removing && (<ConfirmDialog title={`Delete “${removing.name}”?`} message="Items using this profile must be switched to Off or another profile first." confirmLabel="Delete profile" danger onConfirm={() => remove.mutate(removing.id)} onCancel={() => setRemoving(null)} />)}
     </>
   );
 }
@@ -954,9 +509,7 @@ function QualitySection() {
           <tbody>{(formats.data ?? []).map((f) => (
             <tr key={f.id}>
               <td>{f.name} {f.builtinKey && <Badge>built-in</Badge>}</td>
-              <td className="right">
-                <input className="input" style={{ width: 80, height: 24, textAlign: "right" }} type="number" defaultValue={f.scoreDefault} onBlur={(e) => saveFormat.mutate({ id: f.id, score: Number(e.target.value) })} />
-              </td>
+              <td className="right"><input className="input" style={{ width: 80, height: 24, textAlign: "right" }} type="number" defaultValue={f.scoreDefault} onBlur={(e) => saveFormat.mutate({ id: f.id, score: Number(e.target.value) })} /></td>
             </tr>
           ))}</tbody>
         </table>
@@ -964,9 +517,7 @@ function QualitySection() {
       <Panel title="Quality definitions" flush className="grid-span-2">
         <table className="table compact">
           <thead><tr><th>Quality</th><th className="right">Rank</th><th className="right">Min MB</th><th className="right">Max MB</th></tr></thead>
-          <tbody>{(qualities.data ?? []).map((q) => (
-            <tr key={q.id}><td>{q.name}</td><td className="right num">{q.rank}</td><td className="right num">{q.minSizeMb}</td><td className="right num">{q.maxSizeMb}</td></tr>
-          ))}</tbody>
+          <tbody>{(qualities.data ?? []).map((q) => (<tr key={q.id}><td>{q.name}</td><td className="right num">{q.rank}</td><td className="right num">{q.minSizeMb}</td><td className="right num">{q.maxSizeMb}</td></tr>))}</tbody>
         </table>
       </Panel>
       <ReleaseProfilesPanel />
@@ -976,38 +527,20 @@ function QualitySection() {
             <div className="form-row">
               <div className="field">
                 <label>Required audio for anime releases</label>
-                <select
-                  className="select"
-                  value={settings.anime?.audioPolicy ?? "any"}
-                  onChange={(e) => save.mutate({ anime: { audioPolicy: e.target.value } })}
-                >
-                  <option value="any">Any audio</option>
-                  <option value="english-dub-or-dual">English dub or dual audio</option>
-                  <option value="english-dub">English dub only</option>
-                  <option value="dual-audio">Dual audio only</option>
-                  <option value="japanese-subs">Japanese audio with subtitles</option>
-                </select>
-                <span className="hint">
-                  Applies to anime searches, RSS, announcements and automation. English subtitles never count as a dub.
-                </span>
+                <select className="select" value={settings.anime?.audioPolicy ?? "any"} onChange={(e) => save.mutate({ anime: { audioPolicy: e.target.value } })}>{renderOptions(AUDIO_POLICY_OPTIONS)}</select>
+                <span className="hint">Applies to anime searches, RSS, announcements and automation. English subtitles never count as a dub.</span>
               </div>
               <div className="field">
                 <label>Unverified audio</label>
                 <label className="row small" style={{ gap: 6, cursor: "pointer" }}>
-                  <input
-                    type="checkbox"
-                    checked={!!settings.anime?.allowUnverifiedAudio}
-                    onChange={(e) => save.mutate({ anime: { allowUnverifiedAudio: e.target.checked } })}
-                  />
+                  <input type="checkbox" checked={!!settings.anime?.allowUnverifiedAudio} onChange={(e) => save.mutate({ anime: { allowUnverifiedAudio: e.target.checked } })} />
                   Allow releases where the audio language cannot be confirmed
                 </label>
                 <span className="hint">Leave off to require the release name to indicate dub or dual audio.</span>
               </div>
             </div>
           )}
-          <p className="hint" style={{ marginTop: 4 }}>
-            Manual grabs from a release search are an explicit override and are not blocked by this policy.
-          </p>
+          <p className="hint" style={{ marginTop: 4 }}>Manual grabs from a release search are an explicit override and are not blocked by this policy.</p>
         </Panel>
       )}
     </div>
@@ -1015,51 +548,16 @@ function QualitySection() {
 }
 
 interface ReleaseProfileRow {
-  id: string;
-  name: string;
-  category: string;
-  requiredTerms: string[];
-  ignoredTerms: string[];
-  preferredGroups: string[];
-  blockedGroups: string[];
-  audioPolicy: string;
-  subtitleLanguage: string | null;
-  allowUnverifiedAudio: boolean;
-  preferredSources: string[];
-  preferredCodecs: string[];
-  batchPreference: string | null;
+  id: string; name: string; category: string; requiredTerms: string[]; ignoredTerms: string[]; preferredGroups: string[]; blockedGroups: string[];
+  audioPolicy: string; subtitleLanguage: string | null; allowUnverifiedAudio: boolean; preferredSources: string[]; preferredCodecs: string[]; batchPreference: string | null;
 }
 
 interface ReleaseDraft {
-  id?: string;
-  name: string;
-  category: string;
-  preferredGroups: string;
-  blockedGroups: string;
-  preferredCodecs: string;
-  preferredSources: string;
-  requiredTerms: string;
-  ignoredTerms: string;
-  audioPolicy: string;
-  allowUnverifiedAudio: boolean;
-  subtitleLanguage: string;
-  batchPreference: string | null;
+  id?: string; name: string; category: string; preferredGroups: string; blockedGroups: string; preferredCodecs: string; preferredSources: string;
+  requiredTerms: string; ignoredTerms: string; audioPolicy: string; allowUnverifiedAudio: boolean; subtitleLanguage: string; batchPreference: string | null;
 }
 
-const EMPTY_RELEASE_DRAFT: ReleaseDraft = {
-  name: "",
-  category: "general",
-  preferredGroups: "",
-  blockedGroups: "",
-  preferredCodecs: "",
-  preferredSources: "",
-  requiredTerms: "",
-  ignoredTerms: "",
-  audioPolicy: "any",
-  allowUnverifiedAudio: false,
-  subtitleLanguage: "",
-  batchPreference: null,
-};
+const EMPTY_RELEASE_DRAFT: ReleaseDraft = { name: "", category: "general", preferredGroups: "", blockedGroups: "", preferredCodecs: "", preferredSources: "", requiredTerms: "", ignoredTerms: "", audioPolicy: "any", allowUnverifiedAudio: false, subtitleLanguage: "", batchPreference: null };
 
 function splitTerms(value: string): string[] {
   return value.split(",").map((entry) => entry.trim()).filter(Boolean);
@@ -1076,36 +574,30 @@ function releaseSummary(profile: ReleaseProfileRow): string[] {
   return bits;
 }
 
+const AUDIO_POLICY_OPTIONS = [["any", "Any audio"], ["english-dub-or-dual", "English dub or dual audio"], ["english-dub", "English dub only"], ["dual-audio", "Dual audio only"], ["japanese-subs", "Japanese audio with subtitles"]] as const;
+
+const RELEASE_FIELD_ROWS: { key: "preferredGroups" | "blockedGroups" | "preferredCodecs" | "preferredSources" | "requiredTerms" | "ignoredTerms"; label: string; placeholder: string; hint: string }[][] = [
+  [{ key: "preferredGroups", label: "Preferred release groups", placeholder: "MEGUSTA, ELiTE, NTb", hint: "Comma-separated. Earlier entries score higher." }, { key: "blockedGroups", label: "Blocked release groups", placeholder: "GROUP1, GROUP2", hint: "Releases from these groups are rejected." }],
+  [{ key: "preferredCodecs", label: "Preferred video codecs", placeholder: "x265, x264, av1", hint: "Use parser values: x264, x265, av1, xvid, mpeg2, vc1." }, { key: "preferredSources", label: "Preferred sources", placeholder: "webdl, bluray, remux", hint: "webdl, webrip, bluray, remux, hdtv, dvd." }],
+  [{ key: "requiredTerms", label: "Required terms", placeholder: "e.g. PROPER", hint: "Regex fragments; a match is required." }, { key: "ignoredTerms", label: "Ignored terms", placeholder: "e.g. CAM, TS", hint: "Regex fragments; a match rejects the release." }],
+];
+
 function ReleaseProfilesPanel() {
   const toast = useToast();
   const profiles = useApi<ReleaseProfileRow[]>(["release-profiles"], "/config/release-profiles");
   const [draft, setDraft] = useState<ReleaseDraft | null>(null);
   const [removing, setRemoving] = useState<ReleaseProfileRow | null>(null);
   const save = useMutate(
-    async (value: ReleaseDraft) =>
-      api<{ id: string }>("/config/release-profiles", {
-        method: "POST",
-        body: {
-          id: value.id,
-          name: value.name.trim(),
-          category: value.category,
-          preferredGroups: splitTerms(value.preferredGroups),
-          blockedGroups: splitTerms(value.blockedGroups),
-          preferredCodecs: splitTerms(value.preferredCodecs),
-          preferredSources: splitTerms(value.preferredSources),
-          requiredTerms: splitTerms(value.requiredTerms),
-          ignoredTerms: splitTerms(value.ignoredTerms),
-          audioPolicy: value.audioPolicy,
-          allowUnverifiedAudio: value.allowUnverifiedAudio,
-          subtitleLanguage: value.subtitleLanguage.trim() || null,
-          batchPreference: value.batchPreference,
-        },
-      }),
-    {
-      invalidate: [["release-profiles"], ["item"]],
-      onSuccess: () => { setDraft(null); toast("ok", "Release preferences saved"); },
-      onError: (e) => toast("error", e.message),
-    },
+    async (value: ReleaseDraft) => api<{ id: string }>("/config/release-profiles", {
+      method: "POST",
+      body: {
+        id: value.id, name: value.name.trim(), category: value.category, preferredGroups: splitTerms(value.preferredGroups), blockedGroups: splitTerms(value.blockedGroups),
+        preferredCodecs: splitTerms(value.preferredCodecs), preferredSources: splitTerms(value.preferredSources), requiredTerms: splitTerms(value.requiredTerms),
+        ignoredTerms: splitTerms(value.ignoredTerms), audioPolicy: value.audioPolicy, allowUnverifiedAudio: value.allowUnverifiedAudio,
+        subtitleLanguage: value.subtitleLanguage.trim() || null, batchPreference: value.batchPreference,
+      },
+    }),
+    { invalidate: [["release-profiles"], ["item"]], onSuccess: () => { setDraft(null); toast("ok", "Release preferences saved"); }, onError: (e) => toast("error", e.message) },
   );
   const remove = useMutate(async (id: string) => api(`/config/release-profiles/${id}`, { method: "DELETE" }), {
     invalidate: [["release-profiles"], ["item"]],
@@ -1114,33 +606,17 @@ function ReleaseProfilesPanel() {
   });
 
   const edit = (profile: ReleaseProfileRow) => setDraft({
-    id: profile.id,
-    name: profile.name,
-    category: profile.category,
-    preferredGroups: profile.preferredGroups.join(", "),
-    blockedGroups: profile.blockedGroups.join(", "),
-    preferredCodecs: profile.preferredCodecs.join(", "),
-    preferredSources: profile.preferredSources.join(", "),
-    requiredTerms: profile.requiredTerms.join(", "),
-    ignoredTerms: profile.ignoredTerms.join(", "),
-    audioPolicy: profile.audioPolicy,
-    allowUnverifiedAudio: profile.allowUnverifiedAudio,
-    subtitleLanguage: profile.subtitleLanguage ?? "",
-    batchPreference: profile.batchPreference,
+    id: profile.id, name: profile.name, category: profile.category, preferredGroups: profile.preferredGroups.join(", "), blockedGroups: profile.blockedGroups.join(", "),
+    preferredCodecs: profile.preferredCodecs.join(", "), preferredSources: profile.preferredSources.join(", "), requiredTerms: profile.requiredTerms.join(", "),
+    ignoredTerms: profile.ignoredTerms.join(", "), audioPolicy: profile.audioPolicy, allowUnverifiedAudio: profile.allowUnverifiedAudio,
+    subtitleLanguage: profile.subtitleLanguage ?? "", batchPreference: profile.batchPreference,
   });
 
   return (
     <>
-      <Panel
-        title="Release preferences"
-        className="grid-span-2"
-        flush
-        actions={<button className="btn sm primary" onClick={() => setDraft({ ...EMPTY_RELEASE_DRAFT })}><IconPlus size={12} /> New preference</button>}
-      >
+      <Panel title="Release preferences" className="grid-span-2" flush actions={<button className="btn sm primary" onClick={() => setDraft({ ...EMPTY_RELEASE_DRAFT })}><IconPlus size={12} /> New preference</button>}>
         {profiles.isLoading ? <Loading rows={2} /> : (profiles.data ?? []).length === 0 ? (
-          <Empty title="No release preferences yet">
-            Prefer specific release groups, codecs or sources for a series or movie, without changing its quality profile.
-          </Empty>
+          <Empty title="No release preferences yet">Prefer specific release groups, codecs or sources for a series or movie, without changing its quality profile.</Empty>
         ) : (
           <div className="table-wrap">
             <table className="table compact">
@@ -1150,18 +626,11 @@ function ReleaseProfilesPanel() {
                   <td style={{ fontWeight: 500 }}>{profile.name}</td>
                   <td className="small">
                     {releaseSummary(profile).length === 0 ? <span className="dim">No specific preferences</span> : (
-                      <div className="row" style={{ gap: 5, flexWrap: "wrap" }}>
-                        {releaseSummary(profile).map((line) => <Badge key={line}>{line}</Badge>)}
-                      </div>
+                      <div className="row" style={{ gap: 5, flexWrap: "wrap" }}>{releaseSummary(profile).map((line) => <Badge key={line}>{line}</Badge>)}</div>
                     )}
                   </td>
                   <td className="small">{profile.audioPolicy === "any" ? <span className="dim">Any</span> : <Badge>{profile.audioPolicy}</Badge>}</td>
-                  <td className="right">
-                    <div className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
-                      <button className="btn sm" onClick={() => edit(profile)}>Edit</button>
-                      <button className="btn sm ghost" onClick={() => setRemoving(profile)}>Delete</button>
-                    </div>
-                  </td>
+                  <td className="right"><div className="row" style={{ justifyContent: "flex-end", gap: 6 }}><button className="btn sm" onClick={() => edit(profile)}>Edit</button><button className="btn sm ghost" onClick={() => setRemoving(profile)}>Delete</button></div></td>
                 </tr>
               ))}</tbody>
             </table>
@@ -1172,100 +641,33 @@ function ReleaseProfilesPanel() {
         </p>
       </Panel>
       {draft && (
-        <Modal
-          title={draft.id ? "Edit release preferences" : "New release preferences"}
-          onClose={() => setDraft(null)}
-          footer={<><button className="btn" onClick={() => setDraft(null)}>Cancel</button><button className="btn primary" disabled={!draft.name.trim() || save.isPending} onClick={() => save.mutate(draft)}>{save.isPending ? "Saving…" : "Save"}</button></>}
-        >
-          <div className="field">
-            <label>Name</label>
-            <input className="input" autoFocus placeholder="e.g. Prefer MeGusta x265" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-          </div>
+        <Modal title={draft.id ? "Edit release preferences" : "New release preferences"} onClose={() => setDraft(null)} footer={<><button className="btn" onClick={() => setDraft(null)}>Cancel</button><button className="btn primary" disabled={!draft.name.trim() || save.isPending} onClick={() => save.mutate(draft)}>{save.isPending ? "Saving…" : "Save"}</button></>}>
+          <Field label="Name"><input className="input" autoFocus placeholder="e.g. Prefer MeGusta x265" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Field>
+          {RELEASE_FIELD_ROWS.map((row, rowIndex) => (
+            <div className="form-row" key={rowIndex}>
+              {row.map((field) => (
+                <Field key={field.key} label={field.label} hint={field.hint}>
+                  <input className="input" placeholder={field.placeholder} value={draft[field.key]} onChange={(e) => setDraft({ ...draft, [field.key]: e.target.value })} />
+                </Field>
+              ))}
+            </div>
+          ))}
           <div className="form-row">
-            <div className="field">
-              <label>Preferred release groups</label>
-              <input className="input" placeholder="MEGUSTA, ELiTE, NTb" value={draft.preferredGroups} onChange={(e) => setDraft({ ...draft, preferredGroups: e.target.value })} />
-              <span className="hint">Comma-separated. Earlier entries score higher.</span>
-            </div>
-            <div className="field">
-              <label>Blocked release groups</label>
-              <input className="input" placeholder="GROUP1, GROUP2" value={draft.blockedGroups} onChange={(e) => setDraft({ ...draft, blockedGroups: e.target.value })} />
-              <span className="hint">Releases from these groups are rejected.</span>
-            </div>
+            <Field label="Audio policy" hint="Applied to anime-style releases when this preference is selected.">
+              <select className="select" value={draft.audioPolicy} onChange={(e) => setDraft({ ...draft, audioPolicy: e.target.value })}>{renderOptions(AUDIO_POLICY_OPTIONS)}</select>
+            </Field>
           </div>
-          <div className="form-row">
-            <div className="field">
-              <label>Preferred video codecs</label>
-              <input className="input" placeholder="x265, x264, av1" value={draft.preferredCodecs} onChange={(e) => setDraft({ ...draft, preferredCodecs: e.target.value })} />
-              <span className="hint">Use parser values: x264, x265, av1, xvid, mpeg2, vc1.</span>
-            </div>
-            <div className="field">
-              <label>Preferred sources</label>
-              <input className="input" placeholder="webdl, bluray, remux" value={draft.preferredSources} onChange={(e) => setDraft({ ...draft, preferredSources: e.target.value })} />
-              <span className="hint">webdl, webrip, bluray, remux, hdtv, dvd.</span>
-            </div>
-          </div>
-          <div className="form-row">
-            <div className="field">
-              <label>Required terms</label>
-              <input className="input" placeholder="e.g. PROPER" value={draft.requiredTerms} onChange={(e) => setDraft({ ...draft, requiredTerms: e.target.value })} />
-              <span className="hint">Regex fragments; a match is required.</span>
-            </div>
-            <div className="field">
-              <label>Ignored terms</label>
-              <input className="input" placeholder="e.g. CAM, TS" value={draft.ignoredTerms} onChange={(e) => setDraft({ ...draft, ignoredTerms: e.target.value })} />
-              <span className="hint">Regex fragments; a match rejects the release.</span>
-            </div>
-          </div>
-          <div className="form-row">
-            <div className="field">
-              <label>Audio policy</label>
-              <select className="select" value={draft.audioPolicy} onChange={(e) => setDraft({ ...draft, audioPolicy: e.target.value })}>
-                <option value="any">Any audio</option>
-                <option value="english-dub-or-dual">English dub or dual audio</option>
-                <option value="english-dub">English dub only</option>
-                <option value="dual-audio">Dual audio only</option>
-                <option value="japanese-subs">Japanese audio with subtitles</option>
-              </select>
-              <span className="hint">Applied to anime-style releases when this preference is selected.</span>
-            </div>
-          </div>
-          <label className="checkbox">
-            <input type="checkbox" checked={draft.allowUnverifiedAudio} onChange={(e) => setDraft({ ...draft, allowUnverifiedAudio: e.target.checked })} />
-            Allow releases whose audio language cannot be verified
-          </label>
+          <label className="checkbox"><input type="checkbox" checked={draft.allowUnverifiedAudio} onChange={(e) => setDraft({ ...draft, allowUnverifiedAudio: e.target.checked })} />Allow releases whose audio language cannot be verified</label>
         </Modal>
       )}
-      {removing && (
-        <ConfirmDialog
-          title={`Delete “${removing.name}”?`}
-          message="Items using these release preferences will fall back to their quality profile only."
-          confirmLabel="Delete preference"
-          danger
-          onConfirm={() => remove.mutate(removing.id)}
-          onCancel={() => setRemoving(null)}
-        />
-      )}
+      {removing && (<ConfirmDialog title={`Delete “${removing.name}”?`} message="Items using these release preferences will fall back to their quality profile only." confirmLabel="Delete preference" danger onConfirm={() => remove.mutate(removing.id)} onCancel={() => setRemoving(null)} />)}
     </>
   );
 }
 
-
 interface ClientRow {
-  id: string;
-  name: string;
-  kind: string;
-  engine: string;
-  url: string;
-  username: string | null;
-  category: string | null;
-  priority: number;
-  enabled: boolean;
-  downloadDir: string | null;
-  remotePath: string | null;
-  localPath: string | null;
-  hasCredentials: boolean;
-  health: { ok?: boolean; error?: string; version?: string } | null;
+  id: string; name: string; kind: string; engine: string; url: string; username: string | null; category: string | null; priority: number; enabled: boolean;
+  downloadDir: string | null; remotePath: string | null; localPath: string | null; hasCredentials: boolean; health: { ok?: boolean; error?: string; version?: string } | null;
 }
 
 function ClientsSection() {
@@ -1296,11 +698,7 @@ function ClientsSection() {
                 <td><Badge>{c.engine}</Badge></td>
                 <td className="mono small">{c.url}</td>
                 <td className="small">
-                  {c.remotePath && c.localPath ? (
-                    <span className="mono" title="Client path → path inside Whydah">{c.remotePath} → {c.localPath}</span>
-                  ) : (
-                    <span className="dim">client default</span>
-                  )}
+                  {c.remotePath && c.localPath ? (<span className="mono" title="Client path → path inside Whydah">{c.remotePath} → {c.localPath}</span>) : (<span className="dim">client default</span>)}
                   {c.downloadDir && <div className="mono dim" style={{ marginTop: 2 }}>save: {c.downloadDir}</div>}
                 </td>
                 <td className="small">{c.health?.ok === false ? <span style={{ color: "var(--danger)" }}>{c.health.error}</span> : c.health?.version ?? "untested"}</td>
@@ -1319,16 +717,9 @@ function ClientsSection() {
 function AddClientModal({ existing, onClose }: { existing?: ClientRow; onClose: () => void }) {
   const toast = useToast();
   const [form, setForm] = useState({
-    name: existing?.name ?? "",
-    engine: (["sabnzbd","transmission","nzbget"].includes(existing?.engine ?? "") ? existing!.engine : "qbittorrent") as "qbittorrent" | "sabnzbd" | "transmission" | "nzbget",
-    url: existing?.url ?? "",
-    username: existing?.username ?? "",
-    password: "",
-    apiKey: "",
-    category: existing?.category ?? "whydah",
-    downloadDir: existing?.downloadDir ?? "",
-    remotePath: existing?.remotePath ?? "",
-    localPath: existing?.localPath ?? "",
+    name: existing?.name ?? "", engine: (["sabnzbd","transmission","nzbget"].includes(existing?.engine ?? "") ? existing!.engine : "qbittorrent") as "qbittorrent" | "sabnzbd" | "transmission" | "nzbget",
+    url: existing?.url ?? "", username: existing?.username ?? "", password: "", apiKey: "", category: existing?.category ?? "whydah",
+    downloadDir: existing?.downloadDir ?? "", remotePath: existing?.remotePath ?? "", localPath: existing?.localPath ?? "",
   });
   const [detecting, setDetecting] = useState(false);
   const detect = async () => {
@@ -1336,45 +727,15 @@ function AddClientModal({ existing, onClose }: { existing?: ClientRow; onClose: 
     setDetecting(true);
     try {
       const result = existing
-        ? await api<{ ok: boolean; error?: string; detectedSavePath?: string | null; categoryCreated?: boolean; categoryError?: string }>(
-            `/config/download-clients/${existing.id}/test`,
-            { method: "POST" },
-          )
-        : await api<{ ok: boolean; error?: string; detectedSavePath?: string | null; categoryCreated?: boolean; categoryError?: string }>(
-            "/config/download-clients/detect",
-            {
-              method: "POST",
-              body: {
-                engine: form.engine,
-                url: form.url,
-                username: form.username || undefined,
-                password: form.password || undefined,
-                apiKey: form.apiKey || undefined,
-                category: form.category || undefined,
-              },
-            },
-          );
-      if (!result.ok) {
-        toast("error", result.error ?? "Could not reach the client");
-        return;
-      }
+        ? await api<{ ok: boolean; error?: string; detectedSavePath?: string | null; categoryCreated?: boolean; categoryError?: string }>(`/config/download-clients/${existing.id}/test`, { method: "POST" })
+        : await api<{ ok: boolean; error?: string; detectedSavePath?: string | null; categoryCreated?: boolean; categoryError?: string }>("/config/download-clients/detect", { method: "POST", body: { engine: form.engine, url: form.url, username: form.username || undefined, password: form.password || undefined, apiKey: form.apiKey || undefined, category: form.category || undefined } });
+      if (!result.ok) { toast("error", result.error ?? "Could not reach the client"); return; }
       if (result.detectedSavePath) {
-        setForm((current) => ({
-          ...current,
-          downloadDir: current.downloadDir || result.detectedSavePath!,
-          remotePath: current.remotePath || result.detectedSavePath!,
-          localPath: current.localPath || "/storage/downloads",
-        }));
+        setForm((current) => ({ ...current, downloadDir: current.downloadDir || result.detectedSavePath!, remotePath: current.remotePath || result.detectedSavePath!, localPath: current.localPath || "/storage/downloads" }));
         toast("ok", `Detected client path ${result.detectedSavePath}${result.categoryCreated ? " · category created" : ""}`);
-      } else {
-        toast("info", "Connected, but the client did not report a save path");
-      }
+      } else { toast("info", "Connected, but the client did not report a save path"); }
       if (result.categoryError) toast("info", `Category could not be created: ${result.categoryError}`);
-    } catch (err) {
-      toast("error", (err as Error).message);
-    } finally {
-      setDetecting(false);
-    }
+    } catch (err) { toast("error", (err as Error).message); } finally { setDetecting(false); }
   };
   const mappingIncomplete = !!form.remotePath.trim() !== !!form.localPath.trim();
   const invalidLocal = !!form.localPath.trim() && !form.localPath.trim().startsWith("/");
@@ -1382,43 +743,20 @@ function AddClientModal({ existing, onClose }: { existing?: ClientRow; onClose: 
   const create = useMutate(async () => api<{ id: string; categoryCreated?: boolean; warning?: string }>("/config/download-clients", {
     method: "POST",
     body: {
-      id: existing?.id,
-      name: form.name,
-      kind: ["qbittorrent", "transmission"].includes(form.engine) ? "torrent" : "usenet",
-      engine: form.engine,
-      url: form.url,
-      username: form.username || undefined,
-      password: form.password || undefined,
-      apiKey: form.apiKey || undefined,
-      category: form.category || undefined,
-      enabled: existing?.enabled ?? true,
-      priority: existing?.priority ?? 1,
-      downloadDir: form.downloadDir.trim() || undefined,
-      remotePath: form.remotePath.trim() || undefined,
-      localPath: form.localPath.trim() || undefined,
+      id: existing?.id, name: form.name, kind: ["qbittorrent", "transmission"].includes(form.engine) ? "torrent" : "usenet", engine: form.engine, url: form.url,
+      username: form.username || undefined, password: form.password || undefined, apiKey: form.apiKey || undefined, category: form.category || undefined,
+      enabled: existing?.enabled ?? true, priority: existing?.priority ?? 1, downloadDir: form.downloadDir.trim() || undefined, remotePath: form.remotePath.trim() || undefined, localPath: form.localPath.trim() || undefined,
     },
   }), {
     invalidate: [["download-clients"]],
-    onSuccess: (r) => {
-      if (r.warning) toast("info", r.warning);
-      else toast("ok", existing ? "Client updated" : `Client added${r.categoryCreated ? " · category created" : ""}`);
-      onClose();
-    },
+    onSuccess: (r) => { if (r.warning) toast("info", r.warning); else toast("ok", existing ? "Client updated" : `Client added${r.categoryCreated ? " · category created" : ""}`); onClose(); },
     onError: (e) => toast("error", e.message),
   });
   return (
     <Modal title={existing ? "Edit download client" : "Add download client"} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!form.name || !form.url || mappingIncomplete || invalidLocal || invalidRemote} onClick={() => create.mutate(undefined)}>{existing ? "Save" : "Add"}</button></>}>
       <div className="form-row">
         <div className="field"><label>Name</label><input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-        <div className="field">
-          <label>Engine</label>
-          <select className="select" value={form.engine} onChange={(e) => setForm({ ...form, engine: e.target.value as typeof form.engine })}>
-            <option value="qbittorrent">qBittorrent (torrent)</option>
-            <option value="transmission">Transmission (torrent)</option>
-            <option value="sabnzbd">SABnzbd (Usenet)</option>
-            <option value="nzbget">NZBGet (Usenet)</option>
-          </select>
-        </div>
+        <div className="field"><label>Engine</label><select className="select" value={form.engine} onChange={(e) => setForm({ ...form, engine: e.target.value as typeof form.engine })}><option value="qbittorrent">qBittorrent (torrent)</option><option value="transmission">Transmission (torrent)</option><option value="sabnzbd">SABnzbd (Usenet)</option><option value="nzbget">NZBGet (Usenet)</option></select></div>
       </div>
       <div className="field"><label>URL</label><input className="input" placeholder={form.engine === "transmission" ? "http://192.168.1.10:9091" : form.engine === "qbittorrent" ? "http://192.168.1.10:8080" : "http://192.168.1.10:8081"} value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} /></div>
       {form.engine !== "sabnzbd" ? (
@@ -1429,41 +767,21 @@ function AddClientModal({ existing, onClose }: { existing?: ClientRow; onClose: 
       ) : (
         <div className="field"><label>API key</label><input className="input" placeholder={existing?.hasCredentials ? "unchanged" : ""} value={form.apiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} /></div>
       )}
-      <div className="field">
-        <label>Category</label>
-        <input className="input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
-        <span className="hint">{form.engine === "qbittorrent" ? "Categories are created automatically if they do not exist." : "Create this category in the client if it does not exist."}</span>
-      </div>
-
+      <div className="field"><label>Category</label><input className="input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} /><span className="hint">{form.engine === "qbittorrent" ? "Categories are created automatically if they do not exist." : "Create this category in the client if it does not exist."}</span></div>
       <div style={{ borderTop: "1px solid var(--border)", margin: "14px 0 10px", paddingTop: 10 }}>
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
-          <strong className="small">Paths</strong>
-          <span className="hint" style={{ margin: 0 }}>Only needed when the client reports a different path than Whydah sees.</span>
-        </div>
+        <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}><strong className="small">Paths</strong><span className="hint" style={{ margin: 0 }}>Only needed when the client reports a different path than Whydah sees.</span></div>
       </div>
       <div className="field">
         <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
           <label>Save path on the client (optional)</label>
-          {form.url && (
-            <button type="button" className="btn sm ghost" onClick={detect} disabled={detecting}>
-              {detecting ? "Detecting…" : "Detect paths"}
-            </button>
-          )}
+          {form.url && (<button type="button" className="btn sm ghost" onClick={detect} disabled={detecting}>{detecting ? "Detecting…" : "Detect paths"}</button>)}
         </div>
         <input className="input" placeholder={form.engine === "qbittorrent" ? "/downloads or D:\\Downloads" : "/downloads"} value={form.downloadDir} onChange={(e) => setForm({ ...form, downloadDir: e.target.value })} />
         <span className="hint">Leave blank to use the client's own default. This is sent when Whydah adds a release.</span>
       </div>
       <div className="form-row">
-        <div className="field">
-          <label>Client path</label>
-          <input className="input" placeholder="/downloads" value={form.remotePath} onChange={(e) => setForm({ ...form, remotePath: e.target.value })} />
-          <span className="hint">The path the download client reports, as seen on its machine.</span>
-        </div>
-        <div className="field">
-          <label>Local path</label>
-          <PathInput mode="folder" placeholder="/storage/downloads" value={form.localPath} onChange={(path) => setForm({ ...form, localPath: path })} />
-          <span className="hint">Where that folder is mounted inside Whydah. Set both paths or neither.</span>
-        </div>
+        <div className="field"><label>Client path</label><input className="input" placeholder="/downloads" value={form.remotePath} onChange={(e) => setForm({ ...form, remotePath: e.target.value })} /><span className="hint">The path the download client reports, as seen on its machine.</span></div>
+        <div className="field"><label>Local path</label><PathInput mode="folder" placeholder="/storage/downloads" value={form.localPath} onChange={(path) => setForm({ ...form, localPath: path })} /><span className="hint">Where that folder is mounted inside Whydah. Set both paths or neither.</span></div>
       </div>
       {mappingIncomplete && <div className="small" style={{ color: "var(--danger)" }}>Set both the client path and the local path, or leave both blank.</div>}
       {invalidLocal && <div className="small" style={{ color: "var(--danger)" }}>The local path must be absolute, for example /storage/downloads.</div>}
@@ -1484,13 +802,7 @@ function VpnSection() {
   const [serverId, setServerId] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
-  const portForward = useApi<{
-    provider: string | null;
-    internalIpv4: string | null;
-    hasToken: boolean;
-    port: number | null;
-    expiresAt: number | null;
-  }>(["vpn-port-forward"], "/config/vpn/port-forwarding");
+  const portForward = useApi<{ provider: string | null; internalIpv4: string | null; hasToken: boolean; port: number | null; expiresAt: number | null }>(["vpn-port-forward"], "/config/vpn/port-forwarding");
   const [pfToken, setPfToken] = useState("");
   const [pfIpv4, setPfIpv4] = useState("");
   useEffect(() => {
@@ -1501,10 +813,7 @@ function VpnSection() {
   const embeddedAvailable = !!providers.data?.some((p) => p.id === "embedded");
   // The single container registers the built-in provider; sidecar-only choices
   // would fail there, so show only what this deployment can actually run.
-  const providerChoices = embeddedAvailable
-    ? (providers.data ?? []).filter((p) => p.id === "embedded")
-    : (providers.data ?? []);
-
+  const providerChoices = embeddedAvailable ? (providers.data ?? []).filter((p) => p.id === "embedded") : (providers.data ?? []);
   // Adopt the saved provider once configuration loads.
   useEffect(() => {
     const saved = configs.data?.[0]?.provider;
@@ -1515,21 +824,13 @@ function VpnSection() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [configs.data, providers.data]);
-
   const save = async (): Promise<boolean> => {
     try {
       await api("/config/vpn", {
         method: "POST",
         body: {
-          provider,
-          protocol: "wireguard",
-          scope,
-          enabled: true,
-          config: embedded ? configText || undefined : undefined,
-          portForwarding:
-            embedded && (pfToken.trim() || pfIpv4.trim())
-              ? { provider: "azire", token: pfToken.trim() || undefined, internalIpv4: pfIpv4.trim() || undefined }
-              : undefined,
+          provider, protocol: "wireguard", scope, enabled: true, config: embedded ? configText || undefined : undefined,
+          portForwarding: embedded && (pfToken.trim() || pfIpv4.trim()) ? { provider: "azire", token: pfToken.trim() || undefined, internalIpv4: pfIpv4.trim() || undefined } : undefined,
         },
       });
       setPfToken("");
@@ -1541,15 +842,11 @@ function VpnSection() {
       return false;
     }
   };
-
   const connect = async () => {
     setBusy(true);
     try {
       if (embedded) {
-        if (!configText.trim() && !configs.data?.length) {
-          toast("error", "Paste a WireGuard configuration first");
-          return;
-        }
+        if (!configText.trim() && !configs.data?.length) { toast("error", "Paste a WireGuard configuration first"); return; }
         const ok = await save();
         if (!ok) return;
       }
@@ -1562,38 +859,17 @@ function VpnSection() {
       setBusy(false);
     }
   };
-
-  const disconnect = useMutate(async () => api("/vpn/disconnect", { method: "POST" }), {
-    invalidate: [["vpn-status"]],
-    onSuccess: () => toast("ok", "VPN disconnected"),
+  const disconnect = useMutate(async () => api("/vpn/disconnect", { method: "POST" }), { invalidate: [["vpn-status"]], onSuccess: () => toast("ok", "VPN disconnected"), onError: (e) => toast("error", e.message) });
+  const leakTest = useMutate(async () => api<{ isolated: boolean; publicIp: string | null; detail: string }>("/vpn/test-leak", { method: "POST" }), { onSuccess: (r) => toast(r.isolated ? "ok" : "error", r.detail) });
+  const removeConfig = useMutate(async (id: string) => api(`/config/vpn/${id}`, { method: "DELETE" }), { invalidate: [["vpn-configs"], ["vpn-status"]], onSuccess: () => { toast("ok", "VPN configuration removed"); setConfirmRemove(false); }, onError: (e) => toast("error", e.message) });
+  const requestPort = useMutate(async () => api<{ port: number; expiresAt: number }>("/config/vpn/port-forwarding", { method: "POST" }), {
+    invalidate: [["vpn-port-forward"], ["vpn-configs"], ["downloads"], ["engine-settings"]],
+    onSuccess: (r) => toast("ok", `Forwarded port ${r.port} applied to qBittorrent`),
     onError: (e) => toast("error", e.message),
   });
-  const leakTest = useMutate(async () => api<{ isolated: boolean; publicIp: string | null; detail: string }>("/vpn/test-leak", { method: "POST" }), {
-    onSuccess: (r) => toast(r.isolated ? "ok" : "error", r.detail),
-  });
-  const removeConfig = useMutate(async (id: string) => api(`/config/vpn/${id}`, { method: "DELETE" }), {
-    invalidate: [["vpn-configs"], ["vpn-status"]],
-    onSuccess: () => { toast("ok", "VPN configuration removed"); setConfirmRemove(false); },
-    onError: (e) => toast("error", e.message),
-  });
-  const requestPort = useMutate(
-    async () => api<{ port: number; expiresAt: number }>("/config/vpn/port-forwarding", { method: "POST" }),
-    {
-      invalidate: [["vpn-port-forward"], ["vpn-configs"], ["downloads"], ["engine-settings"]],
-      onSuccess: (r) => toast("ok", `Forwarded port ${r.port} applied to qBittorrent`),
-      onError: (e) => toast("error", e.message),
-    },
-  );
-  const forgetPort = useMutate(async () => api("/config/vpn/port-forwarding", { method: "DELETE" }), {
-    invalidate: [["vpn-port-forward"], ["vpn-configs"]],
-    onSuccess: () => toast("ok", "Azire token and forwarded port cleared"),
-    onError: (e) => toast("error", e.message),
-  });
+  const forgetPort = useMutate(async () => api("/config/vpn/port-forwarding", { method: "DELETE" }), { invalidate: [["vpn-port-forward"], ["vpn-configs"]], onSuccess: () => toast("ok", "Azire token and forwarded port cleared"), onError: (e) => toast("error", e.message) });
   const requestManagedPort = async () => {
-    if (!portForward.data?.hasToken) {
-      const ok = await save();
-      if (!ok) return;
-    }
+    if (!portForward.data?.hasToken) { const ok = await save(); if (!ok) return; }
     requestPort.mutate(undefined);
   };
   const s = status.data;
@@ -1607,34 +883,16 @@ function VpnSection() {
           <>
             <div className="row" style={{ gap: 12, marginBottom: 12 }}>
               <span className={`dot ${tone}`} style={{ width: 10, height: 10 }} />
-              <strong style={{ fontSize: 16 }}>
-                {verified
-                  ? "Protected (verified)"
-                  : s?.state === "connected"
-                    ? "Connected — exit IP not verified"
-                    : s?.provider
-                      ? `Not protected (${s.state})`
-                      : "No VPN configured"}
-              </strong>
+              <strong style={{ fontSize: 16 }}>{verified ? "Protected (verified)" : s?.state === "connected" ? "Connected — exit IP not verified" : s?.provider ? `Not protected (${s.state})` : "No VPN configured"}</strong>
             </div>
             <dl className="kv">
               <dt>Provider</dt><dd>{s?.provider ?? "—"}</dd>
               <dt>Exit IP</dt><dd className="mono">{s?.publicIp ?? "—"}</dd>
               <dt>Killswitch</dt>
-              <dd>
-                {s?.isolationVerified ? (
-                  <Badge tone="ok"><IconCheck size={10} /> killswitch active — scoped traffic blocked if the tunnel drops</Badge>
-                ) : (
-                  <Badge tone="warn"><IconX size={10} /> not active</Badge>
-                )}
-              </dd>
+              <dd>{s?.isolationVerified ? (<Badge tone="ok"><IconCheck size={10} /> killswitch active — scoped traffic blocked if the tunnel drops</Badge>) : (<Badge tone="warn"><IconX size={10} /> not active</Badge>)}</dd>
               {s?.lastError && (<><dt>Error</dt><dd style={{ color: "var(--danger)" }}>{s.lastError}</dd></>)}
             </dl>
-            <p className="small dim" style={{ marginTop: 12 }}>
-              {embedded
-                ? "The built-in killswitch pins only the processes you select. Torrents = qBittorrent; Usenet = SABnzbd; Torrents + Usenet = both download engines; Everything also routes Whydah's own metadata/indexer calls. The config's DNS is used for container lookups through the tunnel. Inbound web access is unaffected. Once configured, a dropped tunnel leaves scoped processes with no network access."
-                : "Protection is only claimed when the download container has no route outside the tunnel and the exit IP is observed."}
-            </p>
+            <p className="small dim" style={{ marginTop: 12 }}>{embedded ? "The built-in killswitch pins only the processes you select. Torrents = qBittorrent; Usenet = SABnzbd; Torrents + Usenet = both download engines; Everything also routes Whydah's own metadata/indexer calls. The config's DNS is used for container lookups through the tunnel. Inbound web access is unaffected. Once configured, a dropped tunnel leaves scoped processes with no network access." : "Protection is only claimed when the download container has no route outside the tunnel and the exit IP is observed."}</p>
             <div className="row" style={{ marginTop: 12 }}>
               <button className="btn" onClick={connect} disabled={busy}>{busy ? "Connecting…" : "Connect"}</button>
               <button className="btn" onClick={() => disconnect.mutate(undefined)}>Disconnect</button>
@@ -1645,23 +903,11 @@ function VpnSection() {
       </Panel>
       <Panel title="Configuration">
         <div className="form-row">
-          <div className="field">
-            <label>Provider</label>
-            <select className="select" value={provider} onChange={(e) => setProvider(e.target.value)}>
-              {providerChoices.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.id === "embedded" ? "Built-in WireGuard (single container)" : p.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          <div className="field"><label>Provider</label><select className="select" value={provider} onChange={(e) => setProvider(e.target.value)}>{providerChoices.map((p) => (<option key={p.id} value={p.id}>{p.id === "embedded" ? "Built-in WireGuard (single container)" : p.label}</option>))}</select></div>
           <div className="field">
             <label>Protect</label>
             <select className="select" value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>
-              <option value="torrent">Torrents (qBittorrent)</option>
-              <option value="usenet">Usenet (SABnzbd)</option>
-              <option value="both">Torrents + Usenet</option>
-              <option value="everything">Everything (app + downloads)</option>
+              <option value="torrent">Torrents (qBittorrent)</option><option value="usenet">Usenet (SABnzbd)</option><option value="both">Torrents + Usenet</option><option value="everything">Everything (app + downloads)</option>
             </select>
             {embedded && <span className="hint">Torrents and Usenet select only that engine. Everything also routes Whydah's metadata and indexer calls.</span>}
           </div>
@@ -1669,74 +915,32 @@ function VpnSection() {
         {embedded ? (
           <div className="field">
             <label>WireGuard configuration</label>
-            <textarea
-              className="textarea"
-              rows={9}
-              spellCheck={false}
-              placeholder={"[Interface]\nPrivateKey = ...\nAddress = 10.64.0.2/32\nDNS = 10.64.0.1\n\n[Peer]\nPublicKey = ...\nEndpoint = ...:51820\nAllowedIPs = 0.0.0.0/0"}
-              value={configText}
-              onChange={(e) => setConfigText(e.target.value)}
-            />
-            <span className="hint">
-              Paste a WireGuard config (Mullvad: Account → WireGuard configuration). It is stored encrypted and applied inside the container; no sidecar.
-            </span>
+            <textarea className="textarea" rows={9} spellCheck={false} placeholder={"[Interface]\nPrivateKey = ...\nAddress = 10.64.0.2/32\nDNS = 10.64.0.1\n\n[Peer]\nPublicKey = ...\nEndpoint = ...:51820\nAllowedIPs = 0.0.0.0/0"} value={configText} onChange={(e) => setConfigText(e.target.value)} />
+            <span className="hint">Paste a WireGuard config (Mullvad: Account → WireGuard configuration). It is stored encrypted and applied inside the container; no sidecar.</span>
           </div>
         ) : (
           <div className="field">
             <label>Server</label>
-            <select className="select" value={serverId} onChange={(e) => setServerId(e.target.value)}>
-              <option value="">Auto / sidecar default</option>
-              {(servers.data ?? []).map((sv) => <option key={sv.id} value={sv.id}>{sv.name}</option>)}
-            </select>
+            <select className="select" value={serverId} onChange={(e) => setServerId(e.target.value)}><option value="">Auto / sidecar default</option>{(servers.data ?? []).map((sv) => <option key={sv.id} value={sv.id}>{sv.name}</option>)}</select>
             <span className="hint">Sidecar-based providers use the VPN container configured in the modular deployment.</span>
           </div>
         )}
         {embedded && (
           <div style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid var(--border)" }}>
             <div className="section-title" style={{ marginTop: 0 }}>Port forwarding (AzireVPN)</div>
-            <p className="hint" style={{ marginBottom: 8 }}>
-              Whydah requests a port through the tunnel, stores it, and sets qBittorrent’s listen port. It renews
-              automatically when the port is within 7 days of expiry or when you reconnect.
-            </p>
+            <p className="hint" style={{ marginBottom: 8 }}>Whydah requests a port through the tunnel, stores it, and sets qBittorrent’s listen port. It renews automatically when the port is within 7 days of expiry or when you reconnect.</p>
             <div className="form-row">
-              <div className="field">
-                <label>Azire API token</label>
-                <input
-                  className="input"
-                  type="password"
-                  value={pfToken}
-                  onChange={(e) => setPfToken(e.target.value)}
-                  placeholder={portForward.data?.hasToken ? "stored — leave blank to keep" : "account API token (not the WireGuard key)"}
-                />
-              </div>
+              <div className="field"><label>Azire API token</label><input className="input" type="password" value={pfToken} onChange={(e) => setPfToken(e.target.value)} placeholder={portForward.data?.hasToken ? "stored — leave blank to keep" : "account API token (not the WireGuard key)"} /></div>
               <div className="field">
                 <label>Internal IPv4</label>
-                <input
-                  className="input"
-                  value={pfIpv4}
-                  onChange={(e) => setPfIpv4(e.target.value)}
-                  placeholder="e.g. 10.0.100.14"
-                />
+                <input className="input" value={pfIpv4} onChange={(e) => setPfIpv4(e.target.value)} placeholder="e.g. 10.0.100.14" />
                 <span className="hint">The `Address` from the WireGuard config; auto-filled when you paste a new config.</span>
               </div>
             </div>
             <div className="row" style={{ gap: 8, alignItems: "center", marginTop: 4 }}>
-              <button className="btn" onClick={() => void requestManagedPort()} disabled={busy || requestPort.isPending}>
-                {requestPort.isPending ? "Requesting…" : "Request forwarded port"}
-              </button>
-              {portForward.data?.hasToken && (
-                <button className="btn ghost sm" onClick={() => forgetPort.mutate(undefined)} disabled={forgetPort.isPending}>
-                  Forget token
-                </button>
-              )}
-              {portForward.data?.port ? (
-                <span className="small dim">
-                  Port <strong>{portForward.data.port}</strong>
-                  {portForward.data.expiresAt ? ` · expires ${new Date(portForward.data.expiresAt).toLocaleDateString()}` : ""}
-                </span>
-              ) : portForward.data?.hasToken ? (
-                <span className="small dim">No forwarded port yet</span>
-              ) : null}
+              <button className="btn" onClick={() => void requestManagedPort()} disabled={busy || requestPort.isPending}>{requestPort.isPending ? "Requesting…" : "Request forwarded port"}</button>
+              {portForward.data?.hasToken && (<button className="btn ghost sm" onClick={() => forgetPort.mutate(undefined)} disabled={forgetPort.isPending}>Forget token</button>)}
+              {portForward.data?.port ? (<span className="small dim">Port <strong>{portForward.data.port}</strong>{portForward.data.expiresAt ? ` · expires ${new Date(portForward.data.expiresAt).toLocaleDateString()}` : ""}</span>) : portForward.data?.hasToken ? (<span className="small dim">No forwarded port yet</span>) : null}
             </div>
           </div>
         )}
@@ -1752,19 +956,7 @@ function VpnSection() {
         )}
       </Panel>
       {confirmRemove && configs.data?.[0] && (
-        <ConfirmDialog
-          title="Remove VPN configuration"
-          message={
-            <p>
-              Remove the saved <strong>{String(configs.data[0].provider)}</strong> configuration? The tunnel will be
-              disconnected if it is active. Only one VPN configuration can be stored, so saving a new one replaces it.
-            </p>
-          }
-          confirmLabel="Remove configuration"
-          danger
-          onConfirm={() => removeConfig.mutate(String(configs.data![0]!.id))}
-          onCancel={() => setConfirmRemove(false)}
-        />
+        <ConfirmDialog title="Remove VPN configuration" message={<p>Remove the saved <strong>{String(configs.data[0].provider)}</strong> configuration? The tunnel will be disconnected if it is active. Only one VPN configuration can be stored, so saving a new one replaces it.</p>} confirmLabel="Remove configuration" danger onConfirm={() => removeConfig.mutate(String(configs.data![0]!.id))} onCancel={() => setConfirmRemove(false)} />
       )}
     </div>
   );
@@ -1775,11 +967,7 @@ function MetadataSection() {
   const providers = useApi<{ id: string; kind: string; name: string; enabled: boolean; priority: number; hasApiKey: boolean }[]>(["metadata-providers"], "/config/metadata-providers");
   const health = useApi<{ providers: { provider: string; breaker: string; stats: { requests: number; cacheHits: number; failures: number; rateLimited: number } }[]; cache: { entries: number; expired: number } }>(["metadata-health"], "/system/metadata/health", { refetchInterval: 20_000 });
   const [keys, setKeys] = useState<Record<string, string>>({});
-  const save = useMutate(async (kind: string) => api(`/config/metadata-providers/${kind}`, { method: "PATCH", body: { apiKey: keys[kind] } }), {
-    invalidate: [["metadata-providers"]],
-    onSuccess: () => toast("ok", "Metadata provider updated"),
-    onError: (e) => toast("error", e.message),
-  });
+  const save = useMutate(async (kind: string) => api(`/config/metadata-providers/${kind}`, { method: "PATCH", body: { apiKey: keys[kind] } }), { invalidate: [["metadata-providers"]], onSuccess: () => toast("ok", "Metadata provider updated"), onError: (e) => toast("error", e.message) });
   const refresh = useMutate(async () => api("/system/metadata/refresh", { method: "POST" }), { invalidate: [["metadata-health"]], onSuccess: () => toast("ok", "Cache cleared") });
   return (
     <div className="col" style={{ gap: 16 }}>
@@ -1797,16 +985,16 @@ function MetadataSection() {
       </Panel>
       <Panel title="Health" actions={<button className="btn sm" onClick={() => refresh.mutate(undefined)}><IconRefresh size={12} /> Clear cache</button>}>
         <div className="table-wrap">
-        <table className="table compact">
-          <thead><tr><th>Provider</th><th>Breaker</th><th className="right">Requests</th><th className="right">Cache hits</th><th className="right">429s / fails</th></tr></thead>
-          <tbody>
-            {(health.data?.providers ?? []).length === 0 ? (
-              <tr><td colSpan={5} className="small dim">No provider requests since restart.</td></tr>
-            ) : (health.data?.providers ?? []).map((h) => (
-              <tr key={h.provider}><td>{h.provider}</td><td><Badge tone={h.breaker === "open" ? "danger" : "ok"}>{h.breaker}</Badge></td><td className="right num">{h.stats.requests}</td><td className="right num">{h.stats.cacheHits}</td><td className="right num">{h.stats.rateLimited} / {h.stats.failures}</td></tr>
-            ))}
-          </tbody>
-        </table>
+          <table className="table compact">
+            <thead><tr><th>Provider</th><th>Breaker</th><th className="right">Requests</th><th className="right">Cache hits</th><th className="right">429s / fails</th></tr></thead>
+            <tbody>
+              {(health.data?.providers ?? []).length === 0 ? (
+                <tr><td colSpan={5} className="small dim">No provider requests since restart.</td></tr>
+              ) : (health.data?.providers ?? []).map((h) => (
+                <tr key={h.provider}><td>{h.provider}</td><td><Badge tone={h.breaker === "open" ? "danger" : "ok"}>{h.breaker}</Badge></td><td className="right num">{h.stats.requests}</td><td className="right num">{h.stats.cacheHits}</td><td className="right num">{h.stats.rateLimited} / {h.stats.failures}</td></tr>
+              ))}
+            </tbody>
+          </table>
         </div>
         <div className="small dim" style={{ marginTop: 8 }}>{health.data?.cache.entries ?? 0} cached responses</div>
       </Panel>
@@ -1815,12 +1003,7 @@ function MetadataSection() {
 }
 
 interface SubtitleProviderSettings {
-  id: string;
-  kind: string;
-  name: string;
-  enabled: boolean;
-  hasApiKey: boolean;
-  hasAccount: boolean;
+  id: string; kind: string; name: string; enabled: boolean; hasApiKey: boolean; hasAccount: boolean;
   quota: { remaining?: number; requests?: number; resetTime?: string; resetTimeUtc?: string } | null;
 }
 
@@ -1834,38 +1017,17 @@ function SubtitlesSection() {
   const onError = (error: Error) => toast("error", error.message);
   const save = useMutate(
     async (enabled: boolean) => api(`/subtitles/providers/opensubtitles`, { method: "PATCH", body: { apiKey: apiKey.trim(), enabled } }),
-    {
-      invalidate: [["subtitle-providers"]],
-      onSuccess: () => {
-        setApiKey("");
-        toast("ok", "OpenSubtitles API key saved");
-      },
-      onError,
-    },
+    { invalidate: [["subtitle-providers"]], onSuccess: () => { setApiKey(""); toast("ok", "OpenSubtitles API key saved"); }, onError },
   );
   const update = useMutate(
     async (body: { enabled?: boolean; clearApiKey?: boolean; clearAccount?: boolean }) => api(`/subtitles/providers/opensubtitles`, { method: "PATCH", body }),
-    {
-      invalidate: [["subtitle-providers"]],
-      onSuccess: () => toast("ok", "Subtitle provider updated"),
-      onError,
-    },
+    { invalidate: [["subtitle-providers"]], onSuccess: () => toast("ok", "Subtitle provider updated"), onError },
   );
   const saveAccount = useMutate(
     async () => api(`/subtitles/providers/opensubtitles`, { method: "PATCH", body: { username: username.trim(), password } }),
-    {
-      invalidate: [["subtitle-providers"]],
-      onSuccess: () => {
-        setPassword("");
-        toast("ok", "OpenSubtitles account saved");
-      },
-      onError,
-    },
+    { invalidate: [["subtitle-providers"]], onSuccess: () => { setPassword(""); toast("ok", "OpenSubtitles account saved"); }, onError },
   );
-  const test = useMutate(async () => api(`/subtitles/providers/opensubtitles/test`, { method: "POST" }), {
-    onSuccess: () => toast("ok", "OpenSubtitles connection succeeded"),
-    onError,
-  });
+  const test = useMutate(async () => api(`/subtitles/providers/opensubtitles/test`, { method: "POST" }), { onSuccess: () => toast("ok", "OpenSubtitles connection succeeded"), onError });
 
   if (providers.isLoading || global.loading || !global.settings) return <Loading />;
   const provider = providers.data?.providers.find((entry) => entry.id === "opensubtitles");
@@ -1881,17 +1043,8 @@ function SubtitlesSection() {
             {provider.hasAccount && <Badge tone="ok">account linked</Badge>}
           </label>
           <div className="row" style={{ flexWrap: "wrap" }}>
-            <input
-              className="input"
-              type="password"
-              autoComplete="off"
-              placeholder={provider.hasApiKey ? "API key (unchanged)" : "OpenSubtitles API key"}
-              value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
-            />
-            <button className="btn" disabled={!apiKey.trim() || save.isPending} onClick={() => save.mutate(provider.enabled)}>
-              {save.isPending ? "Saving…" : "Save"}
-            </button>
+            <input className="input" type="password" autoComplete="off" placeholder={provider.hasApiKey ? "API key (unchanged)" : "OpenSubtitles API key"} value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
+            <button className="btn" disabled={!apiKey.trim() || save.isPending} onClick={() => save.mutate(provider.enabled)}>{save.isPending ? "Saving…" : "Save"}</button>
             {provider.hasApiKey && <button className="btn" disabled={update.isPending} onClick={() => update.mutate({ clearApiKey: true })}>Remove key</button>}
           </div>
           <span className="hint">Leave blank to keep the saved key. Credentials are encrypted in Whydah’s database and applied immediately.</span>
@@ -1906,10 +1059,7 @@ function SubtitlesSection() {
         </div>
         <p className="hint">An account login may be required for higher download limits. Both fields are optional; API-key-only search works without them.</p>
         {provider.quota && <p className="small">Downloads remaining: <strong>{provider.quota.remaining ?? "unknown"}</strong>{provider.quota.resetTime ? ` · resets in ${provider.quota.resetTime}` : ""}</p>}
-        <label className="checkbox">
-          <input type="checkbox" checked={provider.enabled} disabled={update.isPending} onChange={(event) => update.mutate({ enabled: event.target.checked })} />
-          Enable OpenSubtitles
-        </label>
+        <label className="checkbox"><input type="checkbox" checked={provider.enabled} disabled={update.isPending} onChange={(event) => update.mutate({ enabled: event.target.checked })} />Enable OpenSubtitles</label>
         <p className="hint">Create an API key at <a href="https://opensubtitles.com" target="_blank" rel="noreferrer">opensubtitles.com</a>.</p>
       </Panel>
       <Panel title="Automation & quotas" actions={<button className="btn sm" onClick={() => navigate("/subtitles")}>Open subtitle manager</button>}>
@@ -1939,39 +1089,21 @@ function MediaAnalysisSection() {
           Discovery and filename parsing are cheap and always run. FFprobe runs only on demand: import verification, audio-language policy, user request, or changed files. This keeps large libraries responsive.
         </p>
         <div className="form-row">
-          <div className="field">
-            <label>Concurrent ffprobe processes</label>
-            <input className="input" type="number" min={1} max={8} defaultValue={ma.concurrency} onBlur={(e) => save.mutate({ mediaAnalysis: { concurrency: Number(e.target.value) } })} />
-          </div>
-          <div className="field">
-            <label>Probe timeout (seconds)</label>
-            <input className="input" type="number" min={5} defaultValue={Math.round(ma.timeoutMs / 1000)} onBlur={(e) => save.mutate({ mediaAnalysis: { timeoutMs: Number(e.target.value) * 1000 } })} />
-          </div>
+          <div className="field"><label>Concurrent ffprobe processes</label><input className="input" type="number" min={1} max={8} defaultValue={ma.concurrency} onBlur={(e) => save.mutate({ mediaAnalysis: { concurrency: Number(e.target.value) } })} /></div>
+          <div className="field"><label>Probe timeout (seconds)</label><input className="input" type="number" min={5} defaultValue={Math.round(ma.timeoutMs / 1000)} onBlur={(e) => save.mutate({ mediaAnalysis: { timeoutMs: Number(e.target.value) * 1000 } })} /></div>
         </div>
         <div className="form-row">
           <div className="field">
             <label>Reanalysis policy</label>
             <select className="select" value={ma.reanalysisPolicy} onChange={(e) => save.mutate({ mediaAnalysis: { reanalysisPolicy: e.target.value } })}>
-              <option value="never">Never (use cache)</option>
-              <option value="on_change">When the file changes</option>
-              <option value="on_version">When the analyzer version changes</option>
-              <option value="always">Always</option>
+              <option value="never">Never (use cache)</option><option value="on_change">When the file changes</option><option value="on_version">When the analyzer version changes</option><option value="always">Always</option>
             </select>
           </div>
-          <div className="field">
-            <label>Cache retention (days)</label>
-            <input className="input" type="number" defaultValue={ma.cacheRetentionDays} onBlur={(e) => save.mutate({ mediaAnalysis: { cacheRetentionDays: Number(e.target.value) } })} />
-          </div>
+          <div className="field"><label>Cache retention (days)</label><input className="input" type="number" defaultValue={ma.cacheRetentionDays} onBlur={(e) => save.mutate({ mediaAnalysis: { cacheRetentionDays: Number(e.target.value) } })} /></div>
         </div>
-        <label className="checkbox">
-          <input type="checkbox" checked={ma.analyzeOnImport} onChange={(e) => save.mutate({ mediaAnalysis: { analyzeOnImport: e.target.checked } })} />
-          Analyze files on import
-        </label>
+        <label className="checkbox"><input type="checkbox" checked={ma.analyzeOnImport} onChange={(e) => save.mutate({ mediaAnalysis: { analyzeOnImport: e.target.checked } })} />Analyze files on import</label>
         <div style={{ height: 8 }} />
-        <label className="checkbox">
-          <input type="checkbox" checked={ma.allowUnverifiedAudio} onChange={(e) => save.mutate({ mediaAnalysis: { allowUnverifiedAudio: e.target.checked } })} />
-          Allow grabbing releases whose audio language cannot be verified
-        </label>
+        <label className="checkbox"><input type="checkbox" checked={ma.allowUnverifiedAudio} onChange={(e) => save.mutate({ mediaAnalysis: { allowUnverifiedAudio: e.target.checked } })} />Allow grabbing releases whose audio language cannot be verified</label>
         <p className="hint" style={{ marginTop: 4 }}>When off (recommended), releases that cannot be confirmed as English dub or dual audio are rejected rather than silently grabbed.</p>
       </Panel>
       <Panel title="MKV title cleanup">
@@ -1979,23 +1111,9 @@ function MediaAnalysisSection() {
           Removes the embedded title from MKV files (the segment title and any embedded TITLE tag) so media servers show the
           library title instead of the release name. Header-only edits via mkvpropedit — no remux.
         </p>
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={mkv.purgeTitlesOnImport !== false}
-            onChange={(e) => save.mutate({ mkvCleaner: { purgeTitlesOnImport: e.target.checked } })}
-          />
-          Purge titles from newly imported MKV files
-        </label>
+        <label className="checkbox"><input type="checkbox" checked={mkv.purgeTitlesOnImport !== false} onChange={(e) => save.mutate({ mkvCleaner: { purgeTitlesOnImport: e.target.checked } })} />Purge titles from newly imported MKV files</label>
         <div style={{ height: 8 }} />
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={!!mkv.purgeTrackTitles}
-            onChange={(e) => save.mutate({ mkvCleaner: { purgeTrackTitles: e.target.checked } })}
-          />
-          Also clear track names (audio and subtitle track titles)
-        </label>
+        <label className="checkbox"><input type="checkbox" checked={!!mkv.purgeTrackTitles} onChange={(e) => save.mutate({ mkvCleaner: { purgeTrackTitles: e.target.checked } })} />Also clear track names (audio and subtitle track titles)</label>
         <p className="hint" style={{ marginTop: 4 }}>
           If a file stores its title as a tag, the stale tag block is cleared (mkvpropedit cannot delete a single tag).
           Files hardlinked to a still-seeding download are detached with a one-time copy first, so torrent data is never
@@ -2046,9 +1164,7 @@ function StorageSection() {
             ))}</tbody>
           </table>
         )}
-        {forecast.data?.some((f) => f.insufficientHistory) && (
-          <p className="hint" style={{ marginTop: 8 }}>Forecast needs at least 30 days of library history.</p>
-        )}
+        {forecast.data?.some((f) => f.insufficientHistory) && (<p className="hint" style={{ marginTop: 8 }}>Forecast needs at least 30 days of library history.</p>)}
       </Panel>
       <Panel title="Permissions (PUID/PGID)" className="grid-span-2">
         {permissions.isLoading ? <Loading /> : !permissions.data ? (
@@ -2089,9 +1205,7 @@ function StorageSection() {
           <div className="list">
             {duplicates.data!.map((g) => (
               <div key={g.key} className="list-row" style={{ alignItems: "flex-start" }}>
-                <div className="col" style={{ flex: 1 }}>
-                  {g.files.map((f) => <span key={f.path} className="mono small">{f.path} <span className="dim">({formatBytes(f.size)})</span></span>)}
-                </div>
+                <div className="col" style={{ flex: 1 }}>{g.files.map((f) => <span key={f.path} className="mono small">{f.path} <span className="dim">({formatBytes(f.size)})</span></span>)}</div>
               </div>
             ))}
           </div>
@@ -2102,20 +1216,9 @@ function StorageSection() {
   );
 }
 
-
 interface UnmatchedFile {
-  id: string;
-  path: string;
-  size: number;
-  kind: string | null;
-  parsedTitle: string | null;
-  cleanTitle: string | null;
-  parsedYear: number | null;
-  parsedSeason: number | null;
-  parsedEpisode: number | null;
-  parsedAbsolute: number | null;
-  status: string;
-  lastSeenAt: number;
+  id: string; path: string; size: number; kind: string | null; parsedTitle: string | null; cleanTitle: string | null; parsedYear: number | null;
+  parsedSeason: number | null; parsedEpisode: number | null; parsedAbsolute: number | null; status: string; lastSeenAt: number;
 }
 
 function unmatchedLabel(file: UnmatchedFile): string {
@@ -2139,16 +1242,8 @@ function UnmatchedMediaPanel() {
     `/media-files/unmatched?includeIgnored=${showIgnored}&limit=100${debounced ? `&search=${encodeURIComponent(debounced)}` : ""}`,
   );
   const invalidate = [["unmatched-media"], ["storage"], ["library"], ["dashboard"]];
-  const ignore = useMutate(async (id: string) => api(`/media-files/${id}/ignore`, { method: "POST", body: {} }), {
-    invalidate,
-    onSuccess: () => toast("ok", "File hidden from unmatched review"),
-    onError: (e) => toast("error", e.message),
-  });
-  const restore = useMutate(async (id: string) => api(`/media-files/${id}/restore`, { method: "POST", body: {} }), {
-    invalidate,
-    onSuccess: () => toast("ok", "File restored to unmatched review"),
-    onError: (e) => toast("error", e.message),
-  });
+  const ignore = useMutate(async (id: string) => api(`/media-files/${id}/ignore`, { method: "POST", body: {} }), { invalidate, onSuccess: () => toast("ok", "File hidden from unmatched review"), onError: (e) => toast("error", e.message) });
+  const restore = useMutate(async (id: string) => api(`/media-files/${id}/restore`, { method: "POST", body: {} }), { invalidate, onSuccess: () => toast("ok", "File restored to unmatched review"), onError: (e) => toast("error", e.message) });
   const matchAll = useMutate(async () => api<{ jobId: string | null }>("/media-files/match-all", { method: "POST", body: {} }), {
     invalidate: [["jobs"], ["activity"], ["unmatched-media"]],
     onSuccess: (result) => toast(result.jobId ? "ok" : "info", result.jobId ? "Matching queued — progress appears in Jobs" : "Matching is already queued"),
@@ -2164,9 +1259,7 @@ function UnmatchedMediaPanel() {
         flush
         actions={
           <div className="row" style={{ gap: 8 }}>
-            <button className="btn sm" onClick={() => matchAll.mutate(undefined)} disabled={matchAll.isPending || (query.data?.unmatchedCount ?? 0) === 0}>
-              {matchAll.isPending ? "Queueing…" : "Match all"}
-            </button>
+            <button className="btn sm" onClick={() => matchAll.mutate(undefined)} disabled={matchAll.isPending || (query.data?.unmatchedCount ?? 0) === 0}>{matchAll.isPending ? "Queueing…" : "Match all"}</button>
             <button className="btn sm ghost" onClick={() => void query.refetch()} disabled={query.isFetching}>Refresh</button>
           </div>
         }
@@ -2181,9 +1274,7 @@ function UnmatchedMediaPanel() {
           </label>
         </div>
         {query.isLoading ? <Loading rows={3} /> : items.length === 0 ? (
-          <Empty title={debounced ? "No matches" : "No unmatched files"}>
-            {debounced ? "Try a different title or path." : "Files on disk that could not be linked to a library item will appear here."}
-          </Empty>
+          <Empty title={debounced ? "No matches" : "No unmatched files"}>{debounced ? "Try a different title or path." : "Files on disk that could not be linked to a library item will appear here."}</Empty>
         ) : (
           <div className="table-wrap" style={{ maxHeight: 520, overflow: "auto" }}>
             <table className="table compact" style={{ tableLayout: "fixed" }}>
@@ -2215,13 +1306,7 @@ function UnmatchedMediaPanel() {
           Matching links the file to an existing library item without moving or renaming it. Match all runs the automatic title/season/episode matcher.
         </p>
       </Panel>
-      {matching && (
-        <MatchUnmatchedModal
-          file={matching}
-          onClose={() => setMatching(null)}
-          onMatched={() => { setMatching(null); void query.refetch(); }}
-        />
-      )}
+      {matching && (<MatchUnmatchedModal file={matching} onClose={() => setMatching(null)} onMatched={() => { setMatching(null); void query.refetch(); }} />)}
     </>
   );
 }
@@ -2242,12 +1327,7 @@ function MatchUnmatchedModal({ file, onClose, onMatched }: { file: UnmatchedFile
     async () =>
       api("/media-files/" + file.id + "/match", {
         method: "POST",
-        body: {
-          itemId: selected!.id,
-          season: season === "" ? undefined : Number(season),
-          episode: episode === "" ? undefined : Number(episode),
-          absolute: absolute === "" ? undefined : Number(absolute),
-        },
+        body: { itemId: selected!.id, season: season === "" ? undefined : Number(season), episode: episode === "" ? undefined : Number(episode), absolute: absolute === "" ? undefined : Number(absolute) },
       }),
     {
       invalidate: [["unmatched-media"], ["storage"], ["library"], ["item"], ["dashboard"]],
@@ -2264,12 +1344,7 @@ function MatchUnmatchedModal({ file, onClose, onMatched }: { file: UnmatchedFile
   };
 
   return (
-    <Modal
-      title="Match unmatched file"
-      onClose={onClose}
-      wide
-      footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!selected || match.isPending} onClick={() => match.mutate(undefined)}>{match.isPending ? "Matching…" : "Match file"}</button></>}
-    >
+    <Modal title="Match unmatched file" onClose={onClose} wide footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!selected || match.isPending} onClick={() => match.mutate(undefined)}>{match.isPending ? "Matching…" : "Match file"}</button></>}>
       <div className="field">
         <label>File</label>
         <div className="mono small" style={{ wordBreak: "break-all" }}>{file.path}</div>
@@ -2283,18 +1358,9 @@ function MatchUnmatchedModal({ file, onClose, onMatched }: { file: UnmatchedFile
           </div>
           {selected.kind !== "movie" && (
             <div className="form-row">
-              <div className="field">
-                <label>Season</label>
-                <input className="input" type="number" min={0} placeholder="e.g. 1" value={season} onChange={(e) => setSeason(e.target.value)} />
-              </div>
-              <div className="field">
-                <label>Episode</label>
-                <input className="input" type="number" min={0} placeholder="e.g. 4" value={episode} onChange={(e) => setEpisode(e.target.value)} />
-              </div>
-              <div className="field">
-                <label>Absolute episode (optional)</label>
-                <input className="input" type="number" min={1} placeholder="anime only" value={absolute} onChange={(e) => setAbsolute(e.target.value)} />
-              </div>
+              <div className="field"><label>Season</label><input className="input" type="number" min={0} placeholder="e.g. 1" value={season} onChange={(e) => setSeason(e.target.value)} /></div>
+              <div className="field"><label>Episode</label><input className="input" type="number" min={0} placeholder="e.g. 4" value={episode} onChange={(e) => setEpisode(e.target.value)} /></div>
+              <div className="field"><label>Absolute episode (optional)</label><input className="input" type="number" min={1} placeholder="anime only" value={absolute} onChange={(e) => setAbsolute(e.target.value)} /></div>
             </div>
           )}
           <span className="hint">Season and episode are taken from the filename when available; override them here if necessary.</span>
@@ -2314,12 +1380,7 @@ function MatchUnmatchedModal({ file, onClose, onMatched }: { file: UnmatchedFile
           ) : (
             <div className="list" style={{ maxHeight: 200, overflow: "auto", border: "1px solid var(--border)", borderRadius: 8 }}>
               {(results.data?.items ?? []).map((item) => (
-                <button
-                  key={item.id}
-                  className="list-row"
-                  style={{ width: "100%", textAlign: "left", color: "inherit", background: "none", border: 0, borderBottom: "1px solid var(--border)", cursor: "pointer" }}
-                  onClick={() => choose(item)}
-                >
+                <button key={item.id} className="list-row" style={{ width: "100%", textAlign: "left", color: "inherit", background: "none", border: 0, borderBottom: "1px solid var(--border)", cursor: "pointer" }} onClick={() => choose(item)}>
                   <span style={{ flex: 1 }}>{item.title}{item.year ? ` (${item.year})` : ""}</span>
                   <Badge>{item.kind}</Badge>
                 </button>
@@ -2340,15 +1401,8 @@ function ImportListsSection() {
   const profiles = useApi<{ id: string; name: string }[]>(["quality-profiles"], "/config/quality-profiles");
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: "", kind: "tmdb-trending-movie", autoMonitor: false, syncIntervalMin: 1440, rootFolderId: "", qualityProfileId: "" });
-  const save = useMutate(async () => api("/config/import-lists", { method: "POST", body: form }), {
-    invalidate: [["import-lists"]],
-    onSuccess: () => { setAdding(false); toast("ok", "Import list saved"); },
-    onError: (e) => toast("error", e.message),
-  });
-  const run = useMutate(async (id: string) => api<{ jobId: string }>(`/config/import-lists/${id}/sync`, { method: "POST" }), {
-    onSuccess: () => toast("ok", "Import list sync queued — see Jobs"),
-    onError: (e) => toast("error", e.message),
-  });
+  const save = useMutate(async () => api("/config/import-lists", { method: "POST", body: form }), { invalidate: [["import-lists"]], onSuccess: () => { setAdding(false); toast("ok", "Import list saved"); }, onError: (e) => toast("error", e.message) });
+  const run = useMutate(async (id: string) => api<{ jobId: string }>(`/config/import-lists/${id}/sync`, { method: "POST" }), { onSuccess: () => toast("ok", "Import list sync queued — see Jobs"), onError: (e) => toast("error", e.message) });
   const remove = useMutate(async (id: string) => api(`/config/import-lists/${id}`, { method: "DELETE" }), { invalidate: [["import-lists"]] });
   return (
     <>
@@ -2377,10 +1431,7 @@ function ImportListsSection() {
             <div className="field">
               <label>List</label>
               <select className="select" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
-                <option value="tmdb-trending-movie">TMDB trending movies</option>
-                <option value="tmdb-trending-series">TMDB trending TV</option>
-                <option value="tmdb-popular-movie">TMDB popular movies</option>
-                <option value="tmdb-popular-series">TMDB popular TV</option>
+                <option value="tmdb-trending-movie">TMDB trending movies</option><option value="tmdb-trending-series">TMDB trending TV</option><option value="tmdb-popular-movie">TMDB popular movies</option><option value="tmdb-popular-series">TMDB popular TV</option>
               </select>
             </div>
           </div>
@@ -2401,10 +1452,7 @@ function ImportListsSection() {
             </div>
           </div>
           <div className="form-row">
-            <div className="field">
-              <label>Sync interval (minutes)</label>
-              <input className="input" type="number" min={15} value={form.syncIntervalMin} onChange={(e) => setForm({ ...form, syncIntervalMin: Number(e.target.value) })} />
-            </div>
+            <div className="field"><label>Sync interval (minutes)</label><input className="input" type="number" min={15} value={form.syncIntervalMin} onChange={(e) => setForm({ ...form, syncIntervalMin: Number(e.target.value) })} /></div>
             <div className="field">
               <label>New titles</label>
               <label className="row small" style={{ gap: 6, cursor: "pointer" }}>
@@ -2513,9 +1561,7 @@ function ImportSection() {
           <div style={{ maxHeight: 320, overflow: "auto", border: "1px solid var(--border)", borderRadius: 6 }}>
             <table className="table compact">
               <thead><tr><th>Title</th><th>Year</th><th>Monitored</th><th>Status</th></tr></thead>
-              <tbody>{preview.items.map((i, idx) => (
-                <tr key={`${i.title}-${idx}`}><td>{i.title}</td><td className="num">{i.year ?? "—"}</td><td>{i.monitored ? "yes" : "no"}</td><td>{i.alreadyPresent ? <Badge>present</Badge> : <Badge tone="accent">will import</Badge>}</td></tr>
-              ))}</tbody>
+              <tbody>{preview.items.map((i, idx) => (<tr key={`${i.title}-${idx}`}><td>{i.title}</td><td className="num">{i.year ?? "—"}</td><td>{i.monitored ? "yes" : "no"}</td><td>{i.alreadyPresent ? <Badge>present</Badge> : <Badge tone="accent">will import</Badge>}</td></tr>))}</tbody>
             </table>
           </div>
           <div className="form-actions"><button className="btn primary" onClick={commit} disabled={busy}>Import {preview.total - preview.alreadyPresent} items</button></div>
@@ -2560,10 +1606,7 @@ function BulkRenameModal({ onClose }: { onClose: () => void }) {
       <div className="field" style={{ maxWidth: 220, marginBottom: 12 }}>
         <label>Scope</label>
         <select className="select" value={kind} onChange={(e) => { setKind(e.target.value); setPreview(null); }}>
-          <option value="all">Whole library</option>
-          <option value="movie">Movies</option>
-          <option value="series">TV Shows</option>
-          <option value="anime">Anime</option>
+          <option value="all">Whole library</option><option value="movie">Movies</option><option value="series">TV Shows</option><option value="anime">Anime</option>
         </select>
       </div>
       {!preview ? (
@@ -2574,9 +1617,7 @@ function BulkRenameModal({ onClose }: { onClose: () => void }) {
         <div style={{ maxHeight: 400, overflow: "auto", border: "1px solid var(--border)", borderRadius: 6 }}>
           <table className="table compact">
             <thead><tr><th>Title</th><th>Current</th><th>New</th></tr></thead>
-            <tbody>{preview.changes.slice(0, 200).map((change) => (
-              <tr key={change.fileId}><td>{change.title}</td><td className="mono small">{change.oldPath.split(/[\/]/).pop()}</td><td className="mono small">{change.newPath.split(/[\/]/).pop()}</td></tr>
-            ))}</tbody>
+            <tbody>{preview.changes.slice(0, 200).map((change) => (<tr key={change.fileId}><td>{change.title}</td><td className="mono small">{change.oldPath.split(/[\/]/).pop()}</td><td className="mono small">{change.newPath.split(/[\/]/).pop()}</td></tr>))}</tbody>
           </table>
         </div>
       )}
@@ -2588,17 +1629,13 @@ function BulkRenameModal({ onClose }: { onClose: () => void }) {
 function ModulesSection() {
   const toast = useToast();
   const modules = useApi<ModulesResponse>(["modules"], "/modules");
-  const { settings, save, loading } = useSettings();
+  const { settings, loading } = useSettings();
   const setEnabled = useMutate(
     async ({ id, enabled }: { id: ModuleId; enabled: boolean }) => {
       const current = (settings?.modules ?? {}) as Record<string, boolean>;
       return api<Settings>("/settings", { method: "PATCH", body: { modules: { ...current, [id]: enabled } } });
     },
-    {
-      invalidate: [["settings"], ["modules"]],
-      onSuccess: () => toast("ok", "Module preference saved — restart Whydah to apply it"),
-      onError: (e) => toast("error", e.message),
-    },
+    { invalidate: [["settings"], ["modules"]], onSuccess: () => toast("ok", "Module preference saved — restart Whydah to apply it"), onError: (e) => toast("error", e.message) },
   );
   if (modules.isLoading || loading || !settings) return <Loading />;
   const data = modules.data;
@@ -2624,20 +1661,13 @@ function ModulesSection() {
                     {module.available && !module.enabled && module.reason && <Badge tone="warn">{module.reason}</Badge>}
                   </div>
                   <div className="small muted" style={{ marginTop: 4 }}>{module.description}</div>
-                  {module.dependsOn.length > 1 && (
-                    <div className="small dim" style={{ marginTop: 4 }}>Requires: {module.dependsOn.filter((id) => id !== "core").join(", ")}</div>
-                  )}
+                  {module.dependsOn.length > 1 && (<div className="small dim" style={{ marginTop: 4 }}>Requires: {module.dependsOn.filter((id) => id !== "core").join(", ")}</div>)}
                 </div>
                 {module.kind === "core" ? (
                   <Badge tone="accent">always on</Badge>
                 ) : (
                   <label className="row" style={{ gap: 8, alignItems: "center", cursor: module.available ? "pointer" : "not-allowed" }}>
-                    <input
-                      type="checkbox"
-                      checked={!!pending}
-                      disabled={!module.available || setEnabled.isPending}
-                      onChange={(e) => setEnabled.mutate({ id: module.id, enabled: e.target.checked })}
-                    />
+                    <input type="checkbox" checked={!!pending} disabled={!module.available || setEnabled.isPending} onChange={(e) => setEnabled.mutate({ id: module.id, enabled: e.target.checked })} />
                     <span className="small">{pending ? "Enabled" : "Disabled"}</span>
                   </label>
                 )}
@@ -2658,10 +1688,7 @@ function SystemSection() {
   const health = useApi<HealthResponse>(["health"], "/system/health", { refetchInterval: 15_000 });
   const backups = useApi<{ id: string; at: number; path: string; kind: string; status: string }[]>(["backups"], "/system/backups");
   const [confirmBackup, setConfirmBackup] = useState(false);
-  const backup = useMutate(async () => api<{ jobId: string }>("/system/backup", { method: "POST" }), {
-    invalidate: [["jobs"]],
-    onSuccess: () => toast("ok", "Backup queued — see Jobs"),
-  });
+  const backup = useMutate(async () => api<{ jobId: string }>("/system/backup", { method: "POST" }), { invalidate: [["jobs"]], onSuccess: () => toast("ok", "Backup queued — see Jobs") });
   return (
     <div className="grid cols-2" style={{ alignItems: "start" }}>
       <Panel title="Health">
@@ -2684,9 +1711,7 @@ function SystemSection() {
           </table>
         )}
       </Panel>
-      {confirmBackup && (
-        <ConfirmDialog title="Run backup" message="Create a database backup now? It runs as a background job." confirmLabel="Back up" onCancel={() => setConfirmBackup(false)} onConfirm={() => { setConfirmBackup(false); backup.mutate(undefined); }} />
-      )}
+      {confirmBackup && (<ConfirmDialog title="Run backup" message="Create a database backup now? It runs as a background job." confirmLabel="Back up" onCancel={() => setConfirmBackup(false)} onConfirm={() => { setConfirmBackup(false); backup.mutate(undefined); }} />)}
     </div>
   );
 }
@@ -2766,114 +1791,39 @@ function NotificationsSection() {
         <Modal title="Add notification provider" onClose={() => setAdding(false)} footer={<><button className="btn" onClick={() => setAdding(false)}>Cancel</button><button className="btn primary" onClick={() => create.mutate(undefined)}>Add</button></>}>
           <div className="field"><label>Kind</label><select className="select" value={kind} onChange={(e) => setKind(e.target.value)}><option value="discord">Discord</option><option value="telegram">Telegram</option><option value="pushover">Pushover</option><option value="webhook">Webhook</option><option value="email">Email</option></select></div>
           <div className="field"><label>Name</label><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={kind} /></div>
-          {(kind === "discord" || kind === "webhook") && (
-            <div className="field"><label>{kind === "discord" ? "Webhook URL" : "URL"}</label><input className="input" value={webhook} onChange={(e) => setWebhook(e.target.value)} /></div>
-          )}
+          {(kind === "discord" || kind === "webhook") && (<div className="field"><label>{kind === "discord" ? "Webhook URL" : "URL"}</label><input className="input" value={webhook} onChange={(e) => setWebhook(e.target.value)} /></div>)}
         </Modal>
       )}
     </>
   );
 }
 
-
 function MusicSection() {
   const toast = useToast();
   const prefs = useApi<{ preferences: Record<string, any> }>(["music", "preferences"], "/music/preferences");
   const [form, setForm] = useState<Record<string, any> | null>(null);
-  useEffect(() => {
-    if (prefs.data?.preferences) setForm(prefs.data.preferences);
-  }, [prefs.data]);
-  const save = useMutate(
-    (patch: Record<string, unknown>) => api("/music/preferences", { method: "PUT", body: patch }),
-    { invalidate: [["music", "preferences"]], onSuccess: () => toast("ok", "Music settings saved"), onError: (e) => toast("error", e.message) },
-  );
+  useEffect(() => { if (prefs.data?.preferences) setForm(prefs.data.preferences); }, [prefs.data]);
+  const save = useMutate((patch: Record<string, unknown>) => api("/music/preferences", { method: "PUT", body: patch }), { invalidate: [["music", "preferences"]], onSuccess: () => toast("ok", "Music settings saved"), onError: (e) => toast("error", e.message) });
   if (!form) return <Loading />;
   const set = (key: string, value: unknown) => setForm({ ...form, [key]: value });
   return (
     <div className="col" style={{ gap: 16 }}>
       <Panel title="Music playback & delivery">
         <div className="form-row">
-          <div className="field">
-            <label>Streaming quality</label>
-            <select className="select" value={form.streamingQuality} onChange={(e) => set("streamingQuality", e.target.value)}>
-              <option value="auto">Auto</option>
-              <option value="data-saver">Data saver</option>
-              <option value="balanced">Balanced</option>
-              <option value="high">High</option>
-              <option value="premium">Premium</option>
-              <option value="original">Original (no conversion)</option>
-            </select>
-          </div>
-          <div className="field">
-            <label>Download quality profile</label>
-            <input className="input" value={form.downloadProfile} onChange={(e) => set("downloadProfile", e.target.value)} />
-          </div>
-          <div className="field">
-            <label>Original retention</label>
-            <select className="select" value={form.originalRetention} onChange={(e) => set("originalRetention", e.target.value)}>
-              <option value="keep">Keep originals</option>
-              <option value="delete">Delete originals after conversion</option>
-              <option value="ask">Keep and mark for review</option>
-            </select>
-          </div>
-          <div className="field">
-            <label>Lossless fallback</label>
-            <select className="select" value={form.fallbackPolicy} onChange={(e) => set("fallbackPolicy", e.target.value)}>
-              <option value="best">Keep best available source</option>
-              <option value="skip">Skip the track</option>
-              <option value="approve">Keep for review</option>
-            </select>
-          </div>
+          <div className="field"><label>Streaming quality</label><select className="select" value={form.streamingQuality} onChange={(e) => set("streamingQuality", e.target.value)}><option value="auto">Auto</option><option value="data-saver">Data saver</option><option value="balanced">Balanced</option><option value="high">High</option><option value="premium">Premium</option><option value="original">Original (no conversion)</option></select></div>
+          <div className="field"><label>Download quality profile</label><input className="input" value={form.downloadProfile} onChange={(e) => set("downloadProfile", e.target.value)} /></div>
+          <div className="field"><label>Original retention</label><select className="select" value={form.originalRetention} onChange={(e) => set("originalRetention", e.target.value)}><option value="keep">Keep originals</option><option value="delete">Delete originals after conversion</option><option value="ask">Keep and mark for review</option></select></div>
+          <div className="field"><label>Lossless fallback</label><select className="select" value={form.fallbackPolicy} onChange={(e) => set("fallbackPolicy", e.target.value)}><option value="best">Keep best available source</option><option value="skip">Skip the track</option><option value="approve">Keep for review</option></select></div>
         </div>
         <div className="form-row">
-          <div className="field">
-            <label>Download source</label>
-            <select className="select" value={form.downloadSource} onChange={(e) => set("downloadSource", e.target.value)}>
-              <option value="automatic">Automatic (Tidal → YouTube)</option>
-              <option value="tidal">Tidal only</option>
-              <option value="youtube">YouTube only</option>
-            </select>
-          </div>
-          <div className="field">
-            <label>Tidal quality</label>
-            <select className="select" value={form.tidalQuality} onChange={(e) => set("tidalQuality", e.target.value)}>
-              <option value="HI_RES_LOSSLESS">Hi-Res Lossless</option>
-              <option value="LOSSLESS">Lossless</option>
-              <option value="HIGH">High</option>
-              <option value="LOW">Low</option>
-            </select>
-          </div>
-          <div className="field">
-            <label>Default music folder (relative to storage)</label>
-            <input className="input" value={form.defaultRoot} onChange={(e) => set("defaultRoot", e.target.value)} />
-          </div>
-          <div className="field">
-            <label>Stream cache (MB)</label>
-            <input className="input" type="number" min={64} max={4096} value={form.cacheLimitMb} onChange={(e) => set("cacheLimitMb", Number(e.target.value))} />
-          </div>
+          <div className="field"><label>Download source</label><select className="select" value={form.downloadSource} onChange={(e) => set("downloadSource", e.target.value)}><option value="automatic">Automatic (Tidal → YouTube)</option><option value="tidal">Tidal only</option><option value="youtube">YouTube only</option></select></div>
+          <div className="field"><label>Tidal quality</label><select className="select" value={form.tidalQuality} onChange={(e) => set("tidalQuality", e.target.value)}><option value="HI_RES_LOSSLESS">Hi-Res Lossless</option><option value="LOSSLESS">Lossless</option><option value="HIGH">High</option><option value="LOW">Low</option></select></div>
+          <div className="field"><label>Default music folder (relative to storage)</label><input className="input" value={form.defaultRoot} onChange={(e) => set("defaultRoot", e.target.value)} /></div>
+          <div className="field"><label>Stream cache (MB)</label><input className="input" type="number" min={64} max={4096} value={form.cacheLimitMb} onChange={(e) => set("cacheLimitMb", Number(e.target.value))} /></div>
         </div>
         <div className="row" style={{ gap: 12, alignItems: "center", marginTop: 8 }}>
-          <label className="row" style={{ gap: 8 }}>
-            <input type="checkbox" checked={!!form.transcodingEnabled} onChange={(e) => set("transcodingEnabled", e.target.checked)} />
-            Enable transcoding on downloads/imports
-          </label>
-          <button
-            className="btn primary"
-            disabled={save.isPending}
-            onClick={() => save.mutate({
-              streamingQuality: form.streamingQuality,
-              downloadProfile: form.downloadProfile,
-              originalRetention: form.originalRetention,
-              fallbackPolicy: form.fallbackPolicy,
-              downloadSource: form.downloadSource,
-              tidalQuality: form.tidalQuality,
-              defaultRoot: form.defaultRoot,
-              cacheLimitMb: form.cacheLimitMb,
-              transcodingEnabled: !!form.transcodingEnabled,
-            })}
-          >
-            Save music settings
-          </button>
+          <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={!!form.transcodingEnabled} onChange={(e) => set("transcodingEnabled", e.target.checked)} />Enable transcoding on downloads/imports</label>
+          <button className="btn primary" disabled={save.isPending} onClick={() => save.mutate({ streamingQuality: form.streamingQuality, downloadProfile: form.downloadProfile, originalRetention: form.originalRetention, fallbackPolicy: form.fallbackPolicy, downloadSource: form.downloadSource, tidalQuality: form.tidalQuality, defaultRoot: form.defaultRoot, cacheLimitMb: form.cacheLimitMb, transcodingEnabled: !!form.transcodingEnabled })}>Save music settings</button>
         </div>
       </Panel>
       <TidalSettings />

@@ -1,0 +1,14 @@
+CREATE INDEX IF NOT EXISTS library_items_kind_sort ON library_items(kind, sort_title);
+CREATE INDEX IF NOT EXISTS library_items_sort ON library_items(sort_title);
+CREATE INDEX IF NOT EXISTS library_items_kind_added ON library_items(kind, added_at DESC);
+CREATE INDEX IF NOT EXISTS library_items_movie_theatrical ON library_items(theatrical_release_date) WHERE kind = 'movie';
+CREATE INDEX IF NOT EXISTS library_items_movie_digital ON library_items(digital_release_date) WHERE kind = 'movie';
+CREATE INDEX IF NOT EXISTS library_items_movie_physical ON library_items(physical_release_date) WHERE kind = 'movie';
+CREATE INDEX IF NOT EXISTS episodes_air_date ON episodes(air_date);
+CREATE INDEX IF NOT EXISTS episodes_item_flags ON episodes(item_id, has_file, monitored);
+CREATE INDEX IF NOT EXISTS episodes_wanted ON episodes(item_id, air_date) WHERE monitored = 1 AND has_file = 0;
+CREATE INDEX IF NOT EXISTS media_files_item_status_size ON media_files(item_id, status, size);
+CREATE INDEX IF NOT EXISTS media_files_quality_status_size ON media_files(quality_json, status, size);
+CREATE INDEX IF NOT EXISTS downloads_status_updated ON downloads(status, last_update_at);
+CREATE INDEX IF NOT EXISTS grabs_added ON grabs(added_at);
+CREATE INDEX IF NOT EXISTS activity_category_at ON activity(category, at DESC);

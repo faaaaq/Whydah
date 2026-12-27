@@ -14,23 +14,12 @@ export function subtitleSidecarPath(mediaPath: string, language: string, format:
   const videoBase = mediaPath.slice(0, mediaPath.length - extname(mediaPath).length);
   return `${videoBase}.${normalizedLanguage}${ordered.length ? `.${ordered.join(".")}` : ""}${safeFormat}`;
 }
-
-/** Writes a temporary sibling first and restores the old sidecar on failure. */
 export async function writeSubtitleAtomic(path: string, bytes: Uint8Array, replace = false): Promise<void> {
-  const temporary = `${path}.whydah-${ulid()}.part`;
-  let backup: string | null = null;
+  const temporary = `${path}.whydah-${ulid()}.part`; let backup: string | null = null;
   await writeFile(temporary, bytes, { flag: "wx" });
   try {
-    if (await stat(path).then(() => true, () => false)) {
-      if (!replace) throw conflict("A subtitle already exists at the destination");
-      backup = `${path}.whydah-old-${ulid()}`;
-      await rename(path, backup);
-    }
+    if (await stat(path).then(() => true, () => false)) { if (!replace) throw conflict("A subtitle already exists at the destination"); backup = `${path}.whydah-old-${ulid()}`; await rename(path, backup); }
     await rename(temporary, path);
     if (backup) await unlink(backup).catch(() => undefined);
-  } catch (err) {
-    await unlink(temporary).catch(() => undefined);
-    if (backup) await rename(backup, path).catch(() => undefined);
-    throw err;
-  }
+  } catch (err) { await unlink(temporary).catch(() => undefined); if (backup) await rename(backup, path).catch(() => undefined); throw err; }
 }

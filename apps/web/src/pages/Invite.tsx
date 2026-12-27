@@ -3,14 +3,7 @@ import { api, setCsrf, useApi } from "../api.js";
 import { navigate } from "../App.js";
 import { useToast } from "../components/ui.js";
 import { AuthFrame } from "./Auth.js";
-
-interface InviteInfo {
-  valid: boolean;
-  suggestedUsername?: string;
-  expiresAt?: number;
-}
-
-/** Public setup-link page: the invitee chooses their own username and password. */
+interface InviteInfo { valid: boolean; suggestedUsername?: string; expiresAt?: number; }
 export function InvitePage({ token, onSuccess }: { token: string; onSuccess: () => void }) {
   const toast = useToast();
   const info = useApi<InviteInfo>(["invite", token], `/auth/invite/${encodeURIComponent(token)}`);
@@ -19,11 +12,7 @@ export function InvitePage({ token, onSuccess }: { token: string; onSuccess: () 
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (info.data?.suggestedUsername && !username) setUsername(info.data.suggestedUsername);
-  }, [info.data, username]);
-
+  useEffect(() => { if (info.data?.suggestedUsername && !username) setUsername(info.data.suggestedUsername); }, [info.data, username]);
   if (info.isLoading) return <AuthFrame title="Loading…" sub="Checking your setup link."><span className="spinner" /></AuthFrame>;
   if (!info.data?.valid) {
     return (
@@ -33,7 +22,6 @@ export function InvitePage({ token, onSuccess }: { token: string; onSuccess: () 
       </AuthFrame>
     );
   }
-
   const submit = async () => {
     setError(null);
     if (username.trim().length < 3) return setError("Username must be at least 3 characters.");
@@ -41,73 +29,33 @@ export function InvitePage({ token, onSuccess }: { token: string; onSuccess: () 
     if (password !== confirm) return setError("Passwords do not match.");
     setBusy(true);
     try {
-      const res = await api<{ csrfToken: string; sessionToken?: string }>(`/auth/invite/${encodeURIComponent(token)}`, {
-        method: "POST",
-        body: { username: username.trim(), password },
-      });
+      const res = await api<{ csrfToken: string; sessionToken?: string }>(`/auth/invite/${encodeURIComponent(token)}`, { method: "POST", body: { username: username.trim(), password } });
       if (res.sessionToken) localStorage.setItem("whydah-session-fallback", res.sessionToken);
       setCsrf(res.csrfToken);
       toast("ok", "Account ready");
       navigate("/");
       onSuccess();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
   };
-
   return (
     <AuthFrame title="Set up your account" sub="Choose the username and password you will use to sign in to Whydah.">
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          void submit();
-        }}
-      >
+      <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         <div className="field">
           <label htmlFor="invite-username">Username</label>
-          <input
-            id="invite-username"
-            className="input"
-            autoFocus
-            autoComplete="username"
-            value={username}
-            onChange={(event) => setUsername(event.target.value)}
-          />
+          <input id="invite-username" className="input" autoFocus autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} />
           <span className="hint">3–64 characters: letters, digits, dot, dash or underscore.</span>
         </div>
         <div className="field">
           <label htmlFor="invite-password">Password</label>
-          <input
-            id="invite-password"
-            className="input"
-            type="password"
-            autoComplete="new-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
+          <input id="invite-password" className="input" type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
         </div>
         <div className="field">
           <label htmlFor="invite-confirm">Confirm password</label>
-          <input
-            id="invite-confirm"
-            className="input"
-            type="password"
-            autoComplete="new-password"
-            value={confirm}
-            onChange={(event) => setConfirm(event.target.value)}
-          />
+          <input id="invite-confirm" className="input" type="password" autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} />
         </div>
-        {info.data.expiresAt && (
-          <p className="hint" style={{ marginTop: -6, marginBottom: 12 }}>
-            This link expires {new Date(info.data.expiresAt).toLocaleString()}.
-          </p>
-        )}
+        {info.data.expiresAt && (<p className="hint" style={{ marginTop: -6, marginBottom: 12 }}>This link expires {new Date(info.data.expiresAt).toLocaleString()}.</p>)}
         {error && <div className="small" style={{ color: "var(--danger)", marginBottom: 12 }}>{error}</div>}
-        <button className="btn primary" style={{ width: "100%", justifyContent: "center" }} disabled={busy || !username || !password || !confirm}>
-          {busy ? "Preparing your account…" : "Create account"}
-        </button>
+        <button className="btn primary" style={{ width: "100%", justifyContent: "center" }} disabled={busy || !username || !password || !confirm}>{busy ? "Preparing your account…" : "Create account"}</button>
       </form>
     </AuthFrame>
   );

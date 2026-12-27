@@ -1,9 +1,9 @@
-import { constants as fsConstants } from "node:fs";
-import { link, lstat, mkdir, open, readFile, unlink } from "node:fs/promises";
+import { lstat, mkdir, readFile, unlink } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import type { Db } from "../db/index.js";
 import { WhydahError } from "../lib/errors.js";
+import { publishExclusive } from "../lib/fs-publish.js";
 import { ulid } from "../lib/ids.js";
 import type { Logger } from "../lib/logger.js";
 import type { SettingsStore } from "../lib/settings.js";
@@ -12,63 +12,18 @@ import { MusicProfileStore, isLosslessFormat, profileFileExtension, type MusicQu
 import type { MusicStreamingService } from "./streaming.js";
 import { probeTags } from "./tags.js";
 import { decideConversion } from "./transcode.js";
-
 type Row = Record<string, unknown>;
-
-function hashBytes(data: Buffer): string {
-  return createHash("sha256").update(data).digest("hex");
-}
-
+function hashBytes(data: Buffer): string { return createHash("sha256").update(data).digest("hex"); }
 export interface ConversionJobView {
-  id: string;
-  fileId: string;
-  kind: string;
-  profileKey: string;
-  state: string;
-  progress: number;
-  attempts: number;
-  error: string;
-  message: string;
-  outputFileId: string | null;
-  createdAt: number;
-  updatedAt: number;
+  id: string; fileId: string; kind: string; profileKey: string; state: string; progress: number; attempts: number;
+  error: string; message: string; outputFileId: string | null; createdAt: number; updatedAt: number;
 }
-
 function mapJob(row: Row): ConversionJobView {
-  return {
-    id: String(row.id),
-    fileId: String(row.file_id),
-    kind: String(row.kind ?? "library"),
-    profileKey: String(row.profile_key),
-    state: String(row.state ?? "queued"),
-    progress: Number(row.progress ?? 0),
-    attempts: Number(row.attempts ?? 0),
-    error: String(row.error ?? ""),
-    message: String(row.message ?? ""),
-    outputFileId: row.output_file_id ? String(row.output_file_id) : null,
-    createdAt: Number(row.created_at ?? 0),
-    updatedAt: Number(row.updated_at ?? 0),
-  };
+  return { id: String(row.id), fileId: String(row.file_id), kind: String(row.kind ?? "library"), profileKey: String(row.profile_key), state: String(row.state ?? "queued"), progress: Number(row.progress ?? 0), attempts: Number(row.attempts ?? 0), error: String(row.error ?? ""), message: String(row.message ?? ""), outputFileId: row.output_file_id ? String(row.output_file_id) : null, createdAt: Number(row.created_at ?? 0), updatedAt: Number(row.updated_at ?? 0), };
 }
-
 export class MusicConversionService {
-  constructor(
-    private readonly deps: {
-      db: Db;
-      logger?: Logger;
-      library: MusicLibrary;
-      profiles: MusicProfileStore;
-      streaming: MusicStreamingService;
-      settings: SettingsStore;
-      ffprobePath?: string;
-      ffmpegPath?: string;
-    },
-  ) {}
-
-  private get db(): Db {
-    return this.deps.db;
-  }
-
+  constructor(private readonly deps: { db: Db; logger?: Logger; library: MusicLibrary; profiles: MusicProfileStore; streaming: MusicStreamingService; settings: SettingsStore; ffprobePath?: string; ffmpegPath?: string; },) {}
+  private get db(): Db { return this.deps.db; }
   async enqueue(fileId: string, profileKey: string, kind = "library"): Promise<{ job: ConversionJobView; deduplicated: boolean }> {
     const file = await this.deps.library.getFile(fileId);
     if (!file) throw new WhydahError("music_file_not_found", "Music file not found", { status: 404 });
@@ -77,10 +32,7 @@ export class MusicConversionService {
     if (profile.codec === "original") {
       throw new WhydahError("music_nothing_to_do", "The original profile does not convert files.", { status: 400 });
     }
-    const active = await this.db.raw.get<Row>(
-      `SELECT * FROM music_conversion_jobs WHERE kind = ? AND file_id = ? AND profile_key = ? AND state IN ('queued','processing') LIMIT 1`,
-      [kind, fileId, profile.key],
-    );
+    const active = await this.db.raw.get<Row>(`SELECT * FROM music_conversion_jobs WHERE kind = ? AND file_id = ? AND profile_key = ? AND state IN ('queued','processing') LIMIT 1`, [kind, fileId, profile.key],);
     if (active) return { job: mapJob(active), deduplicated: true };
     const id = ulid();
     const now = Date.now();
@@ -91,7 +43,6 @@ export class MusicConversionService {
     );
     return { job: mapJob((await this.db.raw.get<Row>(`SELECT * FROM music_conversion_jobs WHERE id = ?`, [id]))!), deduplicated: false };
   }
-
   async listJobs(page = 1, limit = 25): Promise<{ items: ConversionJobView[]; total: number }> {
     const capped = Math.min(Math.max(limit, 1), 100);
     const offset = Math.max(page - 1, 0) * capped;
@@ -99,7 +50,6 @@ export class MusicConversionService {
     const rows = await this.db.raw.all<Row>(`SELECT * FROM music_conversion_jobs ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, [capped, offset]);
     return { items: rows.map(mapJob), total: total?.n ?? 0 };
   }
-
   async cancel(id: string): Promise<ConversionJobView> {
     const row = await this.db.raw.get<Row>(`SELECT * FROM music_conversion_jobs WHERE id = ?`, [id]);
     if (!row) throw new WhydahError("music_conversion_not_found", "Conversion job not found", { status: 404 });
@@ -109,20 +59,15 @@ export class MusicConversionService {
     await this.db.raw.run(`UPDATE music_conversion_jobs SET state = 'cancelled', updated_at = ? WHERE id = ?`, [Date.now(), id]);
     return mapJob((await this.db.raw.get<Row>(`SELECT * FROM music_conversion_jobs WHERE id = ?`, [id]))!);
   }
-
   async retry(id: string): Promise<ConversionJobView> {
     const row = await this.db.raw.get<Row>(`SELECT * FROM music_conversion_jobs WHERE id = ?`, [id]);
     if (!row) throw new WhydahError("music_conversion_not_found", "Conversion job not found", { status: 404 });
     if (!["failed", "cancelled"].includes(String(row.state))) {
       throw new WhydahError("music_conversion_state", "Only failed or cancelled jobs can be retried.", { status: 409 });
     }
-    await this.db.raw.run(
-      `UPDATE music_conversion_jobs SET state = 'queued', error = '', next_run = 0, lease_until = 0, updated_at = ? WHERE id = ?`,
-      [Date.now(), id],
-    );
+    await this.db.raw.run(`UPDATE music_conversion_jobs SET state = 'queued', error = '', next_run = 0, lease_until = 0, updated_at = ? WHERE id = ?`, [Date.now(), id],);
     return mapJob((await this.db.raw.get<Row>(`SELECT * FROM music_conversion_jobs WHERE id = ?`, [id]))!);
   }
-
   async processQueue(opts: { maxJobs?: number } = {}): Promise<{ processed: number; completed: number; failed: number }> {
     const maxJobs = opts.maxJobs ?? 25;
     let processed = 0;
@@ -141,10 +86,7 @@ export class MusicConversionService {
       if (!next) break;
       const id = String(next.id);
       const attempts = Number(next.attempts ?? 0) + 1;
-      await this.db.raw.run(
-        `UPDATE music_conversion_jobs SET state = 'processing', attempts = ?, lease_until = ?, error = '', updated_at = ? WHERE id = ?`,
-        [attempts, now + 5 * 60_000, now, id],
-      );
+      await this.db.raw.run(`UPDATE music_conversion_jobs SET state = 'processing', attempts = ?, lease_until = ?, error = '', updated_at = ? WHERE id = ?`, [attempts, now + 5 * 60_000, now, id],);
       processed++;
       try {
         await this.runJob(id);
@@ -153,35 +95,12 @@ export class MusicConversionService {
         failed++;
         const message = err instanceof Error ? err.message : String(err);
         const backoffMs = Math.min(5 * 2 ** (attempts - 1), 300) * 1000;
-        await this.db.raw.run(
-          `UPDATE music_conversion_jobs SET state = 'failed', error = ?, next_run = ?, updated_at = ? WHERE id = ?`,
-          [message.slice(0, 800), Date.now() + backoffMs, Date.now(), id],
-        );
+        await this.db.raw.run(`UPDATE music_conversion_jobs SET state = 'failed', error = ?, next_run = ?, updated_at = ? WHERE id = ?`, [message.slice(0, 800), Date.now() + backoffMs, Date.now(), id],);
         this.deps.logger?.warn({ err, jobId: id }, "music conversion failed");
       }
     }
     return { processed, completed, failed };
   }
-
-  private async publishExclusive(sourcePath: string, destination: string): Promise<void> {
-    try {
-      await link(sourcePath, destination);
-      return;
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code === "EEXIST") throw new Error("The destination already exists. Nothing was overwritten.");
-      if (code !== "EXDEV" && code !== "EPERM" && code !== "EACCES") throw err;
-    }
-    const data = await readFile(sourcePath);
-    const handle = await open(destination, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL, 0o644);
-    try {
-      await handle.writeFile(data);
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-  }
-
   private async runJob(jobId: string): Promise<void> {
     const job = await this.db.raw.get<Row>(`SELECT * FROM music_conversion_jobs WHERE id = ?`, [jobId]);
     if (!job) return;
@@ -189,11 +108,7 @@ export class MusicConversionService {
     if (!file) throw new Error("The registered file no longer exists.");
     const profile = await this.deps.profiles.find(String(job.profile_key));
     if (!profile || profile.codec === "original") {
-      await this.db.raw.run(`UPDATE music_conversion_jobs SET state = 'completed', progress = 100, message = ?, updated_at = ? WHERE id = ?`, [
-        "No conversion needed.",
-        Date.now(),
-        jobId,
-      ]);
+      await this.db.raw.run(`UPDATE music_conversion_jobs SET state = 'completed', progress = 100, message = ?, updated_at = ? WHERE id = ?`, [ "No conversion needed.", Date.now(), jobId, ]);
       return;
     }
     const sourcePath = absoluteMusicPath(file);
@@ -201,20 +116,13 @@ export class MusicConversionService {
     if (!sourceStat || !sourceStat.isFile()) throw new Error("The source file is missing or unreadable.");
     const current = await this.db.raw.get<Row>(`SELECT * FROM music_conversion_jobs WHERE id = ?`, [jobId]);
     if (current?.state === "cancelled") return;
-
     const probe = await probeTags(sourcePath, { ffprobePath: this.deps.ffprobePath });
     const decision = decideConversion(probe.format, probe.bitrate, profile);
     if (!decision.needed) {
-      const message = decision.skipped === "lossless_required"
-        ? "Skipped: the source is lossy and this profile requires lossless."
-        : decision.reason;
-      await this.db.raw.run(
-        `UPDATE music_conversion_jobs SET state = ?, progress = 100, message = ?, error = ?, updated_at = ? WHERE id = ?`,
-        [decision.skipped ? "failed" : "completed", message, decision.skipped ?? "", Date.now(), jobId],
-      );
+      const message = decision.skipped === "lossless_required" ? "Skipped: the source is lossy and this profile requires lossless." : decision.reason;
+      await this.db.raw.run(`UPDATE music_conversion_jobs SET state = ?, progress = 100, message = ?, error = ?, updated_at = ? WHERE id = ?`, [decision.skipped ? "failed" : "completed", message, decision.skipped ?? "", Date.now(), jobId],);
       return;
     }
-
     const ext = profileFileExtension(profile);
     const dir = dirname(sourcePath);
     const base = basename(sourcePath, extname(sourcePath));
@@ -237,26 +145,16 @@ export class MusicConversionService {
       const stageProbe = await probeTags(stagePath, { ffprobePath: this.deps.ffprobePath });
       const stageStat = await lstat(stagePath);
       if (stageStat.size <= 0) throw new Error("The converted file is empty.");
-      await this.publishExclusive(stagePath, destinationAbsolute);
+      await publishExclusive(stagePath, destinationAbsolute);
       const destBytes = await readFile(destinationAbsolute);
       const variant = await this.deps.library.registerFile({
-        artistId: file.artistId,
-        albumId: file.albumId,
-        trackId: file.trackId,
-        root: file.root,
-        relativePath: destinationRelative,
-        sizeBytes: destBytes.length,
-        sha256: hashBytes(destBytes),
-        tags: stageProbe,
-        origin: "conversion",
-        sourceName: basename(sourcePath),
-        variantRole: "variant",
-        variantProfile: profile.key,
+        artistId: file.artistId, albumId: file.albumId, trackId: file.trackId, root: file.root, relativePath: destinationRelative,
+        sizeBytes: destBytes.length, sha256: hashBytes(destBytes), tags: stageProbe, origin: "conversion", sourceName: basename(sourcePath),
+        variantRole: "variant", variantProfile: profile.key,
       });
       const prefs = await this.deps.settings.load();
       let message = `Converted to ${profile.name}.`;
       if (prefs.music.originalRetention === "delete" && !profile.keepOriginal) {
-        // Verify the variant before deleting the original, then promote the variant.
         const variantStat = await lstat(destinationAbsolute).catch(() => null);
         if (variantStat && variantStat.size > 0) {
           await this.db.raw.run(`UPDATE music_files SET variant_role = 'primary' WHERE id = ?`, [variant.id]);
@@ -265,15 +163,11 @@ export class MusicConversionService {
           message = `Converted to ${profile.name}; the original was removed.`;
         }
       }
-      await this.db.raw.run(
-        `UPDATE music_conversion_jobs SET state = 'completed', progress = 100, message = ?, output_file_id = ?, updated_at = ? WHERE id = ?`,
-        [message, variant.id, Date.now(), jobId],
-      );
+      await this.db.raw.run(`UPDATE music_conversion_jobs SET state = 'completed', progress = 100, message = ?, output_file_id = ?, updated_at = ? WHERE id = ?`, [message, variant.id, Date.now(), jobId],);
     } finally {
       await unlink(stagePath).catch(() => undefined);
     }
   }
-
   async optimizePreview(input: { fileIds?: string[]; profileKey: string; all?: boolean }): Promise<{
     profile: MusicQualityProfile;
     entries: Array<{ fileId: string; path: string; format: string; bitrate: number; eligible: boolean; reason: string; estimatedBytes: number }>;
@@ -302,23 +196,12 @@ export class MusicConversionService {
     const entries = files.map((file) => {
       const decision = decideConversion(file.format, file.bitrate, profile);
       const lossless = isLosslessFormat(file.format);
-      const estimatedBytes = profile.codec === "flac"
-        ? file.sizeBytes
-        : Math.max(1024, Math.round((file.durationMs / 1000) * Math.max(1, profile.bitrateKbps) * 125));
+      const estimatedBytes = profile.codec === "flac" ? file.sizeBytes : Math.max(1024, Math.round((file.durationMs / 1000) * Math.max(1, profile.bitrateKbps) * 125));
       void lossless;
-      return {
-        fileId: file.id,
-        path: file.relativePath,
-        format: file.format,
-        bitrate: file.bitrate,
-        eligible: decision.needed && file.variantRole !== "variant",
-        reason: decision.reason,
-        estimatedBytes,
-      };
+      return { fileId: file.id, path: file.relativePath, format: file.format, bitrate: file.bitrate, eligible: decision.needed && file.variantRole !== "variant", reason: decision.reason, estimatedBytes, };
     });
     return { profile, entries, eligible: entries.filter((entry) => entry.eligible).length };
   }
-
   async optimizeApply(input: { fileIds?: string[]; profileKey: string; all?: boolean }): Promise<{ queued: number }> {
     const preview = await this.optimizePreview(input);
     let queued = 0;
@@ -326,11 +209,8 @@ export class MusicConversionService {
       try {
         const result = await this.enqueue(entry.fileId, preview.profile.key, "library");
         if (!result.deduplicated) queued++;
-      } catch (err) {
-        this.deps.logger?.warn({ err, fileId: entry.fileId }, "could not enqueue library conversion");
-      }
+      } catch (err) { this.deps.logger?.warn({ err, fileId: entry.fileId }, "could not enqueue library conversion"); }
     }
     return { queued };
   }
 }
-

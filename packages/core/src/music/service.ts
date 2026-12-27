@@ -1,5 +1,4 @@
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import { extname } from "node:path";
 import { promisify } from "node:util";
@@ -19,9 +18,9 @@ import { MusicStreamCache } from "./stream-cache.js";
 import { MusicStreamingService } from "./streaming.js";
 import { MusicArtistDiscovery } from "./top-tracks.js";
 import { MusicArtworkService } from "./artwork.js";
-import { MusicCatalog, mapAlbum } from "./catalog.js";
+import { MusicCatalog, mapAlbum, mapTrack } from "./catalog.js";
 import { rowToScanFile, MusicMatcher, type MatchOutcome } from "./matcher.js";
-import { MusicBrainzClient, normalizeMusicBrainzBaseUrl, DEFAULT_MUSICBRAINZ_BASE_URL } from "./musicbrainz.js";
+import { MusicBrainzClient, normalizeMusicBrainzBaseUrl } from "./musicbrainz.js";
 import { MusicOrganizer, type EditPlan } from "./organize.js";
 import { MusicLibrary } from "./library.js";
 import type { MusicFile } from "./types.js";
@@ -598,7 +597,6 @@ export class MusicService {
           `SELECT * FROM music_files WHERE root = ? AND relative_path = ?`,
           [entry.root, entry.relativePath],
         );
-        const now = Date.now();
         if (!scan.fullScan && existingFile && Number(existingFile.size_bytes) === entry.sizeBytes && Number(existingFile.duration_ms) >= 0) {
           // Compare stored modified time via tag observation cache when available.
           const observedTags = parseJson<Partial<TagDocument>>(existingFile.tag_json, {});
@@ -929,18 +927,7 @@ export class MusicService {
       : await this.catalog.findOrCreateLocalArtist({ name: detail.album.artistName ?? file.tagAlbumArtist ?? file.tagArtist ?? "Unknown Artist" });
     const { album } = await this.catalog.addAlbumFromMusicBrainz(artist, detail.album, tracks);
     const savedTracks = await this.db.raw.all<Row>(`SELECT * FROM music_tracks WHERE album_id = ? ORDER BY disc, number, id`, [album.id]);
-    const mapped = savedTracks.map((row) => ({
-      id: String(row.id),
-      albumId: album.id,
-      musicbrainzId: String(row.musicbrainz_id ?? ""),
-      recordingId: String(row.recording_id ?? ""),
-      disc: Number(row.disc ?? 1),
-      number: Number(row.number ?? 1),
-      title: String(row.title ?? ""),
-      durationMs: Number(row.duration_ms ?? 0),
-      createdAt: 0,
-      updatedAt: 0,
-    }));
+    const mapped = savedTracks.map(mapTrack);
     // Track match by recording id first, then existing tag/track evidence.
     const { matchTrackInAlbum } = await import("./matcher.js");
     const match = matchTrackInAlbum(mapped, file);
@@ -980,7 +967,7 @@ export class MusicService {
   async searchMusicBrainzAlbums(query: string, limit = 10): Promise<Array<{ musicbrainzId: string; title: string; artistName: string; year: number | null; primaryType: string }>> {
     const trimmed = query.trim();
     if (!trimmed) return [];
-    const data = await this.brainz["request"]<{ "release-groups"?: Array<Record<string, unknown>> }>(
+    const data = await this.brainz["requestJson"]<{ "release-groups"?: Array<Record<string, unknown>> }>(
       "/release-group",
       { query: trimmed, inc: "artist-credits", limit },
     );
@@ -989,7 +976,7 @@ export class MusicService {
       const credits = (raw["artist-credit"] as Array<Record<string, unknown>> | undefined) ?? [];
       const artist = credits[0]?.artist as Record<string, unknown> | undefined;
       const date = String(raw["first-release-date"] ?? "");
-      const yearMatch = /^(\d{4})/.exec(date);
+      const yearMatch = date.match(/^(\d{4})/);
       return {
         musicbrainzId: String(raw.id ?? ""),
         title: String(raw.title ?? ""),
@@ -1025,18 +1012,7 @@ export class MusicService {
         ? (await this.catalog.addArtistFromMusicBrainz(detail.artist)).artist
         : await this.catalog.findOrCreateLocalArtist({ name: detail.album.artistName || String(rows[0]!.tag_album_artist ?? "") || "Unknown Artist" });
       const { album } = await this.catalog.addAlbumFromMusicBrainz(artist, detail.album, tracks);
-      const savedTracks = (await this.db.raw.all<Row>(`SELECT * FROM music_tracks WHERE album_id = ? ORDER BY disc, number, id`, [album.id])).map((row) => ({
-        id: String(row.id),
-        albumId: album.id,
-        musicbrainzId: String(row.musicbrainz_id ?? ""),
-        recordingId: String(row.recording_id ?? ""),
-        disc: Number(row.disc ?? 1),
-        number: Number(row.number ?? 1),
-        title: String(row.title ?? ""),
-        durationMs: Number(row.duration_ms ?? 0),
-        createdAt: 0,
-        updatedAt: 0,
-      }));
+      const savedTracks = (await this.db.raw.all<Row>(`SELECT * FROM music_tracks WHERE album_id = ? ORDER BY disc, number, id`, [album.id])).map(mapTrack);
       const { matchTrackInAlbum } = await import("./matcher.js");
       for (const row of rows) {
         const file = rowToScanFile(row);

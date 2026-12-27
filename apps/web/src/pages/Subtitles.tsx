@@ -4,42 +4,29 @@ import { navigate } from "../App.js";
 import { Badge, ConfirmDialog, Empty, Loading, PageHead, Panel, Stat, Tabs, TimeAgo, useToast } from "../components/ui.js";
 import { SubtitleFileTable, type SubtitleFileInventory, type SubtitleLanguageRequirement, type SubtitleProfile } from "../components/SubtitleManager.js";
 import { useModuleEnabled } from "../modules.js";
-
 type SubtitleTab = "wanted" | "history" | "profiles";
-
 export function SubtitlesPage() {
   const subtitlesEnabled = useModuleEnabled("subtitles");
   const [tab, setTab] = useState<SubtitleTab>("wanted");
-
   if (!subtitlesEnabled) {
     return (
       <Panel title="Subtitles">
-        <Empty title="Subtitles module is off" action={<button className="btn sm" onClick={() => navigate("/settings/modules")}>Open Modules settings</button>}>
-          Turn on the optional Subtitles module in Settings → Modules, then restart Whydah to load it.
-        </Empty>
+        <Empty title="Subtitles module is off" action={<button className="btn sm" onClick={() => navigate("/settings/modules")}>Open Modules settings</button>}>Turn on the optional Subtitles module in Settings → Modules, then restart Whydah to load it.</Empty>
       </Panel>
     );
   }
-
-  return (
-    <>
-      <PageHead title="Subtitles" sub="Bazarr-style wanted tracking, language profiles, downloads and history" actions={<button className="btn" onClick={() => navigate("/settings/subtitles")}>Provider & automation settings</button>} />
-      <Tabs value={tab} onChange={setTab} tabs={[{ id: "wanted", label: "Wanted" }, { id: "history", label: "History" }, { id: "profiles", label: "Language profiles" }]} />
-      <div style={{ height: 16 }} />
-      {tab === "wanted" && <WantedView />}
-      {tab === "history" && <HistoryView />}
-      {tab === "profiles" && <ProfilesView />}
-    </>
-  );
+  return (<>
+    <PageHead title="Subtitles" sub="Bazarr-style wanted tracking, language profiles, downloads and history" actions={<button className="btn" onClick={() => navigate("/settings/subtitles")}>Provider & automation settings</button>} />
+    <Tabs value={tab} onChange={setTab} tabs={[{ id: "wanted", label: "Wanted" }, { id: "history", label: "History" }, { id: "profiles", label: "Language profiles" }]} />
+    <div style={{ height: 16 }} />
+    {tab === "wanted" && <WantedView />}
+    {tab === "history" && <HistoryView />}
+    {tab === "profiles" && <ProfilesView />}
+  </>);
 }
-
 interface WantedResponse {
-  items: SubtitleFileInventory[];
-  total: number;
-  hasMore: boolean;
-  summary: { movies: number; series: number; anime: number; languages: Record<string, number> };
+  items: SubtitleFileInventory[]; total: number; hasMore: boolean; summary: { movies: number; series: number; anime: number; languages: Record<string, number> };
 }
-
 function WantedView() {
   const [kind, setKind] = useState("");
   const [language, setLanguage] = useState("");
@@ -62,13 +49,8 @@ function WantedView() {
     async (itemIds?: string[]) => api("/subtitles/wanted", { method: "POST", body: itemIds?.length ? { itemIds } : {} }),
     { invalidate: refresh, onSuccess: () => toast("ok", "Wanted search queued with the configured caps"), onError: (error) => toast("error", error.message) },
   );
-  const rescan = useMutate(async () => api("/subtitles/inventory", { method: "POST", body: {} }), {
-    invalidate: refresh,
-    onSuccess: () => toast("ok", "Subtitle inventory scan queued"),
-    onError: (error) => toast("error", error.message),
-  });
+  const rescan = useMutate(async () => api("/subtitles/inventory", { method: "POST", body: {} }), { invalidate: refresh, onSuccess: () => toast("ok", "Subtitle inventory scan queued"), onError: (error) => toast("error", error.message) });
   const visible = useMemo(() => wanted.data?.items ?? [], [wanted.data]);
-
   return (
     <div className="col" style={{ gap: 16 }}>
       <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12 }}>
@@ -77,15 +59,12 @@ function WantedView() {
         <Stat label="TV Shows" value={wanted.data?.summary.series ?? "—"} />
         <Stat label="Anime" value={wanted.data?.summary.anime ?? "—"} />
       </div>
-      <Panel
-        title="Wanted subtitles"
-        actions={
-          <div className="row" style={{ flexWrap: "wrap" }}>
-            <button className="btn sm" disabled={rescan.isPending} onClick={() => rescan.mutate(undefined)}>Refresh inventory</button>
-            <button className="btn sm primary" disabled={search.isPending} onClick={() => search.mutate(undefined)}>Search wanted</button>
-          </div>
-        }
-      >
+      <Panel title="Wanted subtitles" actions={
+        <div className="row" style={{ flexWrap: "wrap" }}>
+          <button className="btn sm" disabled={rescan.isPending} onClick={() => rescan.mutate(undefined)}>Refresh inventory</button>
+          <button className="btn sm primary" disabled={search.isPending} onClick={() => search.mutate(undefined)}>Search wanted</button>
+        </div>
+      }>
         <div className="row" style={{ marginBottom: 12, flexWrap: "wrap" }}>
           <select className="select" value={kind} onChange={(event) => { setKind(event.target.value); setOffset(0); }} aria-label="Library filter">
             <option value="">All libraries</option><option value="movie">Movies</option><option value="series">TV Shows</option><option value="anime">Anime</option>
@@ -99,10 +78,7 @@ function WantedView() {
             <strong>{selected.size} item{selected.size === 1 ? "" : "s"} selected</strong>
             <button className="btn sm" disabled={bulk.isPending} onClick={() => bulk.mutate({ autoDownload: true })}>Auto on</button>
             <button className="btn sm" disabled={bulk.isPending} onClick={() => bulk.mutate({ autoDownload: false })}>Auto off</button>
-            <select className="select sm" value="" onChange={(event) => {
-              if (!event.target.value) return;
-              void bulk.mutate({ profileId: event.target.value === "__default" ? null : event.target.value });
-            }}>
+            <select className="select sm" value="" onChange={(event) => { if (!event.target.value) return; void bulk.mutate({ profileId: event.target.value === "__default" ? null : event.target.value }); }}>
               <option value="">Assign profile…</option><option value="__default">Default English</option>
               {(profiles.data?.profiles ?? []).map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
             </select>
@@ -113,16 +89,7 @@ function WantedView() {
         {wanted.isLoading ? <Loading rows={5} /> : wanted.error ? <Empty title="Could not load wanted subtitles">{(wanted.error as Error).message}</Empty> : visible.length === 0 ? (
           <Empty title="No missing subtitles">Every mapped file satisfies its language profile, or no inventory has been scanned yet. Try Refresh inventory.</Empty>
         ) : (
-          <SubtitleFileTable
-            files={visible}
-            canManage
-            selectedItems={selected}
-            onSelectItem={(itemId) => setSelected((current) => {
-              const next = new Set(current);
-              if (next.has(itemId)) next.delete(itemId); else next.add(itemId);
-              return next;
-            })}
-          />
+          <SubtitleFileTable files={visible} canManage selectedItems={selected} onSelectItem={(itemId) => setSelected((current) => { const next = new Set(current); if (next.has(itemId)) next.delete(itemId); else next.add(itemId); return next; })} />
         )}
         <div className="row" style={{ marginTop: 12 }}>
           <button className="btn sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>Previous</button>
@@ -133,23 +100,9 @@ function WantedView() {
     </div>
   );
 }
-
 interface HistoryRow {
-  id: string;
-  action: string;
-  status: "completed" | "failed";
-  item_title: string | null;
-  season_number: number | null;
-  episode_number: number | null;
-  episode_title: string | null;
-  language: string | null;
-  provider_id: string | null;
-  release_name: string | null;
-  path: string | null;
-  detail: string | null;
-  created_at: number;
+  id: string; action: string; status: "completed" | "failed"; item_title: string | null; season_number: number | null; episode_number: number | null; episode_title: string | null; language: string | null; provider_id: string | null; release_name: string | null; path: string | null; detail: string | null; created_at: number;
 }
-
 function HistoryView() {
   const [action, setAction] = useState("");
   const [status, setStatus] = useState("");
@@ -157,7 +110,6 @@ function HistoryView() {
   if (action) params.set("action", action);
   if (status) params.set("status", status);
   const history = useApi<{ items: HistoryRow[] }>(["subtitle-history", action, status], `/subtitles/history?${params}`);
-
   return (
     <Panel title="Subtitle history" actions={<span className="small dim">Latest 100 events</span>}>
       <div className="row" style={{ marginBottom: 12 }}>
@@ -185,16 +137,8 @@ function HistoryView() {
     </Panel>
   );
 }
-
-interface ProfileForm {
-  id?: string;
-  name: string;
-  languages: SubtitleLanguageRequirement[];
-  isDefault: boolean;
-}
-
+interface ProfileForm { id?: string; name: string; languages: SubtitleLanguageRequirement[]; isDefault: boolean; }
 const emptyProfile: ProfileForm = { name: "", languages: [{ language: "en", forced: "any", hearingImpaired: "any" }], isDefault: false };
-
 function ProfilesView() {
   const profiles = useApi<{ profiles: SubtitleProfile[] }>(["subtitle-profiles"], "/subtitles/profiles");
   const [form, setForm] = useState<ProfileForm>(emptyProfile);
@@ -212,7 +156,6 @@ function ProfilesView() {
   const updateLanguage = (index: number, patch: Partial<SubtitleLanguageRequirement>) => {
     setForm((current) => ({ ...current, languages: current.languages.map((entry, position) => position === index ? { ...entry, ...patch } : entry) }));
   };
-
   return (
     <div className="grid" style={{ gridTemplateColumns: "minmax(220px, 0.6fr) minmax(0, 1.4fr)", gap: 16, alignItems: "start" }}>
       <Panel title="Language profiles" actions={<button className="btn sm" onClick={() => setForm(emptyProfile)}>New profile</button>}>

@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unpackArchives } from "../src/storage/archives.js";
-
 function fakeSevenZip(dir: string): string {
   const script = join(dir, "fake-7z.cjs");
   writeFileSync(
@@ -29,32 +28,7 @@ process.exit(1);
   );
   return script;
 }
-
 describe("archive unpacker", () => {
-  it("extracts supported archives inside the download folder", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "whydah-unpack-"));
-    const script = fakeSevenZip(dir);
-    const archive = join(dir, "release.rar");
-    writeFileSync(archive, "not a real archive");
-    process.env.FAKE_LIST = "safe";
-    const result = await unpackArchives(dir, undefined, { command: [process.execPath, script] });
-    expect(result.extracted).toEqual([archive]);
-    expect(result.failed).toEqual([]);
-    expect(existsSync(join(dir, "video.mkv"))).toBe(true);
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  it("refuses archives containing path traversal", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "whydah-unpack-unsafe-"));
-    const script = fakeSevenZip(dir);
-    const archive = join(dir, "release.zip");
-    mkdirSync(join(dir, "sub"), { recursive: true });
-    writeFileSync(archive, "not a real archive");
-    process.env.FAKE_LIST = "unsafe";
-    const result = await unpackArchives(dir, undefined, { command: [process.execPath, script] });
-    expect(result.extracted).toEqual([]);
-    expect(result.skipped).toHaveLength(1);
-    expect(result.skipped[0]?.reason).toMatch(/path traversal/);
-    rmSync(dir, { recursive: true, force: true });
-  });
+  it("extracts supported archives inside the download folder", async () => { const dir = mkdtempSync(join(tmpdir(), "whydah-unpack-")); const script = fakeSevenZip(dir); const archive = join(dir, "release.rar"); writeFileSync(archive, "not a real archive"); process.env.FAKE_LIST = "safe"; const result = await unpackArchives(dir, undefined, { command: [process.execPath, script] }); expect(result.extracted).toEqual([archive]); expect(result.failed).toEqual([]); expect(existsSync(join(dir, "video.mkv"))).toBe(true); rmSync(dir, { recursive: true, force: true }); });
+  it("refuses archives containing path traversal", async () => { const dir = mkdtempSync(join(tmpdir(), "whydah-unpack-unsafe-")); const script = fakeSevenZip(dir); const archive = join(dir, "release.zip"); mkdirSync(join(dir, "sub"), { recursive: true }); writeFileSync(archive, "not a real archive"); process.env.FAKE_LIST = "unsafe"; const result = await unpackArchives(dir, undefined, { command: [process.execPath, script] }); expect(result.extracted).toEqual([]); expect(result.skipped).toHaveLength(1); expect(result.skipped[0]?.reason).toMatch(/path traversal/); rmSync(dir, { recursive: true, force: true }); });
 });

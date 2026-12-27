@@ -7,16 +7,8 @@ import "./styles/editorial.css";
 import { App } from "./App.js";
 import { queryClient } from "./api.js";
 import { ToastProvider } from "./components/ui.js";
-
 const stored = localStorage.getItem("whydah-theme");
 if (stored) document.documentElement.dataset.theme = stored;
-
 createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <App />
-      </ToastProvider>
-    </QueryClientProvider>
-  </StrictMode>,
+  <StrictMode><QueryClientProvider client={queryClient}><ToastProvider><App /></ToastProvider></QueryClientProvider></StrictMode>,
 );
