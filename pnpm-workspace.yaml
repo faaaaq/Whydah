@@ -7,3 +7,5 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - "@tanstack/query-core@5.108.5"
   - "@tanstack/react-query@5.108.5"
+overrides:
+  "@esbuild-kit/core-utils>esbuild": "0.28.2"
