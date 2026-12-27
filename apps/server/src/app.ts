@@ -121,11 +121,11 @@ export async function buildApp(container: Container, opts: { logger?: boolean; s
       const fastifyStatic = (await import("@fastify/static")).default;
       await app.register(fastifyStatic, {
         root: staticDir, wildcard: false, cacheControl: false,
-        setHeaders: (res, filePath) => {
+        setHeaders: (reply, filePath) => {
           const path = filePath.replace(/\\/g, "/");
-          if (path.endsWith("/index.html")) res.setHeader("cache-control", "no-cache");
-          else if (path.includes("/assets/")) res.setHeader("cache-control", "public, max-age=31536000, immutable");
-          else res.setHeader("cache-control", "public, max-age=86400");
+          if (path.endsWith("/index.html")) reply.header("cache-control", "no-cache");
+          else if (path.includes("/assets/")) reply.header("cache-control", "public, max-age=31536000, immutable");
+          else reply.header("cache-control", "public, max-age=86400");
         },
       });
       app.setNotFoundHandler((req, reply) => {
