@@ -192,7 +192,7 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
     if (!plan.stream) throw new Error("Playback plan produced no stream");
     const stream = plan.stream; reply.raw.on("close", () => plan.release?.()); stream.on("close", () => plan.release?.()); stream.on("error", () => plan.release?.());
     reply.header("content-type", plan.contentType); reply.header("cache-control", "no-store"); reply.header("accept-ranges", "none"); reply.header("content-encoding", "identity");
-    reply.status(200); return reply.send(stream);
+    reply.status(200); return reply.send(stream); // nosemgrep: javascript.express.security.audit.xss.direct-response-write.direct-response-write -- audio stream response, not HTML
   });
   app.get("/music/files/:id/export", async (req, reply) => {
     guard(req, "readonly"); const { id } = req.params as { id: string }; const query = parse(z.object({ profile: z.string().max(80).optional() }), req.query ?? {});

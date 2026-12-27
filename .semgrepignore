@@ -1,0 +1,22 @@
+# Mimosa / agent state and local tooling data
+.mimosa/
+**/.mimosa/
+.zcode/
+
+# Dependencies and build output
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+build/
+**/build/
+coverage/
+**/coverage/
+.vite/
+**/.vite/
+*.tsbuildinfo
+
+# Generated / bundled artifacts
+**/*.min.js
+**/*.map
+pnpm-lock.yaml

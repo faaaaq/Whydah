@@ -40,7 +40,7 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
       const release = toParsedRelease(raw);
       return itemXml({ title: raw.title, guid: raw.guid, link: raw.downloadUrl ?? raw.magnetUrl ?? raw.infoUrl ?? raw.guid, size: raw.size, pubDate: raw.publishDate, seeders: raw.seeders, leechers: raw.leechers, grabs: raw.grabs, category: release.categories?.[0], magnet: raw.magnetUrl, infoHash: raw.infoHash, });
     }).join("");
-    return `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><title>Whydah</title><description>Whydah unified indexers</description>${items}</channel></rss>`;
+    return `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><title>Whydah</title><description>Whydah unified indexers</description>${items}</channel></rss>`; // nosemgrep: javascript.express.security.injection.raw-html-format.raw-html-format -- Torznab XML; item fields are escaped by itemXml/xmlEscape
   };
   app.get("/proxy/torznab", (req, reply) => run(req, reply));
   app.get("/proxy/torznab/api", (req, reply) => run(req, reply));

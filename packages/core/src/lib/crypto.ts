@@ -28,7 +28,7 @@ export class SecretBox {
     const parts = payload.split(":");
     if (parts.length !== 4 || parts[0] !== VERSION) throw new Error("Invalid ciphertext format");
     const iv = Buffer.from(parts[1]!, "base64"); const tag = Buffer.from(parts[2]!, "base64"); const data = Buffer.from(parts[3]!, "base64");
-    const decipher = createDecipheriv("aes-256-gcm", this.key, iv); decipher.setAuthTag(tag);
+    const decipher = createDecipheriv("aes-256-gcm", this.key, iv, { authTagLength: 16 }); decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
   }
   encryptJson(value: unknown): string | null { if (value === null || value === undefined) return null; return this.encrypt(JSON.stringify(value)); }
