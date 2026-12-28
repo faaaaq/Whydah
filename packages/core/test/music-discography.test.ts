@@ -219,4 +219,28 @@ describe("TIDAL catalog albums", () => {
       await db.close();
     }
   });
+  it("moves a file-backed track to its TIDAL number and fills the gap", async () => {
+    const db = await openDb();
+    try {
+      const catalog = new MusicCatalog({ db });
+      const result = await catalog.ensureLocalTrackFromTags({ artistName: "Test Artist", albumArtist: "Test Artist", albumTitle: "Next Time, Believe Me", title: "Was It Something?", disc: 1, number: 1, durationMs: 1000, year: 2026 });
+      const added = await catalog.addAlbumFromTidal(result.artist, { tidalId: "900", title: "Next Time, Believe Me", primaryType: "ALBUM", year: 2026, releaseDate: "2026-01-01", coverUrl: "" }, [
+        { tidalId: "10", title: "Should've Been Worse", disc: 1, number: 1, durationMs: 1000 },
+        { tidalId: "20", title: "QUE TE DUELA", disc: 1, number: 2, durationMs: 1000 },
+        { tidalId: "30", title: "Was It Something?", disc: 1, number: 3, durationMs: 1000 },
+      ]);
+      expect(added.created).toBe(false);
+      expect(added.tracksLinked).toBe(1);
+      expect(added.tracksLoaded).toBe(2);
+      const savedTracks = await db.raw.all<{ id: string; tidal_id: string; title: string; number: number }>(`SELECT id, tidal_id, title, number FROM music_tracks WHERE album_id = ? ORDER BY number`, [result.album.id]);
+      expect(savedTracks.map((track) => [track.number, track.title, track.tidal_id])).toEqual([
+        [1, "Should've Been Worse", "10"],
+        [2, "QUE TE DUELA", "20"],
+        [3, "Was It Something?", "30"],
+      ]);
+      expect(savedTracks[2]!.id).toBe(result.track.id);
+    } finally {
+      await db.close();
+    }
+  });
 });

@@ -240,39 +240,55 @@ export class MusicCatalog {
     let tracksLinked = 0;
     if (tracks.length > 0) {
       const existingTracks = await this.db.raw.all<Row>(`SELECT * FROM music_tracks WHERE album_id = ? ORDER BY disc ASC, number ASC, id ASC`, [mapped.id]);
-      const used = new Set(existingTracks.map((row) => `${Number(row.disc ?? 1)}:${Number(row.number ?? 1)}`));
-      const byPosition = new Map(existingTracks.map((row) => [`${Number(row.disc ?? 1)}:${Number(row.number ?? 1)}`, row]));
-      const byTitle = new Map<string, Row[]>();
+      const tidalByTitle = new Map<string, Array<{ track: { tidalId: string; title: string; disc: number; number: number; durationMs: number }; index: number }>>();
+      tracks.forEach((track, index) => {
+        const key = normalizeMatchName(String(track.title ?? ""));
+        if (!key) return;
+        const list = tidalByTitle.get(key) ?? [];
+        list.push({ track, index });
+        tidalByTitle.set(key, list);
+      });
+      const consumed = new Set<number>();
+      const existingByPosition = new Map(existingTracks.map((row) => [`${Math.max(1, Number(row.disc ?? 1) || 1)}:${Math.max(1, Number(row.number ?? 1) || 1)}`, row]));
       for (const row of existingTracks) {
         const key = normalizeMatchName(String(row.title ?? ""));
         if (!key) continue;
-        const list = byTitle.get(key) ?? [];
-        list.push(row);
-        byTitle.set(key, list);
+        const matches = tidalByTitle.get(key) ?? [];
+        if (matches.length !== 1 || consumed.has(matches[0]!.index)) continue;
+        const { track, index } = matches[0]!;
+        consumed.add(index);
+        const rowDisc = Math.max(1, Number(row.disc ?? 1) || 1);
+        const rowNumber = Math.max(1, Number(row.number ?? 1) || 1);
+        const targetDisc = Math.max(1, Math.trunc(track.disc || 1));
+        const targetNumber = Math.max(1, Math.trunc(track.number || 1));
+        let nextDisc = rowDisc;
+        let nextNumber = rowNumber;
+        if (rowDisc !== targetDisc || rowNumber !== targetNumber) {
+          const occupied = existingByPosition.get(`${targetDisc}:${targetNumber}`);
+          if (!occupied || String(occupied.id) === String(row.id)) {
+            existingByPosition.delete(`${rowDisc}:${rowNumber}`);
+            existingByPosition.set(`${targetDisc}:${targetNumber}`, row);
+            nextDisc = targetDisc;
+            nextNumber = targetNumber;
+          }
+        }
+        if (String(row.tidal_id ?? "") !== track.tidalId || nextDisc !== rowDisc || nextNumber !== rowNumber) {
+          await this.db.raw.run(`UPDATE music_tracks SET tidal_id = ?, disc = ?, number = ?, updated_at = ? WHERE id = ?`, [track.tidalId, nextDisc, nextNumber, now, String(row.id)]);
+          if (!String(row.tidal_id ?? "")) tracksLinked++;
+          row.tidal_id = track.tidalId;
+          row.disc = nextDisc;
+          row.number = nextNumber;
+        }
       }
-      for (const track of tracks) {
+      const currentRows = await this.db.raw.all<Row>(`SELECT disc, number FROM music_tracks WHERE album_id = ?`, [mapped.id]);
+      const used = new Set(currentRows.map((row) => `${Number(row.disc ?? 1)}:${Number(row.number ?? 1)}`));
+      for (let index = 0; index < tracks.length; index++) {
+        if (consumed.has(index)) continue;
+        const track = tracks[index]!;
         const title = String(track.title ?? "").trim();
         if (!title) continue;
         const disc = Math.max(1, Math.trunc(track.disc || 1));
         let number = Math.max(1, Math.trunc(track.number || 1));
-        const key = normalizeMatchName(title);
-        let match = byPosition.get(`${disc}:${number}`);
-        if (match && normalizeMatchName(String(match.title ?? "")) !== key) {
-          const titleMatches = byTitle.get(key) ?? [];
-          if (titleMatches.length === 1) match = titleMatches[0];
-        }
-        if (!match) {
-          const titleMatches = byTitle.get(key) ?? [];
-          if (titleMatches.length === 1) match = titleMatches[0];
-        }
-        if (match) {
-          if (!String(match.tidal_id ?? "")) {
-            await this.db.raw.run(`UPDATE music_tracks SET tidal_id = ?, updated_at = ? WHERE id = ?`, [track.tidalId, now, String(match.id)]);
-            match.tidal_id = track.tidalId;
-            tracksLinked++;
-          }
-          continue;
-        }
         while (used.has(`${disc}:${number}`)) number++;
         used.add(`${disc}:${number}`);
         const trackId = ulid();
