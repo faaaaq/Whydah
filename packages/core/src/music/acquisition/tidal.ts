@@ -44,6 +44,16 @@ function tidalAlbumType(item: Record<string, unknown>): string {
   if (tracks > 0 && tracks <= 6) return "EP";
   return "ALBUM";
 }
+function albumItemPayload(entry: Record<string, unknown>): Record<string, unknown> | null {
+  const wrapped = entry.item;
+  if (wrapped && typeof wrapped === "object") {
+    const type = String(entry.type ?? "").toLowerCase();
+    if (type && type !== "track") return null;
+    return wrapped as Record<string, unknown>;
+  }
+  if (String(entry.type ?? "").toLowerCase() === "video") return null;
+  return entry;
+}
 function tidalAlbumSummary(item: Record<string, unknown>): TidalAlbumSummary | null {
   const tidalId = String(item.id ?? "").trim();
   const title = String(item.title ?? "").trim();
@@ -263,7 +273,9 @@ export class TidalClient {
     for (let offset = 0; offset < 2000; offset += 100) {
       const data = await this.apiGet<{ items?: Array<Record<string, unknown>> }>(`/albums/${albumId}/items`, { limit: 100, offset });
       const items = data.items ?? [];
-      for (const item of items) {
+      for (const entry of items) {
+        const item = albumItemPayload(entry);
+        if (!item) continue;
         const tidalId = String(item.id ?? "").trim();
         const title = String(item.title ?? "").trim();
         if (!/^\d{1,20}$/.test(tidalId) || !title || seen.has(tidalId)) continue;
@@ -291,7 +303,9 @@ export class TidalClient {
     for (let offset = 0; offset < 100; offset += 100) {
       const data = await this.apiGet<{ items?: Array<Record<string, unknown>> }>(`/albums/${albumId}/items`, { limit: 100, offset });
       const items = data.items ?? [];
-      for (const item of items) {
+      for (const entry of items) {
+        const item = albumItemPayload(entry);
+        if (!item) continue;
         const id = item.id; if (!id) continue;
         const artists = Array.isArray(item.artists) ? (item.artists as Array<{ name?: string }>).map((artist) => artist?.name ?? "").filter(Boolean).join(", ") : "";
         entries.push({ id: `https://tidal.com/browse/track/${String(id)}`, title: String(item.title ?? ""), channel: artists, durationSeconds: Math.trunc(Number(item.duration ?? 0) || 0), });

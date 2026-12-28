@@ -52,8 +52,8 @@ describe("native Tidal client", () => {
       }
       if (url.includes("/albums/900/items")) {
         return new Response(JSON.stringify({ items: [
-          { id: 501, title: "Second", duration: 200, trackNumber: 2, volumeNumber: 1 },
-          { id: 500, title: "First", duration: 100, trackNumber: 1, volumeNumber: 1 },
+          { item: { id: 501, title: "Second", duration: 200, trackNumber: 2, volumeNumber: 1 }, type: "track" },
+          { item: { id: 500, title: "First", duration: 100, trackNumber: 1, volumeNumber: 1 }, type: "track" },
         ] }), { status: 200 });
       }
       if (url.includes("/albums/900")) {
