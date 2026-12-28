@@ -243,3 +243,67 @@ func (r *Registry) Enabled() []State {
 func (r *Registry) IsRequested(id string) bool {
 	return r.requested == nil || r.requested[id]
 }
+
+// KindCapabilities describes library-kind features.
+type KindCapabilities struct {
+	Episodic          bool `json:"episodic"`
+	MovieVersions     bool `json:"movieVersions"`
+	AbsoluteNumbering bool `json:"absoluteNumbering"`
+	AnimeAudioPolicy  bool `json:"animeAudioPolicy"`
+}
+
+// StatusFilter is a library status filter option.
+type StatusFilter struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// KindDescriptor describes a library kind (movie/series/anime).
+type KindDescriptor struct {
+	ID            string           `json:"id"`
+	Module        ID               `json:"module"`
+	Route         string           `json:"route"`
+	Label         string           `json:"label"`
+	Noun          string           `json:"noun"`
+	Singular      string           `json:"singular"`
+	SearchNoun    string           `json:"searchNoun"`
+	StatusFilters []StatusFilter   `json:"statusFilters"`
+	Capabilities  KindCapabilities `json:"capabilities"`
+}
+
+// LibraryKinds is the canonical kind descriptor list.
+var LibraryKinds = []KindDescriptor{
+	{ID: "movie", Module: Core, Route: "movies", Label: "Movies", Noun: "movies", Singular: "Movie", SearchNoun: "movie",
+		StatusFilters: []StatusFilter{{"all", "All"}, {"released", "Released"}, {"upcoming", "Not yet released"}},
+		Capabilities:  KindCapabilities{Episodic: false, MovieVersions: true, AbsoluteNumbering: false, AnimeAudioPolicy: false}},
+	{ID: "series", Module: Core, Route: "series", Label: "TV Shows", Noun: "TV shows", Singular: "TV Show", SearchNoun: "TV show",
+		StatusFilters: []StatusFilter{{"all", "All"}, {"airing", "Airing & upcoming"}, {"completed", "Completed"}},
+		Capabilities:  KindCapabilities{Episodic: true, MovieVersions: false, AbsoluteNumbering: false, AnimeAudioPolicy: false}},
+	{ID: "anime", Module: Anime, Route: "anime", Label: "Anime", Noun: "anime", Singular: "Anime", SearchNoun: "anime",
+		StatusFilters: []StatusFilter{{"all", "All"}, {"airing", "Airing & upcoming"}, {"completed", "Completed"}},
+		Capabilities:  KindCapabilities{Episodic: true, MovieVersions: false, AbsoluteNumbering: true, AnimeAudioPolicy: true}},
+}
+
+// LibraryKindsForModules returns descriptors whose module is enabled.
+func (r *Registry) LibraryKindsForModules() []KindDescriptor {
+	var out []KindDescriptor
+	for _, kind := range LibraryKinds {
+		if r.IsEnabled(string(kind.Module)) {
+			out = append(out, kind)
+		}
+	}
+	if out == nil {
+		out = []KindDescriptor{}
+	}
+	return out
+}
+
+// KindEnabled reports whether a library kind's module is enabled.
+func (r *Registry) KindEnabled(kind string) bool {
+	for _, descriptor := range LibraryKinds {
+		if descriptor.ID == kind {
+			return r.IsEnabled(string(descriptor.Module))
+		}
+	}
+	return false
+}

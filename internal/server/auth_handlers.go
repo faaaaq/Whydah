@@ -54,6 +54,13 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /api/v1/users/{id}", s.handle(s.handleDeleteUser))
 	s.mux.HandleFunc("GET /api/v1/audit", s.handle(s.handleAudit))
 
+	s.mux.HandleFunc("GET /api/v1/modules", s.handle(s.handleModules))
+	s.mux.HandleFunc("GET /api/v1/settings", s.handle(s.handleGetSettings))
+	s.mux.HandleFunc("PATCH /api/v1/settings", s.handle(s.handlePatchSettings))
+	s.mux.HandleFunc("GET /api/v1/library", s.handle(s.handleListLibrary))
+	s.mux.HandleFunc("GET /api/v1/library/{id}", s.handle(s.handleGetLibraryItem))
+	s.mux.HandleFunc("GET /api/v1/system/health", s.handle(s.handleSystemHealth))
+
 	s.mux.HandleFunc("GET /api/v1/library/{id}/artwork", s.handle(s.handleArtworkList))
 	s.mux.HandleFunc("GET /api/v1/library/{id}/artwork/{kind}", s.handle(s.handleArtworkFile))
 	s.mux.HandleFunc("POST /api/v1/library/{id}/artwork", s.handle(s.handleArtworkSaveURL))
