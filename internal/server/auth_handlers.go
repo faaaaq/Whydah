@@ -1,0 +1,699 @@
+package server
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/faaaaq/whydah/internal/apierr"
+	"github.com/faaaaq/whydah/internal/auth"
+	"github.com/faaaaq/whydah/internal/modules"
+)
+
+func (s *Server) registerRoutes() {
+	s.mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":       true,
+			"uptimeMs": time.Since(s.startedAt).Milliseconds(),
+		})
+	})
+	s.mux.HandleFunc("GET /api/v1/system/version", func(w http.ResponseWriter, r *http.Request) {
+		version := os.Getenv("WHYDAH_VERSION")
+		if version == "" {
+			version = s.version
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"version": version,
+			"node":    "go",
+			"driver":  s.cfg.DB.Driver,
+		})
+	})
+
+	s.mux.HandleFunc("GET /api/v1/auth/status", s.handle(s.handleAuthStatus))
+	s.mux.HandleFunc("GET /api/v1/auth/setup/modules", s.handle(s.handleSetupModules))
+	s.mux.HandleFunc("POST /api/v1/auth/setup", s.handle(s.handleSetup))
+	s.mux.HandleFunc("POST /api/v1/auth/login", s.handle(s.handleLogin))
+	s.mux.HandleFunc("POST /api/v1/auth/logout", s.handle(s.handleLogout))
+	s.mux.HandleFunc("GET /api/v1/auth/me", s.handle(s.handleMe))
+	s.mux.HandleFunc("POST /api/v1/auth/password", s.handle(s.handlePassword))
+	s.mux.HandleFunc("POST /api/v1/auth/apikey", s.handle(s.handleCreateAPIKey))
+	s.mux.HandleFunc("DELETE /api/v1/auth/apikey", s.handle(s.handleRevokeAPIKey))
+	s.mux.HandleFunc("GET /api/v1/auth/invite/{token}", s.handle(s.handleInviteInfo))
+	s.mux.HandleFunc("POST /api/v1/auth/invite/{token}", s.handle(s.handleAcceptInvite))
+	s.mux.HandleFunc("GET /api/v1/auth/oidc/login", s.handle(s.handleOIDCLogin))
+	s.mux.HandleFunc("GET /api/v1/auth/oidc/callback", s.handle(s.handleOIDCCallback))
+
+	s.mux.HandleFunc("GET /api/v1/users", s.handle(s.handleListUsers))
+	s.mux.HandleFunc("POST /api/v1/users", s.handle(s.handleCreateUser))
+	s.mux.HandleFunc("POST /api/v1/users/{id}/invite", s.handle(s.handleCreateInvite))
+	s.mux.HandleFunc("PATCH /api/v1/users/{id}", s.handle(s.handlePatchUser))
+	s.mux.HandleFunc("DELETE /api/v1/users/{id}", s.handle(s.handleDeleteUser))
+	s.mux.HandleFunc("GET /api/v1/audit", s.handle(s.handleAudit))
+
+	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			s.writeAPIError(w, apierr.New("not_found", "No route for "+r.URL.RequestURI(), http.StatusNotFound, nil))
+			return
+		}
+		http.NotFound(w, r)
+	})
+}
+
+func (s *Server) requestMeta(r *http.Request) auth.Meta {
+	return auth.Meta{IP: s.clientIP(r), UserAgent: r.Header.Get("User-Agent")}
+}
+
+func (s *Server) sessionIdleSeconds(ctx context.Context) (int, error) {
+	current, err := s.settings.Load(ctx, false)
+	if err != nil {
+		return 0, err
+	}
+	return current.Auth.SessionIdleMinutes * 60, nil
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, token string, maxAgeSeconds int) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookie,
+		Value:    token,
+		Path:     "/",
+		Domain:   s.cfg.CookieDomain,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   s.cfg.SecureCookies,
+		MaxAge:   maxAgeSeconds,
+	})
+}
+
+func (s *Server) clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookie,
+		Value:    "",
+		Path:     "/",
+		Domain:   s.cfg.CookieDomain,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   s.cfg.SecureCookies,
+		MaxAge:   -1,
+		Expires:  time.Unix(0, 0),
+	})
+}
+
+type oidcSettings struct {
+	enabled bool
+	label   *string
+}
+
+func oidcFromEnv() oidcSettings {
+	issuer := strings.TrimSpace(os.Getenv("WHYDAH_OIDC_ISSUER"))
+	clientID := strings.TrimSpace(os.Getenv("WHYDAH_OIDC_CLIENT_ID"))
+	clientSecret := strings.TrimSpace(os.Getenv("WHYDAH_OIDC_CLIENT_SECRET"))
+	if issuer == "" || clientID == "" || clientSecret == "" {
+		return oidcSettings{enabled: false}
+	}
+	label := strings.TrimSpace(os.Getenv("WHYDAH_OIDC_LABEL"))
+	if label == "" {
+		label = "Single sign-on"
+	}
+	return oidcSettings{enabled: true, label: &label}
+}
+
+type statusUser struct {
+	ID          string           `json:"id"`
+	Username    string           `json:"username"`
+	Role        auth.Role        `json:"role"`
+	AccessScope auth.AccessScope `json:"accessScope"`
+}
+
+type statusResponse struct {
+	FirstRun      bool        `json:"firstRun"`
+	Authenticated bool        `json:"authenticated"`
+	CSRFToken     *string     `json:"csrfToken,omitempty"`
+	OIDCEnabled   bool        `json:"oidcEnabled"`
+	OIDCLabel     *string     `json:"oidcLabel,omitempty"`
+	User          *statusUser `json:"user"`
+}
+
+func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	hasUsers, err := s.auth.HasUsers(ctx)
+	if err != nil {
+		return err
+	}
+	current, err := s.settings.Load(ctx, false)
+	if err != nil {
+		return err
+	}
+	sessionToken := sessionTokenFrom(r)
+	ctxAuth := authFrom(r)
+	var csrfToken *string
+	if ctxAuth != nil && sessionToken != "" {
+		token, err := s.auth.SessionCSRF(ctx, sessionToken)
+		if err != nil {
+			return err
+		}
+		if token != "" {
+			csrfToken = &token
+		}
+	}
+	oidc := oidcFromEnv()
+	resp := statusResponse{
+		FirstRun:      !hasUsers || !current.FirstRunComplete,
+		Authenticated: ctxAuth != nil,
+		CSRFToken:     csrfToken,
+		OIDCEnabled:   oidc.enabled,
+		OIDCLabel:     oidc.label,
+	}
+	if ctxAuth != nil {
+		resp.User = &statusUser{ID: ctxAuth.UserID, Username: ctxAuth.Username, Role: ctxAuth.Role, AccessScope: ctxAuth.AccessScope}
+	}
+	writeJSON(w, http.StatusOK, resp)
+	return nil
+}
+
+type setupModule struct {
+	ID          modules.ID   `json:"id"`
+	Name        string       `json:"name"`
+	Description string       `json:"description"`
+	Kind        modules.Kind `json:"kind"`
+	DependsOn   []modules.ID `json:"dependsOn"`
+	Available   bool         `json:"available"`
+	Enabled     bool         `json:"enabled"`
+	Selectable  bool         `json:"selectable"`
+	LockReason  *string      `json:"lockReason"`
+}
+
+func (s *Server) handleSetupModules(w http.ResponseWriter, r *http.Request) error {
+	hasUsers, err := s.auth.HasUsers(r.Context())
+	if err != nil {
+		return err
+	}
+	if hasUsers {
+		return apierr.Forbidden("Setup has already been completed")
+	}
+	states := s.modules.All()
+	out := make([]setupModule, 0, len(states))
+	for _, state := range states {
+		selectable := state.Kind == modules.KindFeature && state.Available && s.modules.IsRequested(string(state.ID))
+		var lockReason *string
+		reason := func(value string) { lockReason = &value }
+		switch {
+		case state.Kind == modules.KindCore:
+			reason("Always on")
+		case !state.Available:
+			reason("Not included in this deployment")
+		case state.Kind == modules.KindDeployment:
+			reason("Provisioned by this image")
+		case !s.modules.IsRequested(string(state.ID)):
+			reason("Excluded by WHYDAH_MODULES")
+		}
+		out = append(out, setupModule{
+			ID: state.ID, Name: state.Name, Description: state.Description, Kind: state.Kind,
+			DependsOn: state.DependsOn, Available: state.Available, Enabled: state.Enabled,
+			Selectable: selectable, LockReason: lockReason,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"modules": out})
+	return nil
+}
+
+type setupUserResponse struct {
+	ID       string    `json:"id"`
+	Username string    `json:"username"`
+	Role     auth.Role `json:"role"`
+}
+
+type setupResponse struct {
+	User         setupUserResponse `json:"user"`
+	CSRFToken    string            `json:"csrfToken"`
+	SessionToken string            `json:"sessionToken"`
+}
+
+func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	hasUsers, err := s.auth.HasUsers(ctx)
+	if err != nil {
+		return err
+	}
+	if hasUsers {
+		return apierr.Forbidden("Setup has already been completed")
+	}
+	body, err := decodeObject(r)
+	if err != nil {
+		return err
+	}
+	username, err := requireString(body, "username", 3, 0)
+	if err != nil {
+		return err
+	}
+	pass, err := requireString(body, "password", 8, 0)
+	if err != nil {
+		return err
+	}
+	var overrides map[string]bool
+	modulesProvided := false
+	if rawModules, ok := body["modules"]; ok {
+		modulesProvided = true
+		moduleMap, ok := rawModules.(map[string]any)
+		if !ok {
+			return validationError("modules", "Invalid input: expected record, received "+jsonTypeName(rawModules))
+		}
+		keys := make([]string, 0, len(moduleMap))
+		for key := range moduleMap {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, id := range keys {
+			if _, ok := moduleMap[id].(bool); !ok {
+				return validationError("modules."+id, "Invalid input: expected boolean, received "+jsonTypeName(moduleMap[id]))
+			}
+		}
+		overrides = map[string]bool{}
+		for _, id := range keys {
+			enabled := moduleMap[id].(bool)
+			state, exists := s.modules.State(id)
+			if !exists || state.Kind == modules.KindCore {
+				return apierr.BadRequest("Unknown module: "+id, nil)
+			}
+			if !enabled {
+				if state.Available && s.modules.IsRequested(id) {
+					overrides[id] = false
+				}
+				continue
+			}
+			if !state.Available {
+				return apierr.BadRequest(state.Name+" is not included in this deployment", nil)
+			}
+			if state.Kind == modules.KindDeployment {
+				return apierr.BadRequest(state.Name+" is provisioned by the deployment, not selected during setup", nil)
+			}
+			if !s.modules.IsRequested(id) {
+				return apierr.BadRequest(state.Name+" is excluded by WHYDAH_MODULES", nil)
+			}
+			overrides[id] = true
+		}
+		effective := func(id string) bool {
+			if value, ok := overrides[id]; ok {
+				return value
+			}
+			state, ok := s.modules.State(id)
+			return ok && state.Enabled
+		}
+		for _, state := range s.modules.All() {
+			if !effective(string(state.ID)) {
+				continue
+			}
+			for _, dependency := range state.DependsOn {
+				if dependency == modules.Core {
+					continue
+				}
+				if effective(string(dependency)) {
+					continue
+				}
+				dependencyName := string(dependency)
+				if depState, ok := s.modules.State(string(dependency)); ok {
+					dependencyName = depState.Name
+				}
+				return apierr.BadRequest(state.Name+" requires "+dependencyName, nil)
+			}
+		}
+	}
+	user, err := s.auth.CreateUser(ctx, auth.CreateUserInput{Username: username, Password: pass, Role: auth.RoleAdmin})
+	if err != nil {
+		return err
+	}
+	session, err := s.auth.Login(ctx, username, pass, s.requestMeta(r))
+	if err != nil {
+		return err
+	}
+	patch := map[string]any{"firstRunComplete": true}
+	if modulesProvided {
+		patch["modules"] = overrides
+	}
+	updated, err := s.settings.Update(ctx, patch)
+	if err != nil {
+		return err
+	}
+	s.setSessionCookie(w, session.Token, updated.Auth.SessionIdleMinutes*60)
+	writeJSON(w, http.StatusOK, setupResponse{
+		User:         setupUserResponse{ID: user.ID, Username: user.Username, Role: user.Role},
+		CSRFToken:    session.CSRFToken,
+		SessionToken: session.Token,
+	})
+	return nil
+}
+
+type sessionResponse struct {
+	User         auth.User `json:"user"`
+	CSRFToken    string    `json:"csrfToken"`
+	SessionToken string    `json:"sessionToken"`
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) error {
+	body, err := decodeObject(r)
+	if err != nil {
+		return err
+	}
+	username, err := requireString(body, "username", 1, 0)
+	if err != nil {
+		return err
+	}
+	pass, err := requireString(body, "password", 1, 0)
+	if err != nil {
+		return err
+	}
+	session, err := s.auth.Login(r.Context(), username, pass, s.requestMeta(r))
+	if err != nil {
+		return err
+	}
+	maxAge, err := s.sessionIdleSeconds(r.Context())
+	if err != nil {
+		return err
+	}
+	s.setSessionCookie(w, session.Token, maxAge)
+	writeJSON(w, http.StatusOK, sessionResponse{User: session.User, CSRFToken: session.CSRFToken, SessionToken: session.Token})
+	return nil
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) error {
+	token := sessionTokenFrom(r)
+	if token != "" {
+		if err := s.auth.Logout(r.Context(), token); err != nil {
+			return err
+		}
+	}
+	s.clearSessionCookie(w)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	return nil
+}
+
+type meResponse struct {
+	ID       string    `json:"id"`
+	Username string    `json:"username"`
+	Role     auth.Role `json:"role"`
+}
+
+func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) error {
+	ctxAuth := authFrom(r)
+	if ctxAuth == nil {
+		return apierr.Unauthorized("")
+	}
+	writeJSON(w, http.StatusOK, meResponse{ID: ctxAuth.UserID, Username: ctxAuth.Username, Role: ctxAuth.Role})
+	return nil
+}
+
+func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) error {
+	ctxAuth, err := s.auth.RequireRole(authFrom(r), auth.RoleReadonly)
+	if err != nil {
+		return err
+	}
+	body, err := decodeObject(r)
+	if err != nil {
+		return err
+	}
+	current, err := requireString(body, "current", 0, 0)
+	if err != nil {
+		return err
+	}
+	next, err := requireString(body, "next", 8, 0)
+	if err != nil {
+		return err
+	}
+	if err := s.auth.ChangePassword(r.Context(), ctxAuth.UserID, current, next); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	return nil
+}
+
+func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) error {
+	ctxAuth, err := s.auth.RequireRole(authFrom(r), auth.RoleAdmin)
+	if err != nil {
+		return err
+	}
+	key, err := s.auth.CreateAPIKey(r.Context(), ctxAuth.UserID)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"key": key})
+	return nil
+}
+
+func (s *Server) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request) error {
+	ctxAuth, err := s.auth.RequireRole(authFrom(r), auth.RoleAdmin)
+	if err != nil {
+		return err
+	}
+	if err := s.auth.RevokeAPIKey(r.Context(), ctxAuth.UserID); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	return nil
+}
+
+func (s *Server) handleInviteInfo(w http.ResponseWriter, r *http.Request) error {
+	info, err := s.auth.InviteInfo(r.Context(), r.PathValue("token"))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, info)
+	return nil
+}
+
+func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) error {
+	token := r.PathValue("token")
+	body, err := decodeObject(r)
+	if err != nil {
+		return err
+	}
+	username, err := requireString(body, "username", 3, 64)
+	if err != nil {
+		return err
+	}
+	pass, err := requireString(body, "password", 8, 0)
+	if err != nil {
+		return err
+	}
+	session, err := s.auth.AcceptInvite(r.Context(), token, username, pass, s.requestMeta(r))
+	if err != nil {
+		return err
+	}
+	maxAge, err := s.sessionIdleSeconds(r.Context())
+	if err != nil {
+		return err
+	}
+	s.setSessionCookie(w, session.Token, maxAge)
+	writeJSON(w, http.StatusOK, sessionResponse{User: session.User, CSRFToken: session.CSRFToken, SessionToken: session.Token})
+	return nil
+}
+
+func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) error {
+	if _, err := s.auth.RequireRole(authFrom(r), auth.RoleAdmin); err != nil {
+		return err
+	}
+	users, err := s.auth.ListUsers(r.Context())
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, users)
+	return nil
+}
+
+func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) error {
+	if _, err := s.auth.RequireRole(authFrom(r), auth.RoleAdmin); err != nil {
+		return err
+	}
+	body, err := decodeObject(r)
+	if err != nil {
+		return err
+	}
+	username, err := requireString(body, "username", 0, 0)
+	if err != nil {
+		return err
+	}
+	pass, err := requireString(body, "password", 8, 0)
+	if err != nil {
+		return err
+	}
+	roleValue, err := optionalEnum(body, "role", []string{"admin", "user", "readonly"})
+	if err != nil {
+		return err
+	}
+	role := auth.RoleUser
+	if roleValue != nil {
+		role = auth.Role(*roleValue)
+	}
+	scopeValue, err := optionalEnum(body, "accessScope", []string{"full", "limited", "requests"})
+	if err != nil {
+		return err
+	}
+	var scope auth.AccessScope
+	if scopeValue != nil {
+		scope = auth.AccessScope(*scopeValue)
+	}
+	user, err := s.auth.CreateUser(r.Context(), auth.CreateUserInput{Username: username, Password: pass, Role: role, AccessScope: scope})
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, user)
+	return nil
+}
+
+type inviteResponse struct {
+	Token     string `json:"token"`
+	ExpiresAt int64  `json:"expiresAt"`
+	Path      string `json:"path"`
+}
+
+func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) error {
+	ctxAuth, err := s.auth.RequireRole(authFrom(r), auth.RoleAdmin)
+	if err != nil {
+		return err
+	}
+	body, err := decodeObject(r)
+	if err != nil {
+		return err
+	}
+	ttlDays, err := optionalInt(body, "ttlDays", 1, 30)
+	if err != nil {
+		return err
+	}
+	ttl := 0
+	if ttlDays != nil {
+		ttl = *ttlDays
+	}
+	invite, err := s.auth.CreateInvite(r.Context(), r.PathValue("id"), ctxAuth.UserID, ttl)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, inviteResponse{Token: invite.Token, ExpiresAt: invite.ExpiresAt, Path: "/invite/" + invite.Token})
+	return nil
+}
+
+func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request) error {
+	if _, err := s.auth.RequireRole(authFrom(r), auth.RoleAdmin); err != nil {
+		return err
+	}
+	body, err := decodeObject(r)
+	if err != nil {
+		return err
+	}
+	var patch auth.UpdateUserInput
+	if roleValue, err := optionalEnum(body, "role", []string{"admin", "user", "readonly"}); err != nil {
+		return err
+	} else if roleValue != nil {
+		value := auth.Role(*roleValue)
+		patch.Role = &value
+	}
+	if scopeValue, err := optionalEnum(body, "accessScope", []string{"full", "limited", "requests"}); err != nil {
+		return err
+	} else if scopeValue != nil {
+		value := auth.AccessScope(*scopeValue)
+		patch.AccessScope = &value
+	}
+	if patch.Disabled, err = optionalBool(body, "disabled"); err != nil {
+		return err
+	}
+	if patch.RequestAutoApprove, err = optionalBool(body, "requestAutoApprove"); err != nil {
+		return err
+	}
+	if patch.RequestAutoMonitor, err = optionalBool(body, "requestAutoMonitor"); err != nil {
+		return err
+	}
+	if patch.RequestAutoSearch, err = optionalBool(body, "requestAutoSearch"); err != nil {
+		return err
+	}
+	user, err := s.auth.UpdateUser(r.Context(), r.PathValue("id"), patch)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, user)
+	return nil
+}
+
+func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) error {
+	ctxAuth, err := s.auth.RequireRole(authFrom(r), auth.RoleAdmin)
+	if err != nil {
+		return err
+	}
+	if err := s.auth.DeleteUser(r.Context(), ctxAuth.UserID, r.PathValue("id")); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	return nil
+}
+
+type auditRow struct {
+	ID     string  `json:"id"`
+	At     int64   `json:"at"`
+	UserID *string `json:"user_id"`
+	Action string  `json:"action"`
+	Target *string `json:"target"`
+	Detail *string `json:"detail"`
+	IP     *string `json:"ip"`
+}
+
+func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) error {
+	if _, err := s.auth.RequireRole(authFrom(r), auth.RoleAdmin); err != nil {
+		return err
+	}
+	limit := 100
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if parsed, ok := parseIntParam(raw); ok {
+			limit = parsed
+		}
+	}
+	rows, err := s.db.Query(r.Context(), `SELECT id, at, user_id, action, target, detail, ip FROM audit_log ORDER BY at DESC LIMIT ?`, limit)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	out := []auditRow{}
+	for rows.Next() {
+		var row auditRow
+		var userID, target, detail, ip sql.NullString
+		if err := rows.Scan(&row.ID, &row.At, &userID, &row.Action, &target, &detail, &ip); err != nil {
+			return err
+		}
+		if userID.Valid {
+			value := userID.String
+			row.UserID = &value
+		}
+		if target.Valid {
+			value := target.String
+			row.Target = &value
+		}
+		if detail.Valid {
+			value := detail.String
+			row.Detail = &value
+		}
+		if ip.Valid {
+			value := ip.String
+			row.IP = &value
+		}
+		out = append(out, row)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, out)
+	return nil
+}
+
+func (s *Server) handleOIDCLogin(w http.ResponseWriter, r *http.Request) error {
+	if !oidcFromEnv().enabled {
+		return apierr.New("oidc_disabled", "OIDC is not configured", http.StatusNotFound, nil)
+	}
+	return apierr.New("not_implemented", "OIDC sign-in is not available in this build", http.StatusNotImplemented, nil)
+}
+
+func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) error {
+	if !oidcFromEnv().enabled {
+		http.Redirect(w, r, "/?oidc_error=OIDC+is+not+configured", http.StatusFound)
+		return nil
+	}
+	return apierr.New("not_implemented", "OIDC sign-in is not available in this build", http.StatusNotImplemented, nil)
+}

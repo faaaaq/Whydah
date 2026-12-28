@@ -1,0 +1,229 @@
+// Package settings mirrors the JSON key/value SettingsStore used by the Node
+// core. Only the auth/setup fields needed by the current Go vertical slice are
+// strongly typed; unknown keys are preserved when updating.
+package settings
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/faaaaq/whydah/internal/db"
+)
+
+func nowMillis() int64 { return time.Now().UnixMilli() }
+
+// Auth holds the auth section of the settings object.
+type Auth struct {
+	SessionIdleMinutes  int
+	SessionAbsoluteDays int
+	RequireAuth         bool
+}
+
+// Settings is the parsed subset of settings needed by the Go server.
+type Settings struct {
+	FirstRunComplete bool
+	Modules          map[string]bool
+	Auth             Auth
+}
+
+// Store reads and updates the settings table.
+type Store struct {
+	db    *db.Raw
+	mu    sync.Mutex
+	cache *Settings
+}
+
+// NewStore creates a settings store backed by db.
+func NewStore(raw *db.Raw) *Store { return &Store{db: raw} }
+
+// Load returns settings, using the cache unless force is true.
+func (s *Store) Load(ctx context.Context, force bool) (Settings, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cache != nil && !force {
+		return *s.cache, nil
+	}
+	raw, err := s.loadRaw(ctx)
+	if err != nil {
+		return Settings{}, err
+	}
+	parsed, err := parse(raw)
+	if err != nil {
+		return Settings{}, err
+	}
+	s.cache = &parsed
+	return parsed, nil
+}
+
+// Update deep-merges patch into the stored settings and persists the result.
+func (s *Store) Update(ctx context.Context, patch map[string]any) (Settings, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	raw, err := s.loadRaw(ctx)
+	if err != nil {
+		return Settings{}, err
+	}
+	merged := deepMerge(raw, patch)
+	parsed, err := parse(merged)
+	if err != nil {
+		return Settings{}, err
+	}
+	err = s.db.Tx(ctx, func(tx *db.Raw) error {
+		now := nowMillis()
+		for key, value := range merged {
+			encoded, err := json.Marshal(value)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx,
+				`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+				 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+				key, string(encoded), now,
+			); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return Settings{}, err
+	}
+	s.cache = &parsed
+	return parsed, nil
+}
+
+func (s *Store) loadRaw(ctx context.Context) (map[string]any, error) {
+	rows, err := s.db.Query(ctx, `SELECT key, value FROM settings`)
+	if err != nil {
+		return nil, fmt.Errorf("settings: load: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]any{}
+	for rows.Next() {
+		var key, value string
+		if err := rows.Scan(&key, &value); err != nil {
+			return nil, fmt.Errorf("settings: scan: %w", err)
+		}
+		var parsed any
+		if err := json.Unmarshal([]byte(value), &parsed); err != nil {
+			continue
+		}
+		out[key] = parsed
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("settings: rows: %w", err)
+	}
+	return out, nil
+}
+
+func parse(raw map[string]any) (Settings, error) {
+	out := Settings{
+		Modules: map[string]bool{},
+		Auth: Auth{
+			SessionIdleMinutes:  60 * 24 * 7,
+			SessionAbsoluteDays: 30,
+			RequireAuth:         true,
+		},
+	}
+	if value, ok := raw["firstRunComplete"]; ok {
+		b, ok := value.(bool)
+		if !ok {
+			return Settings{}, errors.New("settings: firstRunComplete must be boolean")
+		}
+		out.FirstRunComplete = b
+	}
+	if value, ok := raw["modules"]; ok {
+		mods, ok := stringAnyMap(value)
+		if !ok {
+			return Settings{}, errors.New("settings: modules must be an object")
+		}
+		for key, v := range mods {
+			b, ok := v.(bool)
+			if !ok {
+				return Settings{}, fmt.Errorf("settings: modules.%s must be boolean", key)
+			}
+			out.Modules[key] = b
+		}
+	}
+	if value, ok := raw["auth"]; ok {
+		auth, ok := stringAnyMap(value)
+		if !ok {
+			return Settings{}, errors.New("settings: auth must be an object")
+		}
+		for key, v := range auth {
+			switch key {
+			case "sessionIdleMinutes":
+				number, ok := intValue(v)
+				if !ok {
+					return Settings{}, errors.New("settings: auth.sessionIdleMinutes must be integer")
+				}
+				out.Auth.SessionIdleMinutes = number
+			case "sessionAbsoluteDays":
+				number, ok := intValue(v)
+				if !ok {
+					return Settings{}, errors.New("settings: auth.sessionAbsoluteDays must be integer")
+				}
+				out.Auth.SessionAbsoluteDays = number
+			case "requireAuth":
+				b, ok := v.(bool)
+				if !ok {
+					return Settings{}, errors.New("settings: auth.requireAuth must be boolean")
+				}
+				out.Auth.RequireAuth = b
+			}
+		}
+	}
+	return out, nil
+}
+
+func stringAnyMap(v any) (map[string]any, bool) {
+	switch typed := v.(type) {
+	case map[string]any:
+		return typed, true
+	case map[string]bool:
+		out := make(map[string]any, len(typed))
+		for key, value := range typed {
+			out[key] = value
+		}
+		return out, true
+	default:
+		return nil, false
+	}
+}
+
+func intValue(v any) (int, bool) {
+	switch n := v.(type) {
+	case float64:
+		if n != float64(int(n)) {
+			return 0, false
+		}
+		return int(n), true
+	case int:
+		return n, true
+	case int64:
+		return int(n), true
+	default:
+		return 0, false
+	}
+}
+
+func deepMerge(base, patch map[string]any) map[string]any {
+	out := make(map[string]any, len(base)+len(patch))
+	for key, value := range base {
+		out[key] = value
+	}
+	for key, value := range patch {
+		if patchMap, ok := value.(map[string]any); ok {
+			if baseMap, ok := out[key].(map[string]any); ok {
+				out[key] = deepMerge(baseMap, patchMap)
+				continue
+			}
+		}
+		out[key] = value
+	}
+	return out
+}

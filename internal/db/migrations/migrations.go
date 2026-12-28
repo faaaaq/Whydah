@@ -115,7 +115,7 @@ func statements(sql string) []string {
 // Apply runs forward migrations inside one transaction and returns the newly
 // applied migration names.
 func Apply(ctx context.Context, db *sql.DB, migrations []Migration, dialect Dialect) ([]string, error) {
-	if _, err := db.ExecContext(ctx, bindPlaceholders(createMetaTable, dialect)); err != nil {
+	if _, err := db.ExecContext(ctx, BindPlaceholders(createMetaTable, dialect)); err != nil {
 		return nil, fmt.Errorf("migrations: create schema_meta: %w", err)
 	}
 	rows, err := db.QueryContext(ctx, `SELECT key, value FROM schema_meta WHERE key LIKE 'migration:%'`)
@@ -153,7 +153,7 @@ func Apply(ctx context.Context, db *sql.DB, migrations []Migration, dialect Dial
 			}
 			if previous == legacyChecksum(migration.SQL) {
 				if _, err := tx.ExecContext(ctx,
-					bindPlaceholders(`UPDATE schema_meta SET value = ? WHERE key = ?`, dialect),
+					BindPlaceholders(`UPDATE schema_meta SET value = ? WHERE key = ?`, dialect),
 					migration.Checksum, "migration:"+migration.Name,
 				); err != nil {
 					return nil, fmt.Errorf("migrations: update checksum: %w", err)
@@ -168,7 +168,7 @@ func Apply(ctx context.Context, db *sql.DB, migrations []Migration, dialect Dial
 			}
 		}
 		if _, err := tx.ExecContext(ctx,
-			bindPlaceholders(`INSERT INTO schema_meta (key, value) VALUES (?, ?)`, dialect),
+			BindPlaceholders(`INSERT INTO schema_meta (key, value) VALUES (?, ?)`, dialect),
 			"migration:"+migration.Name, migration.Checksum,
 		); err != nil {
 			return nil, fmt.Errorf("migrations: record %s: %w", migration.Name, err)

@@ -1,10 +1,9 @@
 // Command whydah is the Go implementation entrypoint used by the migration
-// spike. It currently exposes database migration plus a minimal health server.
+// spike. It exposes database migration, serve, and version commands.
 package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,13 +13,18 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/faaaaq/whydah"
+	"github.com/faaaaq/whydah/internal/auth"
 	"github.com/faaaaq/whydah/internal/config"
 	whydahdb "github.com/faaaaq/whydah/internal/db"
 	"github.com/faaaaq/whydah/internal/db/migrations"
+	"github.com/faaaaq/whydah/internal/modules"
+	"github.com/faaaaq/whydah/internal/server"
+	"github.com/faaaaq/whydah/internal/settings"
 )
 
 const version = "0.1.0-spike"
@@ -50,9 +54,9 @@ func run(args []string) error {
 }
 
 func runMigrate(args []string) error {
-	fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
-	dir := fs.String("dir", "", "migrations directory (defaults to WHYDAH_MIGRATIONS_DIR)")
-	if err := fs.Parse(args); err != nil {
+	fsFlags := flag.NewFlagSet("migrate", flag.ContinueOnError)
+	dir := fsFlags.String("dir", "", "migrations directory (defaults to WHYDAH_MIGRATIONS_DIR or embedded)")
+	if err := fsFlags.Parse(args); err != nil {
 		return err
 	}
 	cfg := config.Load()
@@ -85,30 +89,72 @@ func runMigrate(args []string) error {
 }
 
 func runServe(args []string) error {
-	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-	if err := fs.Parse(args); err != nil {
+	fsFlags := flag.NewFlagSet("serve", flag.ContinueOnError)
+	if err := fsFlags.Parse(args); err != nil {
 		return err
 	}
 	cfg := config.Load()
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v1/health", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":       true,
-			"uptimeMs": time.Since(startTime).Milliseconds(),
-			"version":  version,
-		})
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel(cfg.LogLevel)}))
+	if cfg.ConfigDir != "" {
+		if err := os.MkdirAll(cfg.ConfigDir, 0o755); err != nil {
+			return fmt.Errorf("create config dir: %w", err)
+		}
+	}
+	dbHandle, err := whydahdb.Open(cfg)
+	if err != nil {
+		return err
+	}
+	defer dbHandle.Close()
+
+	dialect := migrations.DialectFromDriverName(cfg.DB.Driver)
+	loaded, err := loadMigrations(os.Getenv("WHYDAH_MIGRATIONS_DIR"), dialect)
+	if err != nil {
+		return err
+	}
+	applied, err := migrations.Apply(context.Background(), dbHandle, loaded, dialect)
+	if err != nil {
+		return err
+	}
+	if len(applied) > 0 {
+		logger.Info("applied database migrations", "applied", applied)
+	}
+
+	raw := whydahdb.NewRaw(dbHandle, cfg.DB.Driver)
+	settingsStore := settings.NewStore(raw)
+	initial, err := settingsStore.Load(context.Background(), true)
+	if err != nil {
+		return err
+	}
+	requested := os.Getenv("WHYDAH_MODULES")
+	moduleRegistry := modules.Resolve(modules.ResolutionInput{
+		Available:    modules.Availability(envMap()),
+		Requested:    requested,
+		BaseDefaults: strings.TrimSpace(strings.ToLower(requested)) == "base",
+		Overrides:    initial.Modules,
 	})
-	server := &http.Server{
+	authService := auth.NewService(raw, auth.Options{
+		SessionIdleMinutes:  initial.Auth.SessionIdleMinutes,
+		SessionAbsoluteDays: initial.Auth.SessionAbsoluteDays,
+		Logger:              logger,
+	})
+	api := server.New(server.Options{
+		Config:   cfg,
+		DB:       raw,
+		Auth:     authService,
+		Settings: settingsStore,
+		Modules:  moduleRegistry,
+		Logger:   logger,
+	})
+	httpServer := &http.Server{
 		Addr:              netAddr(cfg),
-		Handler:           mux,
+		Handler:           api.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	logger.Info("whydah api listening", "host", cfg.Host, "port", cfg.Port, "driver", cfg.DB.Driver)
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	errCh := make(chan error, 1)
-	go func() { errCh <- server.ListenAndServe() }()
+	go func() { errCh <- httpServer.ListenAndServe() }()
 	select {
 	case err := <-errCh:
 		if errors.Is(err, http.ErrServerClosed) {
@@ -118,7 +164,7 @@ func runServe(args []string) error {
 	case <-stop:
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		return server.Shutdown(ctx)
+		return httpServer.Shutdown(ctx)
 	}
 }
 
@@ -137,16 +183,30 @@ func loadMigrations(dir string, dialect migrations.Dialect) ([]migrations.Migrat
 	return migrations.LoadFS(embedded, ".", dialect)
 }
 
-var startTime = time.Now()
+func envMap() map[string]string {
+	out := map[string]string{}
+	for _, entry := range os.Environ() {
+		key, value, ok := strings.Cut(entry, "=")
+		if ok {
+			out[key] = value
+		}
+	}
+	return out
+}
+
+func logLevel(value string) slog.Level {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "debug", "trace":
+		return slog.LevelDebug
+	case "warn", "warning":
+		return slog.LevelWarn
+	case "error":
+		return slog.LevelError
+	default:
+		return slog.LevelInfo
+	}
+}
 
 func netAddr(cfg config.Config) string {
 	return cfg.Host + ":" + strconv.Itoa(cfg.Port)
-}
-
-func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	encoder := json.NewEncoder(w)
-	encoder.SetEscapeHTML(false)
-	_ = encoder.Encode(value)
 }

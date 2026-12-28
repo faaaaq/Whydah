@@ -1,0 +1,368 @@
+// Package server implements the HTTP API layer of the Go Whydah server with the
+// same middleware, authentication and CSRF rules as apps/server/src/app.ts.
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/faaaaq/whydah/internal/apierr"
+	"github.com/faaaaq/whydah/internal/auth"
+	"github.com/faaaaq/whydah/internal/config"
+	"github.com/faaaaq/whydah/internal/db"
+	"github.com/faaaaq/whydah/internal/modules"
+	"github.com/faaaaq/whydah/internal/settings"
+)
+
+// Constants shared with the Node server.
+const (
+	SessionCookie = "whydah_session"
+	CSRFHeader    = "x-whydah-csrf"
+)
+
+var safeMethods = map[string]bool{
+	http.MethodGet:     true,
+	http.MethodHead:    true,
+	http.MethodOptions: true,
+}
+
+var publicPaths = map[string]bool{
+	"/api/v1/auth/status":        true,
+	"/api/v1/auth/setup":         true,
+	"/api/v1/auth/setup/modules": true,
+	"/api/v1/auth/login":         true,
+	"/api/v1/auth/oidc/login":    true,
+	"/api/v1/auth/oidc/callback": true,
+	"/api/v1/health":             true,
+	"/api/v1/system/version":     true,
+}
+
+var libraryItemPath = regexp.MustCompile(`^/api/v1/library/[^/]+(/(credits|recommendations|franchise|episodes|artwork|artwork/(poster|fanart)))?$`)
+var collectionItemPath = regexp.MustCompile(`^/api/v1/collections/[^/]+$`)
+
+// Options configures the HTTP server.
+type Options struct {
+	Config    config.Config
+	DB        *db.Raw
+	Auth      *auth.Service
+	Settings  *settings.Store
+	Modules   *modules.Registry
+	Logger    *slog.Logger
+	Version   string
+	StartedAt time.Time
+}
+
+type rateEntry struct {
+	count   int
+	resetAt time.Time
+}
+
+// Server is the root HTTP handler for the Whydah API.
+type Server struct {
+	cfg       config.Config
+	db        *db.Raw
+	auth      *auth.Service
+	settings  *settings.Store
+	modules   *modules.Registry
+	logger    *slog.Logger
+	version   string
+	startedAt time.Time
+
+	rateMu   sync.Mutex
+	attempts map[string]*rateEntry
+	mux      *http.ServeMux
+}
+
+// New builds a server with all current routes registered.
+func New(opts Options) *Server {
+	if opts.Logger == nil {
+		opts.Logger = slog.Default()
+	}
+	if opts.StartedAt.IsZero() {
+		opts.StartedAt = time.Now()
+	}
+	if opts.Version == "" {
+		opts.Version = "1.4.9"
+	}
+	s := &Server{
+		cfg:       opts.Config,
+		db:        opts.DB,
+		auth:      opts.Auth,
+		settings:  opts.Settings,
+		modules:   opts.Modules,
+		logger:    opts.Logger,
+		version:   opts.Version,
+		startedAt: opts.StartedAt,
+		attempts:  map[string]*rateEntry{},
+		mux:       http.NewServeMux(),
+	}
+	s.registerRoutes()
+	return s
+}
+
+// Handler returns the fully wrapped HTTP handler.
+func (s *Server) Handler() http.Handler {
+	wrapped := s.rateLimit(http.HandlerFunc(s.withAuth))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.setSecurityHeaders(w)
+		wrapped.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) setSecurityHeaders(w http.ResponseWriter) {
+	h := w.Header()
+	h.Set("x-content-type-options", "nosniff")
+	h.Set("x-frame-options", "DENY")
+	h.Set("referrer-policy", "strict-origin-when-cross-origin")
+	h.Set("permissions-policy", "camera=(), microphone=(), geolocation=()")
+	h.Set("cross-origin-opener-policy", "same-origin")
+	h.Set("content-security-policy", "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; connect-src 'self'; form-action 'self'")
+}
+
+func (s *Server) rateLimit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Path
+		if path != "/api/v1/auth/login" && path != "/api/v1/auth/setup" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		key := s.clientIP(r)
+		now := time.Now()
+		s.rateMu.Lock()
+		entry := s.attempts[key]
+		if entry == nil || entry.resetAt.Before(now) {
+			s.attempts[key] = &rateEntry{count: 1, resetAt: now.Add(time.Minute)}
+			s.rateMu.Unlock()
+			next.ServeHTTP(w, r)
+			return
+		}
+		entry.count++
+		blocked := entry.count > 20
+		s.rateMu.Unlock()
+		if blocked {
+			s.writeAPIError(w, apierr.New("rate_limited", "Too many login attempts; try again shortly", http.StatusTooManyRequests, nil))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type authContextKey struct{}
+
+func authFrom(r *http.Request) *auth.AuthContext {
+	ctx, _ := r.Context().Value(authContextKey{}).(*auth.AuthContext)
+	return ctx
+}
+
+func sessionTokenFrom(r *http.Request) string {
+	if cookie, err := r.Cookie(SessionCookie); err == nil && cookie.Value != "" {
+		return cookie.Value
+	}
+	return r.Header.Get("x-whydah-session")
+}
+
+func (s *Server) withAuth(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Path
+	if !strings.HasPrefix(path, "/api/") {
+		s.mux.ServeHTTP(w, r)
+		return
+	}
+	sessionToken := sessionTokenFrom(r)
+	apiKey := ""
+	if strings.HasPrefix(path, "/api/v1/proxy/") {
+		apiKey = r.URL.Query().Get("apikey")
+	}
+	if apiKey == "" {
+		apiKey = r.Header.Get("x-api-key")
+	}
+	if apiKey == "" {
+		if authorization := r.Header.Get("Authorization"); strings.HasPrefix(authorization, "ApiKey ") {
+			apiKey = authorization[len("ApiKey "):]
+		}
+	}
+	var ctxAuth *auth.AuthContext
+	var err error
+	if apiKey != "" {
+		ctxAuth, err = s.auth.ValidateAPIKey(r.Context(), apiKey)
+	} else if sessionToken != "" {
+		ctxAuth, err = s.auth.ValidateSession(r.Context(), sessionToken)
+	}
+	if err != nil {
+		s.handleError(w, r, err)
+		return
+	}
+	if ctxAuth != nil {
+		r = r.WithContext(context.WithValue(r.Context(), authContextKey{}, ctxAuth))
+	}
+	if publicPaths[path] || strings.HasPrefix(path, "/api/v1/auth/invite/") {
+		s.mux.ServeHTTP(w, r)
+		return
+	}
+	if ctxAuth == nil {
+		message := "Authentication required"
+		if sessionToken != "" {
+			message = "Session expired"
+		}
+		s.writeAPIError(w, apierr.New("unauthorized", message, http.StatusUnauthorized, nil))
+		return
+	}
+	if !safeMethods[r.Method] && ctxAuth.Via == "session" && sessionToken != "" {
+		expected, err := s.auth.SessionCSRF(r.Context(), sessionToken)
+		if err != nil {
+			s.handleError(w, r, err)
+			return
+		}
+		provided := r.Header.Get(CSRFHeader)
+		if expected == "" || provided == "" || provided != expected {
+			s.writeAPIError(w, apierr.New("csrf_failed", "Missing or invalid CSRF token", http.StatusForbidden, nil))
+			return
+		}
+	}
+	if ctxAuth.Role != auth.RoleAdmin {
+		requestMutation := path == "/api/v1/requests" || strings.HasPrefix(path, "/api/v1/requests/")
+		authMutation := strings.HasPrefix(path, "/api/v1/auth/")
+		accountMutation := strings.HasPrefix(path, "/api/v1/me/")
+		if !safeMethods[r.Method] && !requestMutation && !authMutation && !accountMutation {
+			s.writeAPIError(w, apierr.New("forbidden", "Your account is read-only", http.StatusForbidden, nil))
+			return
+		}
+		if !requestMutation && !accountMutation && ctxAuth.AccessScope != auth.ScopeFull && !limitedAccess(path, r.Method, ctxAuth.AccessScope) {
+			s.writeAPIError(w, apierr.New("forbidden", "This area is not available for your account", http.StatusForbidden, nil))
+			return
+		}
+	}
+	s.mux.ServeHTTP(w, r)
+}
+
+func limitedAccess(path, method string, scope auth.AccessScope) bool {
+	if strings.HasPrefix(path, "/api/v1/auth/") {
+		return true
+	}
+	if path == "/api/v1/health" || path == "/api/v1/system/version" {
+		return true
+	}
+	if path == "/api/v1/system/health" || path == "/api/v1/system/activity-feed" || path == "/api/v1/vpn/status" {
+		return true
+	}
+	if path == "/api/v1/modules" {
+		return true
+	}
+	if strings.HasPrefix(path, "/api/v1/me/") {
+		return true
+	}
+	if path == "/api/v1/requests" || strings.HasPrefix(path, "/api/v1/requests?") {
+		return true
+	}
+	if scope == auth.ScopeRequests {
+		return method == http.MethodGet && (strings.HasPrefix(path, "/api/v1/discover/") || strings.HasPrefix(path, "/api/v1/people/"))
+	}
+	if method != http.MethodGet {
+		return false
+	}
+	if strings.HasPrefix(path, "/api/v1/music/artists") || strings.HasPrefix(path, "/api/v1/music/albums") ||
+		strings.HasPrefix(path, "/api/v1/music/tracks") || strings.HasPrefix(path, "/api/v1/music/files") ||
+		strings.HasPrefix(path, "/api/v1/music/playlists") || path == "/api/v1/music/preferences" ||
+		path == "/api/v1/music/roots" || path == "/api/v1/music/wanted" {
+		return true
+	}
+	return path == "/api/v1/library" || strings.HasPrefix(path, "/api/v1/library?") ||
+		libraryItemPath.MatchString(path) || path == "/api/v1/calendar" || strings.HasPrefix(path, "/api/v1/calendar?") ||
+		path == "/api/v1/collections" || collectionItemPath.MatchString(path) ||
+		strings.HasPrefix(path, "/api/v1/discover/") || strings.HasPrefix(path, "/api/v1/people/")
+}
+
+func (s *Server) clientIP(r *http.Request) string {
+	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+		first, _, _ := strings.Cut(forwarded, ",")
+		if trimmed := strings.TrimSpace(first); trimmed != "" {
+			return trimmed
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+type apiHandler func(w http.ResponseWriter, r *http.Request) error
+
+func (s *Server) handle(h apiHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := h(w, r); err != nil {
+			s.handleError(w, r, err)
+		}
+	}
+}
+
+type errorEnvelope struct {
+	Error errorPayload `json:"error"`
+}
+
+type errorPayload struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Details any    `json:"details,omitempty"`
+}
+
+func (s *Server) writeAPIError(w http.ResponseWriter, err error) {
+	var apiErr *apierr.Error
+	if !errors.As(err, &apiErr) {
+		apiErr = apierr.New("internal_error", "Internal server error", http.StatusInternalServerError, nil)
+	}
+	status := apiErr.Status
+	if status == 0 {
+		status = http.StatusInternalServerError
+	}
+	writeJSON(w, status, errorEnvelope{Error: errorPayload{Code: apiErr.Code, Message: apiErr.Message, Details: apiErr.Details}})
+}
+
+func (s *Server) handleError(w http.ResponseWriter, r *http.Request, err error) {
+	var apiErr *apierr.Error
+	if errors.As(err, &apiErr) {
+		s.writeAPIError(w, apiErr)
+		return
+	}
+	s.logger.Error("unhandled request error", "error", err, "method", r.Method, "path", r.URL.Path)
+	s.writeAPIError(w, apierr.New("internal_error", "Internal server error", http.StatusInternalServerError, nil))
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	payload, err := marshalJSON(value)
+	if err != nil {
+		http.Error(w, `{"error":{"code":"internal_error","message":"Internal server error"}}`, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write(payload)
+}
+
+func marshalJSON(value any) ([]byte, error) {
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err != nil {
+		return nil, err
+	}
+	out := buf.Bytes()
+	if len(out) > 0 && out[len(out)-1] == '\n' {
+		out = out[:len(out)-1]
+	}
+	return out, nil
+}
+
+func parseIntParam(value string) (int, bool) {
+	parsed, err := strconv.Atoi(value)
+	return parsed, err == nil
+}

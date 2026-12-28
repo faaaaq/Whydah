@@ -24,13 +24,15 @@ const (
 
 // Config is the subset of server configuration needed by the Go binary.
 type Config struct {
-	Host      string
-	Port      int
-	DataDir   string
-	ConfigDir string
-	DB        DB
-	LogLevel  string
-	StaticDir string
+	Host          string
+	Port          int
+	DataDir       string
+	ConfigDir     string
+	DB            DB
+	LogLevel      string
+	StaticDir     string
+	CookieDomain  string
+	SecureCookies bool
 }
 
 var postgresURL = regexp.MustCompile(`^postgres(ql)?://`)
@@ -67,13 +69,15 @@ func FromValues(values map[string]string) Config {
 		port = parsed
 	}
 	return Config{
-		Host:      value(values, "WHYDAH_HOST", "0.0.0.0"),
-		Port:      port,
-		DataDir:   dataDir,
-		ConfigDir: configDir,
-		DB:        DB{Driver: driver, URL: dbURL},
-		LogLevel:  value(values, "WHYDAH_LOG_LEVEL", "info"),
-		StaticDir: values["WHYDAH_STATIC_DIR"],
+		Host:          value(values, "WHYDAH_HOST", "0.0.0.0"),
+		Port:          port,
+		DataDir:       dataDir,
+		ConfigDir:     configDir,
+		DB:            DB{Driver: driver, URL: dbURL},
+		LogLevel:      value(values, "WHYDAH_LOG_LEVEL", "info"),
+		StaticDir:     values["WHYDAH_STATIC_DIR"],
+		CookieDomain:  values["WHYDAH_COOKIE_DOMAIN"],
+		SecureCookies: values["WHYDAH_SECURE_COOKIES"] == "1",
 	}
 }
 

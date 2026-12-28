@@ -24,10 +24,10 @@ func DialectFromDriverName(driverName string) Dialect {
 	}
 }
 
-// bindPlaceholders rewrites `?` placeholders into PostgreSQL `$n` placeholders.
+// BindPlaceholders rewrites `?` placeholders into PostgreSQL `$n` placeholders.
 // SQLite placeholders are left untouched. Question marks inside single-quoted
 // string literals are preserved, matching the Node runner's toPgParams.
-func bindPlaceholders(sql string, dialect Dialect) string {
+func BindPlaceholders(sql string, dialect Dialect) string {
 	if dialect != DialectPostgres {
 		return sql
 	}
