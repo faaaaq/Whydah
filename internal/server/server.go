@@ -19,6 +19,7 @@ import (
 	"github.com/faaaaq/whydah/internal/apierr"
 	"github.com/faaaaq/whydah/internal/artwork"
 	"github.com/faaaaq/whydah/internal/auth"
+	"github.com/faaaaq/whydah/internal/catalog"
 	"github.com/faaaaq/whydah/internal/config"
 	"github.com/faaaaq/whydah/internal/db"
 	"github.com/faaaaq/whydah/internal/modules"
@@ -66,6 +67,7 @@ type Options struct {
 	Subsonic  *subsonic.Service
 	Secrets   *secretbox.Box
 	Artwork   *artwork.Service
+	Catalog   *catalog.Service
 	FFmpeg    string
 	StaticDir string
 }
@@ -95,6 +97,7 @@ type Server struct {
 	subsonicSvc *subsonic.Service
 	secrets     *secretbox.Box
 	artworkSvc  *artwork.Service
+	catalogSvc  *catalog.Service
 	ffmpegPath  string
 	staticDir   string
 }
@@ -136,8 +139,12 @@ func New(opts Options) *Server {
 		subsonicSvc: opts.Subsonic,
 		secrets:     opts.Secrets,
 		artworkSvc:  opts.Artwork,
+		catalogSvc:  opts.Catalog,
 		ffmpegPath:  ffmpegPath,
 		staticDir:   staticDir,
+	}
+	if s.catalogSvc == nil && opts.DB != nil {
+		s.catalogSvc = catalog.NewService(opts.DB)
 	}
 	s.registerRoutes()
 	return s

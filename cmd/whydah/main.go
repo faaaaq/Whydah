@@ -20,6 +20,7 @@ import (
 	"github.com/faaaaq/whydah"
 	"github.com/faaaaq/whydah/internal/artwork"
 	"github.com/faaaaq/whydah/internal/auth"
+	"github.com/faaaaq/whydah/internal/catalog"
 	"github.com/faaaaq/whydah/internal/config"
 	whydahdb "github.com/faaaaq/whydah/internal/db"
 	"github.com/faaaaq/whydah/internal/db/migrations"
@@ -135,6 +136,13 @@ func runServe(args []string) error {
 		BaseDefaults: strings.TrimSpace(strings.ToLower(requested)) == "base",
 		Overrides:    initial.Modules,
 	})
+	var enabledKinds []string
+	for _, kind := range moduleRegistry.LibraryKindsForModules() {
+		enabledKinds = append(enabledKinds, kind.ID)
+	}
+	if err := catalog.SeedDefaults(context.Background(), raw, enabledKinds); err != nil {
+		return fmt.Errorf("seed defaults: %w", err)
+	}
 	authService := auth.NewService(raw, auth.Options{
 		SessionIdleMinutes:  initial.Auth.SessionIdleMinutes,
 		SessionAbsoluteDays: initial.Auth.SessionAbsoluteDays,
@@ -156,6 +164,7 @@ func runServe(args []string) error {
 		Subsonic: subsonicService,
 		Secrets:  secrets,
 		Artwork:  artworkService,
+		Catalog:  catalog.NewService(raw),
 		FFmpeg:   cfg.FFmpegPath,
 	})
 	httpServer := &http.Server{
