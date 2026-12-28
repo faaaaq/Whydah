@@ -104,7 +104,27 @@ describe("artist discography with MusicBrainz and TIDAL", () => {
       const single = result.albums.find((entry) => entry.title === "New Single")!;
       expect(single).toMatchObject({ source: "tidal", tidalId: "901", inCatalog: false });
       const existing = result.albums.find((entry) => entry.title === "Album One")!;
-      expect(existing).toMatchObject({ source: "tidal", tidalId: "900", inCatalog: true, catalogAlbumId: album.id });
+      expect(existing).toMatchObject({ source: "tidal", tidalId: "900", inCatalog: true, catalogAlbumId: album.id, catalogTrackCount: 0, catalogFileCount: 0, catalogMissingCount: 2 });
+    } finally {
+      await db.close();
+    }
+  });
+  it("counts missing tracks from the discography track count for partially imported albums", async () => {
+    const db = await openDb();
+    try {
+      const catalog = new MusicCatalog({ db });
+      const local = await catalog.ensureLocalTrackFromTags({ artistName: "Test Artist", albumArtist: "Test Artist", albumTitle: "Next Time, Believe Me", title: "Was It Something?", disc: 1, number: 1, durationMs: 1000, year: 2026 });
+      await db.raw.run(
+        `INSERT INTO music_files (id, artist_id, album_id, track_id, root, relative_path, size_bytes, sha256, format, imported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ["file-1", local.artist.id, local.album.id, local.track.id, "/music", "Test Artist/Next Time, Believe Me/01.flac", 10, "sha", "flac", Date.now()],
+      );
+      const service = new MusicDiscographyService({
+        db, catalog, brainz: fakeBrainz(),
+        tidal: fakeTidal([{ tidalId: "574729535", title: "Next Time, Believe Me", releaseDate: "2026-01-01", year: 2026, primaryType: "ALBUM", trackCount: 17, coverUrl: "", artistName: "Test Artist" }]),
+      });
+      const result = await service.list(local.artist.id);
+      const item = result.albums.find((entry) => entry.title === "Next Time, Believe Me")!;
+      expect(item).toMatchObject({ inCatalog: true, catalogAlbumId: local.album.id, trackCount: 17, catalogTrackCount: 1, catalogFileCount: 1, catalogMissingCount: 16 });
     } finally {
       await db.close();
     }

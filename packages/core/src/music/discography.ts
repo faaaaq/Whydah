@@ -20,7 +20,7 @@ export interface DiscographyAlbum {
   primaryType: string; secondaryTypes: string;
   trackCount: number | null; coverUrl: string; artistName: string;
   inCatalog: boolean; catalogAlbumId: string | null;
-  catalogTrackCount: number | null; catalogFileCount: number | null;
+  catalogTrackCount: number | null; catalogFileCount: number | null; catalogMissingCount: number | null;
 }
 export interface DiscographyResult {
   albums: DiscographyAlbum[];
@@ -69,6 +69,8 @@ export class MusicDiscographyService {
     item.catalogAlbumId = found ? String(found.id) : null;
     item.catalogTrackCount = found ? Number(found.track_count ?? 0) : null;
     item.catalogFileCount = found ? Number(found.file_count ?? 0) : null;
+    const expectedTracks = Math.max(item.trackCount ?? 0, item.catalogTrackCount ?? 0);
+    item.catalogMissingCount = found ? Math.max(0, expectedTracks - (item.catalogFileCount ?? 0)) : null;
   }
   private dedupeTidalAlbums(albums: TidalAlbumSummary[]): TidalAlbumSummary[] {
     const kept = new Map<string, TidalAlbumSummary>();
@@ -189,7 +191,7 @@ export class MusicDiscographyService {
         primaryType: mb.primaryType || tidal?.primaryType || "", secondaryTypes: mb.secondaryTypes,
         trackCount: tidal?.trackCount ?? null, coverUrl: mb.coverUrl || tidal?.coverUrl || "",
         artistName: mb.artistName || artist.name, inCatalog: false, catalogAlbumId: null,
-        catalogTrackCount: null, catalogFileCount: null,
+        catalogTrackCount: null, catalogFileCount: null, catalogMissingCount: null,
       };
       this.applyCatalogState(item, catalogRows);
       albums.push(item);
@@ -201,7 +203,7 @@ export class MusicDiscographyService {
         title: tidal.title, year: tidal.year, releaseDate: tidal.releaseDate,
         primaryType: tidal.primaryType, secondaryTypes: "", trackCount: tidal.trackCount, coverUrl: tidal.coverUrl,
         artistName: tidal.artistName || artist.name, inCatalog: false, catalogAlbumId: null,
-        catalogTrackCount: null, catalogFileCount: null,
+        catalogTrackCount: null, catalogFileCount: null, catalogMissingCount: null,
       };
       this.applyCatalogState(item, catalogRows);
       albums.push(item);

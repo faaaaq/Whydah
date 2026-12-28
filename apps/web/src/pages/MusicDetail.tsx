@@ -12,7 +12,7 @@ interface DiscographyAlbum {
   key: string; source: "musicbrainz" | "tidal"; musicbrainzId: string; tidalId: string;
   title: string; year: number | null; releaseDate: string; primaryType: string; secondaryTypes: string;
   trackCount: number | null; coverUrl: string; artistName: string; inCatalog: boolean; catalogAlbumId: string | null;
-  catalogTrackCount: number | null; catalogFileCount: number | null;
+  catalogTrackCount: number | null; catalogFileCount: number | null; catalogMissingCount: number | null;
 }
 interface DiscographyResult {
   albums: DiscographyAlbum[]; total: number;
@@ -135,9 +135,9 @@ export function MusicArtistPage({ id, canManage }: { id: string; canManage: bool
                     <div className="small muted">{[album.primaryType, album.year, album.trackCount ? `${album.trackCount} tracks` : "", album.source === "tidal" ? "TIDAL" : "MusicBrainz"].filter(Boolean).join(" · ")}</div>
                   </div>
                   {album.inCatalog ? (
-                    (album.catalogTrackCount ?? 0) > (album.catalogFileCount ?? 0) ? (
-                      <button className="btn sm" disabled={acquireAlbum.isPending} onClick={() => album.catalogAlbumId && acquireAlbum.mutate(album.catalogAlbumId)}>
-                        <IconCloudDownload size={13} /> Download {Math.max(0, (album.catalogTrackCount ?? 0) - (album.catalogFileCount ?? 0))} missing
+                    (album.catalogMissingCount ?? 0) > 0 ? (
+                      <button className="btn sm" disabled={downloadDiscographyAlbum.isPending} onClick={() => downloadDiscographyAlbum.mutate(album)}>
+                        <IconCloudDownload size={13} /> Download {album.catalogMissingCount} missing
                       </button>
                     ) : (<Badge tone="ok">In catalog</Badge>)
                   ) : (
