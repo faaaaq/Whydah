@@ -18,13 +18,16 @@ import (
 	"time"
 
 	"github.com/faaaaq/whydah"
+	"github.com/faaaaq/whydah/internal/artwork"
 	"github.com/faaaaq/whydah/internal/auth"
 	"github.com/faaaaq/whydah/internal/config"
 	whydahdb "github.com/faaaaq/whydah/internal/db"
 	"github.com/faaaaq/whydah/internal/db/migrations"
 	"github.com/faaaaq/whydah/internal/modules"
+	"github.com/faaaaq/whydah/internal/security/secretbox"
 	"github.com/faaaaq/whydah/internal/server"
 	"github.com/faaaaq/whydah/internal/settings"
+	"github.com/faaaaq/whydah/internal/subsonic"
 )
 
 const version = "0.1.0-spike"
@@ -137,6 +140,12 @@ func runServe(args []string) error {
 		SessionAbsoluteDays: initial.Auth.SessionAbsoluteDays,
 		Logger:              logger,
 	})
+	secrets, err := secretbox.FromEnvOrFile(cfg.ConfigDir, cfg.SecretKey)
+	if err != nil {
+		return fmt.Errorf("secret box: %w", err)
+	}
+	subsonicService := subsonic.NewService(raw, secrets)
+	artworkService := artwork.NewService(raw, cfg.ConfigDir, logger)
 	api := server.New(server.Options{
 		Config:   cfg,
 		DB:       raw,
@@ -144,6 +153,10 @@ func runServe(args []string) error {
 		Settings: settingsStore,
 		Modules:  moduleRegistry,
 		Logger:   logger,
+		Subsonic: subsonicService,
+		Secrets:  secrets,
+		Artwork:  artworkService,
+		FFmpeg:   cfg.FFmpegPath,
 	})
 	httpServer := &http.Server{
 		Addr:              netAddr(cfg),

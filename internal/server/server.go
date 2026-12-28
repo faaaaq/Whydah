@@ -17,11 +17,14 @@ import (
 	"time"
 
 	"github.com/faaaaq/whydah/internal/apierr"
+	"github.com/faaaaq/whydah/internal/artwork"
 	"github.com/faaaaq/whydah/internal/auth"
 	"github.com/faaaaq/whydah/internal/config"
 	"github.com/faaaaq/whydah/internal/db"
 	"github.com/faaaaq/whydah/internal/modules"
+	"github.com/faaaaq/whydah/internal/security/secretbox"
 	"github.com/faaaaq/whydah/internal/settings"
+	"github.com/faaaaq/whydah/internal/subsonic"
 )
 
 // Constants shared with the Node server.
@@ -60,6 +63,11 @@ type Options struct {
 	Logger    *slog.Logger
 	Version   string
 	StartedAt time.Time
+	Subsonic  *subsonic.Service
+	Secrets   *secretbox.Box
+	Artwork   *artwork.Service
+	FFmpeg    string
+	StaticDir string
 }
 
 type rateEntry struct {
@@ -78,9 +86,17 @@ type Server struct {
 	version   string
 	startedAt time.Time
 
-	rateMu   sync.Mutex
-	attempts map[string]*rateEntry
-	mux      *http.ServeMux
+	rateMu      sync.Mutex
+	attempts    map[string]*rateEntry
+	subFailMu   sync.Mutex
+	subFailures map[string]*rateEntry
+	mux         *http.ServeMux
+
+	subsonicSvc *subsonic.Service
+	secrets     *secretbox.Box
+	artworkSvc  *artwork.Service
+	ffmpegPath  string
+	staticDir   string
 }
 
 // New builds a server with all current routes registered.
@@ -94,17 +110,34 @@ func New(opts Options) *Server {
 	if opts.Version == "" {
 		opts.Version = "1.4.9"
 	}
+	staticDir := opts.StaticDir
+	if staticDir == "" {
+		staticDir = opts.Config.StaticDir
+	}
+	if staticDir == "" {
+		staticDir = findStaticDir()
+	}
+	ffmpegPath := opts.FFmpeg
+	if ffmpegPath == "" {
+		ffmpegPath = opts.Config.FFmpegPath
+	}
 	s := &Server{
-		cfg:       opts.Config,
-		db:        opts.DB,
-		auth:      opts.Auth,
-		settings:  opts.Settings,
-		modules:   opts.Modules,
-		logger:    opts.Logger,
-		version:   opts.Version,
-		startedAt: opts.StartedAt,
-		attempts:  map[string]*rateEntry{},
-		mux:       http.NewServeMux(),
+		cfg:         opts.Config,
+		db:          opts.DB,
+		auth:        opts.Auth,
+		settings:    opts.Settings,
+		modules:     opts.Modules,
+		logger:      opts.Logger,
+		version:     opts.Version,
+		startedAt:   opts.StartedAt,
+		attempts:    map[string]*rateEntry{},
+		subFailures: map[string]*rateEntry{},
+		mux:         http.NewServeMux(),
+		subsonicSvc: opts.Subsonic,
+		secrets:     opts.Secrets,
+		artworkSvc:  opts.Artwork,
+		ffmpegPath:  ffmpegPath,
+		staticDir:   staticDir,
 	}
 	s.registerRoutes()
 	return s
@@ -115,7 +148,9 @@ func (s *Server) Handler() http.Handler {
 	wrapped := s.rateLimit(http.HandlerFunc(s.withAuth))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.setSecurityHeaders(w)
-		wrapped.ServeHTTP(w, r)
+		cw := newCompressWriter(w, r)
+		wrapped.ServeHTTP(cw, r)
+		cw.finish()
 	})
 }
 
@@ -173,6 +208,10 @@ func sessionTokenFrom(r *http.Request) string {
 
 func (s *Server) withAuth(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
+	if strings.HasPrefix(path, "/rest/") {
+		s.handleSubsonic(w, r)
+		return
+	}
 	if !strings.HasPrefix(path, "/api/") {
 		s.mux.ServeHTTP(w, r)
 		return

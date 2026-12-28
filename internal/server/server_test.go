@@ -11,24 +11,37 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/faaaaq/whydah/internal/artwork"
 	"github.com/faaaaq/whydah/internal/auth"
 	"github.com/faaaaq/whydah/internal/config"
+	"github.com/faaaaq/whydah/internal/db"
 	"github.com/faaaaq/whydah/internal/modules"
+	"github.com/faaaaq/whydah/internal/security/secretbox"
 	"github.com/faaaaq/whydah/internal/server"
 	"github.com/faaaaq/whydah/internal/settings"
+	"github.com/faaaaq/whydah/internal/subsonic"
 	"github.com/faaaaq/whydah/internal/testutil"
 )
 
 type testHarness struct {
-	t       *testing.T
-	handler http.Handler
-	auth    *auth.Service
+	t           *testing.T
+	handler     http.Handler
+	auth        *auth.Service
+	raw         *db.Raw
+	secrets     *secretbox.Box
+	subsonicSvc *subsonic.Service
+	configDir   string
 }
 
 func newHarness(t *testing.T) *testHarness {
 	t.Helper()
 	raw := testutil.MigratedSQLite(t)
-	cfg := config.Config{DB: config.DB{Driver: config.DBDriverSQLite}}
+	configDir := t.TempDir()
+	cfg := config.Config{DB: config.DB{Driver: config.DBDriverSQLite}, ConfigDir: configDir}
+	secrets, err := secretbox.FromEnvOrFile(configDir, "")
+	if err != nil {
+		t.Fatalf("secretbox: %v", err)
+	}
 	store := settings.NewStore(raw)
 	initial, err := store.Load(context.Background(), true)
 	if err != nil {
@@ -38,7 +51,11 @@ func newHarness(t *testing.T) *testHarness {
 		SessionIdleMinutes:  initial.Auth.SessionIdleMinutes,
 		SessionAbsoluteDays: initial.Auth.SessionAbsoluteDays,
 	})
-	registry := modules.Resolve(modules.ResolutionInput{Available: modules.Availability(map[string]string{})})
+	registry := modules.Resolve(modules.ResolutionInput{
+		Available: modules.Availability(map[string]string{}),
+		Overrides: map[string]bool{"music": true, "music-server": true},
+	})
+	subsonicSvc := subsonic.NewService(raw, secrets)
 	srv := server.New(server.Options{
 		Config:   cfg,
 		DB:       raw,
@@ -46,8 +63,11 @@ func newHarness(t *testing.T) *testHarness {
 		Settings: store,
 		Modules:  registry,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Subsonic: subsonicSvc,
+		Secrets:  secrets,
+		Artwork:  artwork.NewService(raw, configDir, slog.New(slog.NewTextHandler(io.Discard, nil))),
 	})
-	return &testHarness{t: t, handler: srv.Handler(), auth: authSvc}
+	return &testHarness{t: t, handler: srv.Handler(), auth: authSvc, raw: raw, secrets: secrets, subsonicSvc: subsonicSvc, configDir: configDir}
 }
 
 type response struct {

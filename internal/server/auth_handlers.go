@@ -54,9 +54,20 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /api/v1/users/{id}", s.handle(s.handleDeleteUser))
 	s.mux.HandleFunc("GET /api/v1/audit", s.handle(s.handleAudit))
 
+	s.mux.HandleFunc("GET /api/v1/library/{id}/artwork", s.handle(s.handleArtworkList))
+	s.mux.HandleFunc("GET /api/v1/library/{id}/artwork/{kind}", s.handle(s.handleArtworkFile))
+	s.mux.HandleFunc("POST /api/v1/library/{id}/artwork", s.handle(s.handleArtworkSaveURL))
+	s.mux.HandleFunc("POST /api/v1/library/{id}/artwork/overlay", s.handle(s.handleArtworkOverlay))
+	s.mux.HandleFunc("POST /api/v1/library/overlays", s.handle(s.handleArtworkOverlays))
+	s.mux.HandleFunc("PUT /api/v1/library/{id}/artwork/{kind}", s.handle(s.handleArtworkUpload))
+	s.mux.HandleFunc("DELETE /api/v1/library/{id}/artwork/{kind}", s.handle(s.handleArtworkDelete))
+
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			s.writeAPIError(w, apierr.New("not_found", "No route for "+r.URL.RequestURI(), http.StatusNotFound, nil))
+			return
+		}
+		if s.serveStatic(w, r) {
 			return
 		}
 		http.NotFound(w, r)

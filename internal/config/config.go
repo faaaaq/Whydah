@@ -33,6 +33,9 @@ type Config struct {
 	StaticDir     string
 	CookieDomain  string
 	SecureCookies bool
+	FFmpegPath    string
+	FFprobePath   string
+	SecretKey     string
 }
 
 var postgresURL = regexp.MustCompile(`^postgres(ql)?://`)
@@ -78,7 +81,19 @@ func FromValues(values map[string]string) Config {
 		StaticDir:     values["WHYDAH_STATIC_DIR"],
 		CookieDomain:  values["WHYDAH_COOKIE_DOMAIN"],
 		SecureCookies: values["WHYDAH_SECURE_COOKIES"] == "1",
+		FFmpegPath:    firstNonEmpty(values["WHYDAH_FFMPEG_PATH"], values["FFMPEG_PATH"], "ffmpeg"),
+		FFprobePath:   firstNonEmpty(values["FFPROBE_PATH"], "ffprobe"),
+		SecretKey:     values["WHYDAH_SECRET_KEY"],
 	}
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func value(values map[string]string, key, fallback string) string {
