@@ -904,7 +904,7 @@ func (s *Server) handleSystemHealth(w http.ResponseWriter, r *http.Request) erro
 		"database":        map[string]any{"ok": dbOK, "driver": s.cfg.DB.Driver},
 		"jobs":            stats,
 		"vpn":             vpnStatus,
-		"metadata":        map[string]any{},
+		"metadata":        s.metadataService().Health(),
 		"indexers":        indexers,
 		"downloadClients": clients,
 		"storage":         map[string]any{"roots": roots},

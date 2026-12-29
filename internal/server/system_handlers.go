@@ -252,11 +252,23 @@ func (s *Server) handleMetadataHealth(w http.ResponseWriter, r *http.Request) er
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	providers := []any{}
+	if s.metadataService() != nil {
+		providers = anySlice(s.metadataService().Health())
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"providers": []any{},
+		"providers": providers,
 		"cache":     map[string]any{"entries": n.Int64, "expired": expired.Int64},
 	})
 	return nil
+}
+
+func anySlice[T any](items []T) []any {
+	out := make([]any, 0, len(items))
+	for _, item := range items {
+		out = append(out, item)
+	}
+	return out
 }
 
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) error {

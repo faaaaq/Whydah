@@ -22,7 +22,9 @@ import (
 	"github.com/faaaaq/whydah/internal/catalog"
 	"github.com/faaaaq/whydah/internal/config"
 	"github.com/faaaaq/whydah/internal/db"
+	"github.com/faaaaq/whydah/internal/metadata"
 	"github.com/faaaaq/whydah/internal/modules"
+	"github.com/faaaaq/whydah/internal/providers"
 	"github.com/faaaaq/whydah/internal/security/secretbox"
 	"github.com/faaaaq/whydah/internal/settings"
 	"github.com/faaaaq/whydah/internal/subsonic"
@@ -68,6 +70,7 @@ type Options struct {
 	Secrets   *secretbox.Box
 	Artwork   *artwork.Service
 	Catalog   *catalog.Service
+	Metadata  *metadata.Service
 	FFmpeg    string
 	StaticDir string
 }
@@ -98,6 +101,7 @@ type Server struct {
 	secrets     *secretbox.Box
 	artworkSvc  *artwork.Service
 	catalogSvc  *catalog.Service
+	metadataSvc *metadata.Service
 	ffmpegPath  string
 	staticDir   string
 }
@@ -140,15 +144,26 @@ func New(opts Options) *Server {
 		secrets:     opts.Secrets,
 		artworkSvc:  opts.Artwork,
 		catalogSvc:  opts.Catalog,
+		metadataSvc: opts.Metadata,
 		ffmpegPath:  ffmpegPath,
 		staticDir:   staticDir,
 	}
 	if s.catalogSvc == nil && opts.DB != nil {
 		s.catalogSvc = catalog.NewService(opts.DB)
 	}
+	if s.metadataSvc == nil && opts.DB != nil {
+		registry := providers.NewRegistry[metadata.Provider]("metadata", "1", opts.Logger)
+		service := metadata.NewService(metadata.Options{DB: opts.DB, Registry: registry, Logger: opts.Logger})
+		if err := service.ConfigureProviders(context.Background(), opts.Secrets); err != nil {
+			opts.Logger.Warn("configure metadata providers", "err", err)
+		}
+		s.metadataSvc = service
+	}
 	s.registerRoutes()
 	return s
 }
+
+func (s *Server) metadataService() *metadata.Service { return s.metadataSvc }
 
 // Handler returns the fully wrapped HTTP handler.
 func (s *Server) Handler() http.Handler {

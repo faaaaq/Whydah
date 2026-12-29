@@ -24,7 +24,9 @@ import (
 	"github.com/faaaaq/whydah/internal/config"
 	whydahdb "github.com/faaaaq/whydah/internal/db"
 	"github.com/faaaaq/whydah/internal/db/migrations"
+	"github.com/faaaaq/whydah/internal/metadata"
 	"github.com/faaaaq/whydah/internal/modules"
+	"github.com/faaaaq/whydah/internal/providers"
 	"github.com/faaaaq/whydah/internal/security/secretbox"
 	"github.com/faaaaq/whydah/internal/server"
 	"github.com/faaaaq/whydah/internal/settings"
@@ -154,6 +156,25 @@ func runServe(args []string) error {
 	}
 	subsonicService := subsonic.NewService(raw, secrets)
 	artworkService := artwork.NewService(raw, cfg.ConfigDir, logger)
+	metadataRegistry := providers.NewRegistry[metadata.Provider]("metadata", "1", logger)
+	metadataService := metadata.NewService(metadata.Options{
+		DB:       raw,
+		Registry: metadataRegistry,
+		Logger:   logger,
+		TTL: metadata.TTLMinutes{
+			Search:   initial.Metadata.CacheTTLMinutes.Search,
+			Item:     initial.Metadata.CacheTTLMinutes.Item,
+			Trending: initial.Metadata.CacheTTLMinutes.Trending,
+			Artwork:  initial.Metadata.CacheTTLMinutes.Artwork,
+		},
+		Breaker: metadata.BreakerConfig{
+			Threshold:  initial.Metadata.CircuitBreakerThreshold,
+			CooldownMs: int64(initial.Metadata.CircuitBreakerCooldownSec) * 1000,
+		},
+	})
+	if err := metadataService.ConfigureProviders(context.Background(), secrets); err != nil {
+		return fmt.Errorf("configure metadata providers: %w", err)
+	}
 	api := server.New(server.Options{
 		Config:   cfg,
 		DB:       raw,
@@ -165,6 +186,7 @@ func runServe(args []string) error {
 		Secrets:  secrets,
 		Artwork:  artworkService,
 		Catalog:  catalog.NewService(raw),
+		Metadata: metadataService,
 		FFmpeg:   cfg.FFmpegPath,
 	})
 	httpServer := &http.Server{

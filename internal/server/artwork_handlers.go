@@ -1,8 +1,6 @@
 package server
 
 import (
-	"database/sql"
-	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -36,39 +34,15 @@ func (s *Server) handleArtworkList(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	id := r.PathValue("id")
-	var kind, tmdbID, tvdbID sql.NullString
-	var imdbID sql.NullString
-	err := s.db.QueryRow(r.Context(), `SELECT kind, tmdb_id, tvdb_id, imdb_id FROM library_items WHERE id = ?`, id).Scan(&kind, &tmdbID, &tvdbID, &imdbID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return apierr.NotFound("Library item")
-	}
+	itemKind, extIDs, err := s.libraryItemMetadataRefs(r.Context(), id)
 	if err != nil {
 		return err
 	}
-	// Node returns NotFound when the item kind module is disabled; modules are
-	// not yet resolved for arbitrary kinds in the Go spike, so existence is the
-	// gate here.
 	overrides, err := s.artworkSvc.List(r.Context(), id)
 	if err != nil {
 		return err
 	}
-	images, err := s.db.Query(r.Context(), `SELECT url, type, language FROM library_item_images WHERE item_id = ? ORDER BY rowid`, id)
-	options := []map[string]any{}
-	if err == nil {
-		defer images.Close()
-		for images.Next() {
-			var u, t, lang sql.NullString
-			if err := images.Scan(&u, &t, &lang); err != nil {
-				return err
-			}
-			entry := map[string]any{"url": u.String, "type": t.String}
-			if lang.Valid && lang.String != "" {
-				entry["language"] = lang.String
-			}
-			options = append(options, entry)
-		}
-		_ = images.Err()
-	}
+	options := s.metaArtworkOptions(r.Context(), itemKind, extIDs)
 	writeJSON(w, http.StatusOK, map[string]any{"overrides": overrides, "options": options})
 	return nil
 }

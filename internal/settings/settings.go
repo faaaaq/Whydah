@@ -23,11 +23,33 @@ type Auth struct {
 	RequireAuth         bool
 }
 
+// MetadataTTL holds the metadata cache TTLs (minutes).
+type MetadataTTL struct {
+	Search   int
+	Item     int
+	Trending int
+	Artwork  int
+}
+
+// Metadata holds the metadata settings section.
+type Metadata struct {
+	CacheTTLMinutes           MetadataTTL
+	CircuitBreakerThreshold   int
+	CircuitBreakerCooldownSec int
+}
+
+// RequestLists holds the request list settings section.
+type RequestLists struct {
+	TraktClientID string
+}
+
 // Settings is the parsed subset of settings needed by the Go server.
 type Settings struct {
 	FirstRunComplete bool
 	Modules          map[string]bool
 	Auth             Auth
+	Metadata         Metadata
+	RequestLists     RequestLists
 }
 
 // Store reads and updates the settings table.
@@ -128,6 +150,11 @@ func parse(raw map[string]any) (Settings, error) {
 			SessionAbsoluteDays: 30,
 			RequireAuth:         true,
 		},
+		Metadata: Metadata{
+			CacheTTLMinutes:           MetadataTTL{Search: 60, Item: 10080, Trending: 360, Artwork: 43200},
+			CircuitBreakerThreshold:   5,
+			CircuitBreakerCooldownSec: 120,
+		},
 	}
 	if value, ok := raw["firstRunComplete"]; ok {
 		b, ok := value.(bool)
@@ -175,6 +202,61 @@ func parse(raw map[string]any) (Settings, error) {
 				}
 				out.Auth.RequireAuth = b
 			}
+		}
+	}
+	if value, ok := raw["metadata"]; ok {
+		meta, ok := stringAnyMap(value)
+		if !ok {
+			return Settings{}, errors.New("settings: metadata must be an object")
+		}
+		if ttlRaw, ok := meta["cacheTtlMinutes"]; ok {
+			ttl, ok := stringAnyMap(ttlRaw)
+			if !ok {
+				return Settings{}, errors.New("settings: metadata.cacheTtlMinutes must be an object")
+			}
+			for key, v := range ttl {
+				number, ok := intValue(v)
+				if !ok {
+					return Settings{}, fmt.Errorf("settings: metadata.cacheTtlMinutes.%s must be integer", key)
+				}
+				switch key {
+				case "search":
+					out.Metadata.CacheTTLMinutes.Search = number
+				case "item":
+					out.Metadata.CacheTTLMinutes.Item = number
+				case "trending":
+					out.Metadata.CacheTTLMinutes.Trending = number
+				case "artwork":
+					out.Metadata.CacheTTLMinutes.Artwork = number
+				}
+			}
+		}
+		if v, ok := meta["circuitBreakerThreshold"]; ok {
+			number, ok := intValue(v)
+			if !ok {
+				return Settings{}, errors.New("settings: metadata.circuitBreakerThreshold must be integer")
+			}
+			out.Metadata.CircuitBreakerThreshold = number
+		}
+		if v, ok := meta["circuitBreakerCooldownSec"]; ok {
+			number, ok := intValue(v)
+			if !ok {
+				return Settings{}, errors.New("settings: metadata.circuitBreakerCooldownSec must be integer")
+			}
+			out.Metadata.CircuitBreakerCooldownSec = number
+		}
+	}
+	if value, ok := raw["requestLists"]; ok {
+		lists, ok := stringAnyMap(value)
+		if !ok {
+			return Settings{}, errors.New("settings: requestLists must be an object")
+		}
+		if v, ok := lists["traktClientId"]; ok {
+			str, ok := v.(string)
+			if !ok {
+				return Settings{}, errors.New("settings: requestLists.traktClientId must be string")
+			}
+			out.RequestLists.TraktClientID = str
 		}
 	}
 	return out, nil

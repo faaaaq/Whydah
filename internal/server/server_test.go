@@ -15,7 +15,9 @@ import (
 	"github.com/faaaaq/whydah/internal/auth"
 	"github.com/faaaaq/whydah/internal/config"
 	"github.com/faaaaq/whydah/internal/db"
+	"github.com/faaaaq/whydah/internal/metadata"
 	"github.com/faaaaq/whydah/internal/modules"
+	"github.com/faaaaq/whydah/internal/providers"
 	"github.com/faaaaq/whydah/internal/security/secretbox"
 	"github.com/faaaaq/whydah/internal/server"
 	"github.com/faaaaq/whydah/internal/settings"
@@ -30,6 +32,7 @@ type testHarness struct {
 	raw         *db.Raw
 	secrets     *secretbox.Box
 	subsonicSvc *subsonic.Service
+	metadataSvc *metadata.Service
 	configDir   string
 }
 
@@ -56,18 +59,25 @@ func newHarness(t *testing.T) *testHarness {
 		Overrides: map[string]bool{"music": true, "music-server": true},
 	})
 	subsonicSvc := subsonic.NewService(raw, secrets)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	metadataRegistry := providers.NewRegistry[metadata.Provider]("metadata", "1", logger)
+	metadataSvc := metadata.NewService(metadata.Options{DB: raw, Registry: metadataRegistry, Logger: logger})
+	if err := metadataSvc.ConfigureProviders(context.Background(), secrets); err != nil {
+		t.Fatalf("configure metadata providers: %v", err)
+	}
 	srv := server.New(server.Options{
 		Config:   cfg,
 		DB:       raw,
 		Auth:     authSvc,
 		Settings: store,
 		Modules:  registry,
-		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Logger:   logger,
 		Subsonic: subsonicSvc,
 		Secrets:  secrets,
-		Artwork:  artwork.NewService(raw, configDir, slog.New(slog.NewTextHandler(io.Discard, nil))),
+		Artwork:  artwork.NewService(raw, configDir, logger),
+		Metadata: metadataSvc,
 	})
-	return &testHarness{t: t, handler: srv.Handler(), auth: authSvc, raw: raw, secrets: secrets, subsonicSvc: subsonicSvc, configDir: configDir}
+	return &testHarness{t: t, handler: srv.Handler(), auth: authSvc, raw: raw, secrets: secrets, subsonicSvc: subsonicSvc, metadataSvc: metadataSvc, configDir: configDir}
 }
 
 type response struct {
