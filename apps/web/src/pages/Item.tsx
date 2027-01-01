@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useDocumentTitle } from "../page-title.js";
 import { api, apiUpload, formatBytes, formatDate, useApi, useMutate, type LibraryItem, type SearchHit } from "../api.js";
 import { navigate } from "../App.js";
-import { IconCheck, IconDownload, IconEraser, IconFolder, IconImage, IconPlus, IconRefresh, IconSearch, IconTrash, IconX, IconZap } from "../components/icons.js";
+import { IconCheck, IconDownload, IconEraser, IconFolder, IconImage, IconLink, IconPlus, IconRefresh, IconSearch, IconTrash, IconX, IconZap } from "../components/icons.js";
 import { Badge, ConfirmDialog, Empty, Loading, Modal, Panel, Progress, Reasons, Tabs, TimeAgo, useToast } from "../components/ui.js";
 import { PathInput } from "../components/FileBrowser.js";
 import { CastSection, RecommendationsSection, TitleDetailsModal } from "../components/People.js";
@@ -236,7 +236,7 @@ const LANGUAGE_NAMES: Record<string, string> = {
   tha: "Thai", th: "Thai", vie: "Vietnamese", vi: "Vietnamese", ukr: "Ukrainian", uk: "Ukrainian",
   cze: "Czech", ces: "Czech", cs: "Czech", hun: "Hungarian", hu: "Hungarian", gre: "Greek", ell: "Greek",
   el: "Greek", rum: "Romanian", ron: "Romanian", ro: "Romanian", ind: "Indonesian", id: "Indonesian",
-  may: "Malay", msa: "Malay", ms: "Malay", fil: "Filipino", tl: "Filipino",
+  may: "Malay", msa: "Malay", ms: "Malay", fil: "Filipino", tl: "Filipino", multi: "Multi-audio", unknown: "Unknown",
 };
 
 function languageName(code: string | null): string {
@@ -635,60 +635,42 @@ function ManualSearch({ itemId, kind, seasons, initial }: { itemId: string; kind
   }, [episodeList.data, scope, episode]);
   const query = isMovie ? "?scope=auto" : `?scope=${request.scope}${request.scope !== "series" ? `&season=${request.season}` : ""}${request.scope === "episode" ? `&episode=${request.episode}` : ""}`;
   const search = useApi<SearchResponse>(isMovie ? ["manual-search", itemId, "movie"] : ["manual-search", itemId, request.scope, request.season, request.episode], `/library/${itemId}/search${query}`);
-  const accepted = search.data?.hits.filter((h) => h.evaluation.accepted).length ?? 0;
   const run = () => setRequest({ scope, season, episode });
 
   return (
     <>
       {isMovie ? (
-        <Panel>
-          <div className="row" style={{ gap: 12 }}>
-            <div className="col" style={{ gap: 2 }}>
-              <strong>Movie release search</strong>
-              <span className="hint">Searches every enabled indexer for this movie.</span>
-            </div>
-            <div className="spacer" />
-            <button className="btn" onClick={() => void search.refetch()} disabled={search.isFetching}><IconSearch size={13} /> {search.isFetching ? "Searching…" : "Search again"}</button>
+      <Panel flush>
+        <div className="search-bar">
+          <span className="search-bar-label">Release search</span>
+          <div className="spacer" />
+          <button className="btn" onClick={() => void search.refetch()} disabled={search.isFetching}><IconSearch size={13} /> {search.isFetching ? "Searching…" : "Search again"}</button>
+        </div>
+      </Panel>
+    ) : (
+      <Panel flush>
+        <div className="search-bar">
+          <div className="search-scope-tabs" role="tablist" aria-label="Search scope">
+            {([["series", "Series"], ["season", "Season"], ["episode", "Episode"]] as const).map(([id, label]) => (
+              <button key={id} role="tab" aria-selected={scope === id} className={scope === id ? "active" : ""} onClick={() => setScope(id)}>{label}</button>
+            ))}
           </div>
-        </Panel>
-      ) : (
-        <Panel title="Search scope">
-          <div className="form-row" style={{ alignItems: "flex-end" }}>
-            <div className="field" style={{ maxWidth: 300 }}>
-              <label>What to search</label>
-              <select className="select" value={scope} onChange={(e) => setScope(e.target.value as ManualScope)}>
-                <option value="series">Whole series — complete / batch packs</option>
-                <option value="season">Season — season packs + episodes</option>
-                <option value="episode">Episode — single release</option>
-              </select>
-            </div>
-            {scope !== "series" && (
-              <div className="field" style={{ maxWidth: 160 }}>
-                <label>Season</label>
-                <select className="select" value={season} onChange={(e) => { const next = Number(e.target.value); setSeason(next); setEpisode(1); }}>
-                  {ordered.map((s) => (<option key={s.seasonNumber} value={s.seasonNumber}>{s.seasonNumber === 0 ? "Specials" : `Season ${s.seasonNumber}`}</option>))}
-                </select>
-              </div>
-            )}
-            {scope === "episode" && (
-              <div className="field" style={{ maxWidth: 240 }}>
-                <label>Episode</label>
-                <select className="select" value={episode} onChange={(e) => setEpisode(Number(e.target.value))}>
-                  {(episodeList.data ?? []).map((e) => (
-                    <option key={e.id} value={e.episodeNumber}>E{String(e.episodeNumber).padStart(2, "0")}{e.title ? ` — ${e.title}` : ""}{e.hasFile ? " (on disk)" : ""}</option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <div className="field" style={{ flex: "none", maxWidth: 160 }}>
-              <label>&nbsp;</label>
-              <button className="btn primary" onClick={run} disabled={search.isFetching}><IconSearch size={13} /> {search.isFetching ? "Searching…" : "Search"}</button>
-            </div>
-          </div>
-          <span className="hint">
-            {scope === "series" ? "Searches for complete-series/batch packs only." : scope === "season" ? `Searches every release for season ${season}, including season packs.` : `Searches releases for S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")} only.`}
-          </span>
-        </Panel>
+          {scope !== "series" && (
+            <select className="select search-select" aria-label="Season" value={season} onChange={(e) => { const next = Number(e.target.value); setSeason(next); setEpisode(1); }}>
+              {ordered.map((s) => (<option key={s.seasonNumber} value={s.seasonNumber}>{s.seasonNumber === 0 ? "Specials" : `Season ${s.seasonNumber}`}</option>))}
+            </select>
+          )}
+          {scope === "episode" && (
+            <select className="select search-select search-select-wide" aria-label="Episode" value={episode} onChange={(e) => setEpisode(Number(e.target.value))}>
+              {(episodeList.data ?? []).map((e) => (
+                <option key={e.id} value={e.episodeNumber}>E{String(e.episodeNumber).padStart(2, "0")}{e.title ? ` — ${e.title}` : ""}{e.hasFile ? " (on disk)" : ""}</option>
+              ))}
+            </select>
+          )}
+          <div className="spacer" />
+          <button className="btn primary" onClick={run} disabled={search.isFetching}><IconSearch size={13} /> {search.isFetching ? "Searching…" : "Search"}</button>
+        </div>
+      </Panel>
       )}
       {search.isLoading ? (
         <Loading rows={4} />
@@ -701,10 +683,7 @@ function ManualSearch({ itemId, kind, seasons, initial }: { itemId: string; kind
           </Empty>
         </Panel>
       ) : (
-        <>
-          <div className="small dim" style={{ margin: "8px 2px" }}>{accepted} of {search.data.hits.length} releases accepted by the quality profile</div>
-          <ReleaseTable hits={search.data.hits} itemId={itemId} />
-        </>
+        <ReleaseTable hits={search.data.hits} itemId={itemId} />
       )}
       {search.data?.errors.length ? (
         <div className="small" style={{ color: "var(--warn)", marginTop: 8 }}>
@@ -1006,19 +985,30 @@ function ManualImportModal({ itemId, kind, seasons, onClose }: { itemId: string;
 
 function ManualSearchModal({ itemId, kind, title, seasons, initial, onClose }: { itemId: string; kind: "movie" | "series" | "anime"; title: string; seasons: ItemDetail["seasons"]; initial: ManualSearchRequest; onClose: () => void; }) {
   return (
-    <Modal title={`Manual search — ${title}`} onClose={onClose} wide footer={<button className="btn" onClick={onClose}>Close</button>}>
+    <Modal title={`Manual search — ${title}`} onClose={onClose} className="search-modal" footer={<button className="btn" onClick={onClose}>Close</button>}>
       <ManualSearch itemId={itemId} kind={kind} title={title} seasons={seasons} initial={initial} />
     </Modal>
   );
 }
 
+function releaseAge(ts: number): string {
+  const elapsed = Date.now() - ts;
+  const days = Math.floor(elapsed / 86_400_000);
+  if (days >= 1) return `${days} day${days === 1 ? "" : "s"}`;
+  const hours = Math.floor(elapsed / 3_600_000);
+  if (hours >= 1) return `${hours} hour${hours === 1 ? "" : "s"}`;
+  return "just now";
+}
+
 export function ReleaseTable({ hits, itemId }: { hits: SearchHit[]; itemId: string }) {
   const [open, setOpen] = useState<string | null>(null);
-  const [acceptedOnly, setAcceptedOnly] = useState(false);
+  const [filter, setFilter] = useState<"all" | "accepted" | "rejected">("all");
   const [confirmGrab, setConfirmGrab] = useState<SearchHit | null>(null);
   const [sort, setSort] = useState<{ key: "name" | "quality" | "seeds" | "size" | "date" | "score"; dir: "asc" | "desc" }>({ key: "score", dir: "desc" });
   const toast = useToast();
   const grab = useMutate(async (hit: SearchHit) => api(`/library/${itemId}/grab`, { method: "POST", body: { release: hit.release } }), { invalidate: [["activity"], ["dashboard"]], onSuccess: () => toast("ok", "Release grabbed"), onError: (e) => toast("error", e.message) });
+  const accepted = hits.filter((hit) => hit.evaluation.accepted).length;
+  const rejected = hits.length - accepted;
   const visible = useMemo(() => {
     const value = (hit: SearchHit): string | number => {
       switch (sort.key) {
@@ -1030,109 +1020,144 @@ export function ReleaseTable({ hits, itemId }: { hits: SearchHit[]; itemId: stri
         case "score": return hit.evaluation.score;
       }
     };
-    const list = acceptedOnly ? hits.filter((hit) => hit.evaluation.accepted) : hits;
+    const list = filter === "all" ? hits : hits.filter((hit) => (filter === "accepted") === hit.evaluation.accepted);
     return [...list].sort((a, b) => {
       const av = value(a);
       const bv = value(b);
       const cmp = typeof av === "string" ? av.localeCompare(String(bv)) : Number(av) - Number(bv);
       return sort.dir === "asc" ? cmp : -cmp;
     });
-  }, [hits, acceptedOnly, sort]);
+  }, [hits, filter, sort]);
   const changeSort = (key: typeof sort.key) => setSort((prev) => ({ key, dir: prev.key === key ? (prev.dir === "asc" ? "desc" : "asc") : key === "name" ? "asc" : "desc" }));
   const header = (label: string, key: typeof sort.key, className?: string) => (
     <th className={className}>
       <button className="sort-th" onClick={() => changeSort(key)}>{label}{sort.key === key ? (sort.dir === "asc" ? " ↑" : " ↓") : ""}</button>
     </th>
   );
-  const accepted = hits.filter((hit) => hit.evaluation.accepted).length;
   const requestGrab = (hit: SearchHit) => {
     if (hit.evaluation.accepted) grab.mutate(hit);
     else setConfirmGrab(hit);
   };
+  const toggle = (guid: string) => setOpen((current) => (current === guid ? null : guid));
 
   return (
     <>
       <Panel flush>
-        <div className="row" style={{ gap: 12, padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
-          <span className="small dim">{visible.length} shown · {accepted} accepted</span>
+        <div className="release-toolbar">
+          <div className="release-filters" role="group" aria-label="Filter releases">
+            {([
+              ["all", "All", hits.length],
+              ["accepted", "Accepted", accepted],
+              ["rejected", "Rejected", rejected],
+            ] as const).map(([id, label, count]) => (
+              <button key={id} className={`release-filter ${filter === id ? "active" : ""}`} aria-pressed={filter === id} onClick={() => setFilter(id)}>
+                {label}<span className="release-filter-count">{count}</span>
+              </button>
+            ))}
+          </div>
           <div className="spacer" />
-          <label className="checkbox small">
-            <input type="checkbox" checked={acceptedOnly} onChange={(e) => setAcceptedOnly(e.target.checked)} />
-            Hide rejected
-          </label>
+          {sort.key !== "score" && (
+            <button className="release-reset-sort" onClick={() => setSort({ key: "score", dir: "desc" })}>Best match</button>
+          )}
+          <span className="release-count">{visible.length} shown</span>
         </div>
         {visible.length === 0 ? (
-          <Empty title="No releases">{acceptedOnly ? "No accepted releases at this quality profile." : "No indexer returned a matching release."}</Empty>
+          <Empty title="No releases">{filter === "accepted" ? "No accepted releases at this quality profile." : filter === "rejected" ? "No rejected releases." : "No indexer returned a matching release."}</Empty>
         ) : (
           <div className="table-wrap">
             <table className="table release-table">
               <thead>
                 <tr>
-                  <th style={{ width: 22 }}></th>
+                  <th style={{ width: 38 }} aria-label="Status"></th>
                   {header("Release", "name")}
                   {header("Quality", "quality")}
-                  {header("Seeds", "seeds", "right")}
+                  {header("Peers", "seeds", "right")}
                   {header("Size", "size", "right")}
-                  {header("Published", "date")}
-                  {header("Score", "score", "right")}
-                  <th></th>
+                  {header("Age", "date", "right")}
+                  <th style={{ width: 124 }} aria-label="Actions"></th>
                 </tr>
               </thead>
               <tbody>
-                {visible.map((h) => (
-                  <Fragment key={h.raw.guid}>
-                    <tr style={{ cursor: "pointer" }} onClick={() => setOpen(open === h.raw.guid ? null : h.raw.guid)}>
-                      <td>{h.evaluation.accepted ? <span className="dot ok" /> : <span className="dot" />}</td>
-                      <td>
-                        <div className="truncate mono small" style={{ maxWidth: 320 }}>{h.release.title}</div>
-                        <div className="small dim truncate" style={{ maxWidth: 320 }}>
-                          {[h.release.indexerName, h.release.releaseGroup, new Date(h.raw.publishDate).toLocaleDateString()].filter(Boolean).join(" · ")}
-                        </div>
-                      </td>
-                      <td><Badge>{h.evaluation.qualityName}</Badge></td>
-                      <td className="right num">{h.raw.seeders ?? "—"}</td>
-                      <td className="right num">{formatBytes(h.release.sizeBytes)}</td>
-                      <td className="small dim">{new Date(h.raw.publishDate).toLocaleDateString()}</td>
-                      <td className="right num" style={{ fontWeight: 600 }}>{h.evaluation.score}</td>
-                      <td className="right" onClick={(e) => e.stopPropagation()}>
-                        <div className="row" style={{ justifyContent: "flex-end", gap: 4 }}>
-                          {h.raw.infoUrl && (
-                            <a className="btn sm ghost" href={h.raw.infoUrl} target="_blank" rel="noreferrer noopener" title="Open this release on the tracker">Details ↗</a>
-                          )}
-                          <button className={`btn sm ${h.evaluation.accepted ? "primary" : ""}`} disabled={grab.isPending} title={h.evaluation.accepted ? "Grab this release" : "Grab anyway (manual override)"} onClick={() => requestGrab(h)}>
-                            <IconDownload size={12} /> Grab
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                    {open === h.raw.guid && (
-                      <tr>
-                        <td></td>
-                        <td colSpan={7} style={{ background: "var(--surface-1)" }}>
-                          <div className="row" style={{ alignItems: "flex-start", gap: 24 }}>
-                            <div style={{ flex: 1 }}>
-                              <div className="section-title" style={{ marginTop: 0 }}>Why this result</div>
-                              <Reasons reasons={h.evaluation.reasons} />
-                            </div>
-                            <div style={{ width: 220 }}>
-                              <div className="section-title" style={{ marginTop: 0 }}>Parsed</div>
-                              <dl className="kv small">
-                                <dt>Audio</dt><dd>{h.release.audioLanguages.map((l) => `${l.language} (${l.confidence})`).join(", ") || "—"}</dd>
-                                <dt>Video</dt><dd>{h.release.videoCodec.toUpperCase()} · {h.release.hdr.toUpperCase()}</dd>
-                                <dt>Dual audio</dt><dd>{h.release.isDualAudio ? "yes" : "no"}</dd>
-                                <dt>Freeleech</dt><dd>{h.release.freeleech ? "yes" : "no"}</dd>
-                                <dt>Tracker</dt><dd>{h.release.indexerName ?? "—"}</dd>
-                              </dl>
-                              {h.raw.infoUrl && (
-                                <a className="btn sm" href={h.raw.infoUrl} target="_blank" rel="noreferrer noopener">Open on tracker ↗</a>
-                              )}
-                            </div>
+                {visible.map((h) => {
+                  const languages = [...new Set(h.release.audioLanguages.map((l) => languageName(l.language)).filter(Boolean))];
+                  const seeders = h.raw.seeders;
+                  const peerTone = seeders === undefined || seeders === 0 ? "zero" : seeders >= 10 ? "high" : "mid";
+                  const failed = h.evaluation.reasons.filter((reason) => reason.status === "fail").map((reason) => reason.rule);
+                  return (
+                    <Fragment key={h.raw.guid}>
+                      <tr className={`release-row ${h.evaluation.accepted ? "" : "is-rejected"}`} onClick={() => toggle(h.raw.guid)}>
+                        <td>
+                          <span className={`release-status ${h.evaluation.accepted ? "accepted" : "rejected"}`} title={h.evaluation.accepted ? "Accepted by the quality profile" : `Rejected${failed.length ? `: ${failed.slice(0, 3).join(", ")}` : ""}`}>
+                            {h.evaluation.accepted ? <IconCheck size={13} /> : <IconX size={12} />}
+                          </span>
+                        </td>
+                        <td className="release-main">
+                          <button className="release-title" aria-expanded={open === h.raw.guid} onClick={(event) => { event.stopPropagation(); toggle(h.raw.guid); }}>{h.release.title}</button>
+                          <div className="release-meta">
+                            {h.release.indexerName && <span>{h.release.indexerName}</span>}
+                            {h.release.releaseGroup && <span>{h.release.releaseGroup}</span>}
+                            <span>{languages.length ? languages.join(" / ") : "Unknown language"}</span>
+                            {h.release.isDualAudio && <span className="release-flag dual">Dual audio</span>}
+                            {h.release.freeleech && <span className="release-flag free">Freeleech</span>}
+                            {h.release.isSeasonPack && <span className="release-flag">Season pack</span>}
+                            {h.release.isBatch && <span className="release-flag">Batch</span>}
+                          </div>
+                        </td>
+                        <td><Badge>{h.evaluation.qualityName}</Badge></td>
+                        <td className="right" title={seeders === undefined ? "Seeders not reported" : `${seeders} seeder${seeders === 1 ? "" : "s"}`}>
+                          <span className={`release-peers ${peerTone}`}>{seeders ?? "—"}</span>
+                        </td>
+                        <td className="right release-size">{formatBytes(h.release.sizeBytes)}</td>
+                        <td className="right release-age" title={new Date(h.raw.publishDate).toLocaleString()}>{releaseAge(h.raw.publishDate)}</td>
+                        <td className="right" onClick={(event) => event.stopPropagation()}>
+                          <div className="release-actions">
+                            {h.raw.infoUrl && (
+                              <a className="btn sm ghost icon" href={h.raw.infoUrl} target="_blank" rel="noreferrer noopener" title="Open this release on the tracker" aria-label="Open this release on the tracker"><IconLink size={14} /></a>
+                            )}
+                            <button className={`btn sm ${h.evaluation.accepted ? "primary" : ""}`} disabled={grab.isPending} title={h.evaluation.accepted ? "Grab this release" : "Grab anyway (manual override)"} onClick={() => requestGrab(h)}>
+                              <IconDownload size={13} /> Grab
+                            </button>
                           </div>
                         </td>
                       </tr>
-                    )}
-                  </Fragment>
-                ))}
+                      {open === h.raw.guid && (
+                        <tr className="release-details-row">
+                          <td></td>
+                          <td colSpan={6}>
+                            <div className="release-details">
+                              <div className="release-details-grid">
+                                <div style={{ minWidth: 0 }}>
+                                  <div className="release-details-head">
+                                    <span className="section-title" style={{ margin: 0 }}>Why this result</span>
+                                    <Badge tone={h.evaluation.accepted ? "ok" : "danger"}>{h.evaluation.accepted ? "Accepted" : "Rejected"}</Badge>
+                                    <Badge>Match score {h.evaluation.score}</Badge>
+                                    {h.evaluation.isUpgrade && <Badge tone="info">Upgrade</Badge>}
+                                  </div>
+                                  {h.evaluation.summary && <p className="small dim" style={{ margin: "6px 0 10px" }}>{h.evaluation.summary}</p>}
+                                  <Reasons reasons={h.evaluation.reasons} />
+                                </div>
+                                <div>
+                                  <div className="section-title" style={{ marginTop: 0 }}>Parsed release</div>
+                                  <dl className="kv small">
+                                    <dt>Audio</dt><dd>{h.release.audioLanguages.map((l) => `${languageName(l.language) || l.language} (${l.confidence})`).join(", ") || "—"}</dd>
+                                    <dt>Video</dt><dd>{h.release.videoCodec.toUpperCase()} · {h.release.hdr.toUpperCase()}</dd>
+                                    <dt>Dual audio</dt><dd>{h.release.isDualAudio ? "yes" : "no"}</dd>
+                                    <dt>Freeleech</dt><dd>{h.release.freeleech ? "yes" : "no"}</dd>
+                                    <dt>Tracker</dt><dd>{h.release.indexerName ?? "—"}</dd>
+                                    <dt>Published</dt><dd>{formatDate(h.raw.publishDate)}</dd>
+                                  </dl>
+                                  {h.raw.infoUrl && (
+                                    <a className="btn sm" href={h.raw.infoUrl} target="_blank" rel="noreferrer noopener">Open on tracker ↗</a>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
