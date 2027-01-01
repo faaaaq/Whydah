@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/faaaaq/whydah"
-	"github.com/faaaaq/whydah/internal/catalog"
 	"github.com/faaaaq/whydah/internal/config"
 	whydahdb "github.com/faaaaq/whydah/internal/db"
 	"github.com/faaaaq/whydah/internal/db/migrations"
@@ -40,8 +39,5 @@ func MigratedSQLite(t *testing.T) *whydahdb.Raw {
 		t.Fatalf("apply migrations: %v", err)
 	}
 	raw := whydahdb.NewRaw(handle, cfg.DB.Driver)
-	if err := catalog.SeedDefaults(context.Background(), raw, []string{"movie", "series", "anime"}); err != nil {
-		t.Fatalf("seed defaults: %v", err)
-	}
 	return raw
 }

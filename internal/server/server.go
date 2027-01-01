@@ -25,6 +25,7 @@ import (
 	"github.com/faaaaq/whydah/internal/metadata"
 	"github.com/faaaaq/whydah/internal/modules"
 	"github.com/faaaaq/whydah/internal/providers"
+	"github.com/faaaaq/whydah/internal/requests"
 	"github.com/faaaaq/whydah/internal/security/secretbox"
 	"github.com/faaaaq/whydah/internal/settings"
 	"github.com/faaaaq/whydah/internal/subsonic"
@@ -58,21 +59,23 @@ var collectionItemPath = regexp.MustCompile(`^/api/v1/collections/[^/]+$`)
 
 // Options configures the HTTP server.
 type Options struct {
-	Config    config.Config
-	DB        *db.Raw
-	Auth      *auth.Service
-	Settings  *settings.Store
-	Modules   *modules.Registry
-	Logger    *slog.Logger
-	Version   string
-	StartedAt time.Time
-	Subsonic  *subsonic.Service
-	Secrets   *secretbox.Box
-	Artwork   *artwork.Service
-	Catalog   *catalog.Service
-	Metadata  *metadata.Service
-	FFmpeg    string
-	StaticDir string
+	Config       config.Config
+	DB           *db.Raw
+	Auth         *auth.Service
+	Settings     *settings.Store
+	Modules      *modules.Registry
+	Logger       *slog.Logger
+	Version      string
+	StartedAt    time.Time
+	Subsonic     *subsonic.Service
+	Secrets      *secretbox.Box
+	Artwork      *artwork.Service
+	Catalog      *catalog.Service
+	Metadata     *metadata.Service
+	Requests     *requests.Service
+	RequestLists *requests.ListService
+	FFmpeg       string
+	StaticDir    string
 }
 
 type rateEntry struct {
@@ -97,13 +100,15 @@ type Server struct {
 	subFailures map[string]*rateEntry
 	mux         *http.ServeMux
 
-	subsonicSvc *subsonic.Service
-	secrets     *secretbox.Box
-	artworkSvc  *artwork.Service
-	catalogSvc  *catalog.Service
-	metadataSvc *metadata.Service
-	ffmpegPath  string
-	staticDir   string
+	subsonicSvc     *subsonic.Service
+	secrets         *secretbox.Box
+	artworkSvc      *artwork.Service
+	catalogSvc      *catalog.Service
+	metadataSvc     *metadata.Service
+	requestsSvc     *requests.Service
+	requestListsSvc *requests.ListService
+	ffmpegPath      string
+	staticDir       string
 }
 
 // New builds a server with all current routes registered.
@@ -129,24 +134,26 @@ func New(opts Options) *Server {
 		ffmpegPath = opts.Config.FFmpegPath
 	}
 	s := &Server{
-		cfg:         opts.Config,
-		db:          opts.DB,
-		auth:        opts.Auth,
-		settings:    opts.Settings,
-		modules:     opts.Modules,
-		logger:      opts.Logger,
-		version:     opts.Version,
-		startedAt:   opts.StartedAt,
-		attempts:    map[string]*rateEntry{},
-		subFailures: map[string]*rateEntry{},
-		mux:         http.NewServeMux(),
-		subsonicSvc: opts.Subsonic,
-		secrets:     opts.Secrets,
-		artworkSvc:  opts.Artwork,
-		catalogSvc:  opts.Catalog,
-		metadataSvc: opts.Metadata,
-		ffmpegPath:  ffmpegPath,
-		staticDir:   staticDir,
+		cfg:             opts.Config,
+		db:              opts.DB,
+		auth:            opts.Auth,
+		settings:        opts.Settings,
+		modules:         opts.Modules,
+		logger:          opts.Logger,
+		version:         opts.Version,
+		startedAt:       opts.StartedAt,
+		attempts:        map[string]*rateEntry{},
+		subFailures:     map[string]*rateEntry{},
+		mux:             http.NewServeMux(),
+		subsonicSvc:     opts.Subsonic,
+		secrets:         opts.Secrets,
+		artworkSvc:      opts.Artwork,
+		catalogSvc:      opts.Catalog,
+		metadataSvc:     opts.Metadata,
+		requestsSvc:     opts.Requests,
+		requestListsSvc: opts.RequestLists,
+		ffmpegPath:      ffmpegPath,
+		staticDir:       staticDir,
 	}
 	if s.catalogSvc == nil && opts.DB != nil {
 		s.catalogSvc = catalog.NewService(opts.DB)
@@ -158,6 +165,24 @@ func New(opts Options) *Server {
 			opts.Logger.Warn("configure metadata providers", "err", err)
 		}
 		s.metadataSvc = service
+	}
+	if s.requestsSvc == nil && opts.DB != nil {
+		s.requestsSvc = requests.NewService(requests.Options{
+			DB:       opts.DB,
+			Logger:   opts.Logger,
+			Metadata: s.metadataSvc,
+			Catalog:  s.catalogSvc,
+		})
+	}
+	if s.requestListsSvc == nil && opts.DB != nil {
+		s.requestListsSvc = requests.NewListService(requests.ListOptions{
+			DB:       opts.DB,
+			Logger:   opts.Logger,
+			Metadata: s.metadataSvc,
+			Requests: s.requestsSvc,
+			Settings: opts.Settings,
+			Secrets:  opts.Secrets,
+		})
 	}
 	s.registerRoutes()
 	return s

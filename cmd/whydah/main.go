@@ -27,6 +27,7 @@ import (
 	"github.com/faaaaq/whydah/internal/metadata"
 	"github.com/faaaaq/whydah/internal/modules"
 	"github.com/faaaaq/whydah/internal/providers"
+	"github.com/faaaaq/whydah/internal/requests"
 	"github.com/faaaaq/whydah/internal/security/secretbox"
 	"github.com/faaaaq/whydah/internal/server"
 	"github.com/faaaaq/whydah/internal/settings"
@@ -175,19 +176,36 @@ func runServe(args []string) error {
 	if err := metadataService.ConfigureProviders(context.Background(), secrets); err != nil {
 		return fmt.Errorf("configure metadata providers: %w", err)
 	}
-	api := server.New(server.Options{
-		Config:   cfg,
+	catalogService := catalog.NewService(raw)
+	requestService := requests.NewService(requests.Options{
 		DB:       raw,
-		Auth:     authService,
-		Settings: settingsStore,
-		Modules:  moduleRegistry,
 		Logger:   logger,
-		Subsonic: subsonicService,
-		Secrets:  secrets,
-		Artwork:  artworkService,
-		Catalog:  catalog.NewService(raw),
 		Metadata: metadataService,
-		FFmpeg:   cfg.FFmpegPath,
+		Catalog:  catalogService,
+	})
+	requestLists := requests.NewListService(requests.ListOptions{
+		DB:       raw,
+		Logger:   logger,
+		Metadata: metadataService,
+		Requests: requestService,
+		Settings: settingsStore,
+		Secrets:  secrets,
+	})
+	api := server.New(server.Options{
+		Config:       cfg,
+		DB:           raw,
+		Auth:         authService,
+		Settings:     settingsStore,
+		Modules:      moduleRegistry,
+		Logger:       logger,
+		Subsonic:     subsonicService,
+		Secrets:      secrets,
+		Artwork:      artworkService,
+		Catalog:      catalogService,
+		Metadata:     metadataService,
+		Requests:     requestService,
+		RequestLists: requestLists,
+		FFmpeg:       cfg.FFmpegPath,
 	})
 	httpServer := &http.Server{
 		Addr:              netAddr(cfg),

@@ -19,6 +19,10 @@ func TestConfigureProvidersDecryptsKeysAndUsesEnvFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}
+	if _, err := raw.Exec(context.Background(),
+		`INSERT INTO metadata_providers (id, kind, name, enabled, priority) VALUES ('p-tmdb', 'tmdb', 'TMDB', 1, 10), ('p-tvdb', 'tvdb', 'TheTVDB', 1, 20)`); err != nil {
+		t.Fatalf("seed providers: %v", err)
+	}
 	if _, err := raw.Exec(context.Background(), `UPDATE metadata_providers SET api_key_enc = ? WHERE kind = 'tmdb'`, encrypted); err != nil {
 		t.Fatalf("update: %v", err)
 	}

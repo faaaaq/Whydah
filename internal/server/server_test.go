@@ -13,6 +13,7 @@ import (
 
 	"github.com/faaaaq/whydah/internal/artwork"
 	"github.com/faaaaq/whydah/internal/auth"
+	"github.com/faaaaq/whydah/internal/catalog"
 	"github.com/faaaaq/whydah/internal/config"
 	"github.com/faaaaq/whydah/internal/db"
 	"github.com/faaaaq/whydah/internal/metadata"
@@ -38,7 +39,15 @@ type testHarness struct {
 
 func newHarness(t *testing.T) *testHarness {
 	t.Helper()
+	return newHarnessWithOverrides(t, map[string]bool{"music": true, "music-server": true})
+}
+
+func newHarnessWithOverrides(t *testing.T, overrides map[string]bool) *testHarness {
+	t.Helper()
 	raw := testutil.MigratedSQLite(t)
+	if err := catalog.SeedDefaults(context.Background(), raw, []string{"movie", "series", "anime"}); err != nil {
+		t.Fatalf("seed defaults: %v", err)
+	}
 	configDir := t.TempDir()
 	cfg := config.Config{DB: config.DB{Driver: config.DBDriverSQLite}, ConfigDir: configDir}
 	secrets, err := secretbox.FromEnvOrFile(configDir, "")
@@ -56,7 +65,7 @@ func newHarness(t *testing.T) *testHarness {
 	})
 	registry := modules.Resolve(modules.ResolutionInput{
 		Available: modules.Availability(map[string]string{}),
-		Overrides: map[string]bool{"music": true, "music-server": true},
+		Overrides: overrides,
 	})
 	subsonicSvc := subsonic.NewService(raw, secrets)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
