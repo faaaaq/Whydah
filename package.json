@@ -20,7 +20,7 @@
     "start": "node apps/server/dist/index.js serve"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
