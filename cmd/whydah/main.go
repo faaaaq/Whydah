@@ -24,6 +24,7 @@ import (
 	"github.com/faaaaq/whydah/internal/config"
 	whydahdb "github.com/faaaaq/whydah/internal/db"
 	"github.com/faaaaq/whydah/internal/db/migrations"
+	"github.com/faaaaq/whydah/internal/embedded"
 	"github.com/faaaaq/whydah/internal/jobs"
 	"github.com/faaaaq/whydah/internal/metadata"
 	"github.com/faaaaq/whydah/internal/modules"
@@ -55,6 +56,29 @@ func run(args []string) error {
 		return runServe(args[1:])
 	case "version":
 		fmt.Println(version)
+		return nil
+	case "supervisor":
+		os.Exit(embedded.RunSupervisor())
+		return nil
+	case "__fetch-ip":
+		if err := embedded.FetchIP(); err != nil {
+			return err
+		}
+		return nil
+	case "__azire-portforward":
+		if err := embedded.AzirePortForwardHelper(); err != nil {
+			return err
+		}
+		return nil
+	case "health":
+		resp, err := http.Get("http://127.0.0.1:8787/api/v1/health")
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return fmt.Errorf("health check failed: HTTP %d", resp.StatusCode)
+		}
 		return nil
 	default:
 		return fmt.Errorf("unknown command %q", args[0])

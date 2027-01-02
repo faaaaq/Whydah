@@ -10,21 +10,24 @@
 # ─────────────────────────────────────────────────────────────────────────────
 ARG WHYDAH_VERSION=1.4.10
 
+FROM golang:1.26-bookworm AS gobuild
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ARG TARGETARCH=amd64
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/whydah ./cmd/whydah
+
 FROM node:24-bookworm-slim AS build
 WORKDIR /src
-RUN corepack enable && apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN corepack enable && apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY packages/core/package.json packages/core/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 RUN pnpm install --frozen-lockfile --ignore-scripts=false
 COPY . .
-RUN pnpm --filter @whydah/web build && pnpm --filter @whydah/server build && pnpm prune --prod
-
-# Collect runtime deps next to the bundle (esbuild keeps pg as an external import).
-RUN mkdir -p apps/server/dist/node_modules && cd apps/server \
- && node -e "const fs=require('fs'),p=require('path');const seen=new Set();const out=p.resolve('dist/node_modules');fs.mkdirSync(out,{recursive:true});function copy(name,from){const key=from+'|'+name;if(seen.has(key))return;seen.add(key);const src=p.join(from,name);if(!fs.existsSync(src))return;const real=fs.realpathSync(src);const dest=p.join(out,name);if(!fs.existsSync(dest))fs.cpSync(real,dest,{recursive:true,dereference:true});const pkg=JSON.parse(fs.readFileSync(p.join(real,'package.json'),'utf8'));const deps=Object.assign({},pkg.dependencies,pkg.optionalDependencies);for(const d of Object.keys(deps)){copy(d,p.dirname(real));copy(d,from);copy(d,p.join(real,'node_modules'));}}for(const d of ['pg','argon2','sharp'])copy(d,'node_modules');" \
- && du -sh dist/node_modules
+RUN pnpm --filter @whydah/web build
 
 # ── Static media tools ───────────────────────────────────────────────────────
 # Ubuntu's ffmpeg package pulls libplacebo -> Mesa/LLVM (~360 MB of graphics
@@ -66,15 +69,13 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && (getent group 1000 >/dev/null || groupadd -g 1000 whydah) \
  && (getent passwd 1000 >/dev/null || useradd -u 1000 -g 1000 -m -s /usr/sbin/nologin whydah)
-COPY --from=build /usr/local/bin/node /usr/local/bin/node
 # ffmpeg and ffprobe use an RPATH of $ORIGIN/../lib, so /usr/local/lib is the
 # matching location for the codec libraries.
 COPY --from=media /opt/ffmpeg/bin/ffmpeg /usr/local/bin/ffmpeg
 COPY --from=media /opt/ffmpeg/bin/ffprobe /usr/local/bin/ffprobe
 COPY --from=media /opt/ffmpeg/lib/ /usr/local/lib/
 RUN ldconfig
-COPY --from=build /src/apps/server/dist ./server
-COPY --from=build /src/apps/server/package.json ./server/package.json
+COPY --from=gobuild /out/whydah /app/whydah
 COPY --from=build /src/apps/web/dist ./public
 COPY --from=build /src/packages/core/drizzle ./drizzle
 COPY deploy/embedded/entrypoint.sh /app/docker-entrypoint.sh
@@ -97,11 +98,11 @@ RUN mkdir -p /config /storage/downloads /storage/Movies /storage/TV \
  && chown -R 1000:1000 /config /storage
 EXPOSE 8787
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:8787/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD ["/app/whydah", "health"]
 # Start as root only so the entrypoint can honor PUID/PGID; it drops to the
 # requested uid/gid before starting the app (default 1000:1000).
 ENTRYPOINT ["/usr/bin/tini", "--", "/app/docker-entrypoint.sh"]
-CMD ["node", "/app/server/index.js", "serve"]
+CMD ["/app/whydah", "serve"]
 
 # ── Full runtime: embedded engines + VPN supervisor. ─────────────────────────
 FROM base AS full
@@ -114,9 +115,6 @@ RUN apt-get update \
  && (getent passwd 59991 >/dev/null || useradd -u 59991 -g 59991 -m -s /usr/sbin/nologin qbt) \
  && (getent group 59992 >/dev/null || groupadd -g 59992 sab) \
  && (getent passwd 59992 >/dev/null || useradd -u 59992 -g 59992 -m -s /usr/sbin/nologin sab)
-COPY deploy/embedded/supervisor.mjs ./supervisor.mjs
-COPY deploy/embedded/vpn.mjs ./vpn.mjs
-COPY deploy/embedded/identity.mjs ./identity.mjs
 ENV WHYDAH_MODULES=all \
     WHYDAH_SEED_DEFAULTS=1
 RUN mkdir -p /storage/Anime && chown -R 1000:1000 /storage/Anime
@@ -125,4 +123,4 @@ EXPOSE 6881 6881/udp
 # firewall; the supervisor spawns the app as PUID:PGID (default 1000:1000) and
 # the engines as 59991/59992 with PGID as their group.
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["node", "/app/supervisor.mjs"]
+CMD ["/app/whydah", "supervisor"]
