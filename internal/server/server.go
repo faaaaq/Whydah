@@ -28,6 +28,7 @@ import (
 	"github.com/faaaaq/whydah/internal/downloads"
 	"github.com/faaaaq/whydah/internal/events"
 	"github.com/faaaaq/whydah/internal/httpclient"
+	"github.com/faaaaq/whydah/internal/importer"
 	"github.com/faaaaq/whydah/internal/importlists"
 	"github.com/faaaaq/whydah/internal/indexers"
 	"github.com/faaaaq/whydah/internal/jobs"
@@ -36,6 +37,7 @@ import (
 	"github.com/faaaaq/whydah/internal/notifications"
 	"github.com/faaaaq/whydah/internal/providers"
 	"github.com/faaaaq/whydah/internal/requests"
+	"github.com/faaaaq/whydah/internal/scan"
 	"github.com/faaaaq/whydah/internal/search"
 	"github.com/faaaaq/whydah/internal/security/secretbox"
 	"github.com/faaaaq/whydah/internal/settings"
@@ -136,7 +138,11 @@ type Server struct {
 	importListSvc   *importlists.Service
 	searchSvc       *search.Service
 	announceSvc     *announce.Service
+	importerSvc     *importer.Service
+	analyzerSvc     *scan.MediaAnalyzer
+	scannerSvc      *scan.LibraryScanner
 	ffmpegPath      string
+	ffprobePath     string
 	staticDir       string
 }
 
@@ -162,6 +168,10 @@ func New(opts Options) *Server {
 	if ffmpegPath == "" {
 		ffmpegPath = opts.Config.FFmpegPath
 	}
+	ffprobePath := opts.Config.FFprobePath
+	if ffprobePath == "" {
+		ffprobePath = "ffprobe"
+	}
 	s := &Server{
 		cfg:             opts.Config,
 		db:              opts.DB,
@@ -182,6 +192,7 @@ func New(opts Options) *Server {
 		requestsSvc:     opts.Requests,
 		requestListsSvc: opts.RequestLists,
 		ffmpegPath:      ffmpegPath,
+		ffprobePath:     ffprobePath,
 		staticDir:       staticDir,
 	}
 	if s.catalogSvc == nil && opts.DB != nil {
@@ -320,6 +331,26 @@ func New(opts Options) *Server {
 			DB: opts.DB, Logger: opts.Logger, Secrets: announceSecrets, Events: s.events,
 			Indexers: announceIndexers, Acquisition: announceAcquisition, Search: announceSearch,
 			RequestSearch: s.announcementRequestSearch, Notify: s.announcementNotify,
+		})
+		s.analyzerSvc = scan.NewMediaAnalyzer(scan.AnalyzerOptions{
+			DB: opts.DB, Logger: opts.Logger, FFprobePath: s.ffprobePath,
+		})
+		s.scannerSvc = scan.NewLibraryScanner(opts.DB, opts.Logger)
+		s.importerSvc = importer.NewService(importer.Options{
+			DB: opts.DB, Logger: opts.Logger, Events: s.events, Catalog: s.catalogService(),
+			Analyzer: s.analyzerSvc,
+			AnimeAudio: func(ctx context.Context) (importer.AnimeAudioConfig, error) {
+				if s.settings == nil {
+					return importer.AnimeAudioConfig{Policy: "any"}, nil
+				}
+				loaded, err := s.settings.Load(ctx, false)
+				if err != nil {
+					return importer.AnimeAudioConfig{}, err
+				}
+				return importer.AnimeAudioConfig{
+					Policy: loaded.Anime.AudioPolicy, AllowUnverified: loaded.Anime.AllowUnverifiedAudio,
+				}, nil
+			},
 		})
 		s.storageSvc = storage.NewService(storage.ServiceOptions{
 			DB: opts.DB, Events: s.events,

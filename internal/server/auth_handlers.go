@@ -127,6 +127,17 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/library/{id}/search", s.handle(s.handleSearchLibraryItem))
 	s.mux.HandleFunc("POST /api/v1/library/{id}/manual-torrent", s.handle(s.handleManualTorrent))
 	s.mux.HandleFunc("POST /api/v1/library/{id}/grab", s.handle(s.handleGrabRelease))
+	s.mux.HandleFunc("POST /api/v1/library/{id}/manual-import", s.handle(s.handleManualImport))
+
+	s.mux.HandleFunc("POST /api/v1/import/file", s.handle(s.handleImportFile))
+	s.mux.HandleFunc("POST /api/v1/import/directory", s.handle(s.handleImportDirectory))
+	s.mux.HandleFunc("POST /api/v1/import/preview", s.handle(s.handleImportPreview))
+	s.mux.HandleFunc("GET /api/v1/import/naming/preview", s.handle(s.handleImportNamingPreview))
+	s.mux.HandleFunc("POST /api/v1/import/sonarr/preview", s.handle(s.handleImportSonarrPreview))
+	s.mux.HandleFunc("POST /api/v1/import/sonarr/commit", s.handle(s.handleImportSonarrCommit))
+	s.mux.HandleFunc("POST /api/v1/import/radarr/preview", s.handle(s.handleImportRadarrPreview))
+	s.mux.HandleFunc("POST /api/v1/import/radarr/commit", s.handle(s.handleImportRadarrCommit))
+	s.mux.HandleFunc("GET /api/v1/import/history", s.handle(s.handleImportHistory))
 
 	s.mux.HandleFunc("GET /api/v1/announcements/tracker-presets", s.handle(s.handleAnnouncementTrackerPresets))
 	s.mux.HandleFunc("POST /api/v1/announcements/irc/detect", s.handle(s.handleAnnouncementDetectIrc))

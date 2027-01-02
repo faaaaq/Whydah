@@ -15,6 +15,7 @@ type Item struct {
 	Title            string
 	Year             *int
 	Monitored        bool
+	RootFolderID     *string
 	TMDBID           *int64
 	TVDBID           *int64
 	IMDBID           *string
@@ -26,12 +27,12 @@ type Item struct {
 func (s *Service) GetItem(ctx context.Context, id string) (Item, error) {
 	var item Item
 	var year, tmdbID, tvdbID sql.NullInt64
-	var imdb, qualityProfile, releaseProfile sql.NullString
+	var imdb, qualityProfile, releaseProfile, rootFolder sql.NullString
 	var monitored int64
 	err := s.db.QueryRow(ctx,
-		`SELECT id, kind, title, year, monitored, tmdb_id, tvdb_id, imdb_id, quality_profile_id, release_profile_id
+		`SELECT id, kind, title, year, monitored, root_folder_id, tmdb_id, tvdb_id, imdb_id, quality_profile_id, release_profile_id
 		 FROM library_items WHERE id = ?`, id).
-		Scan(&item.ID, &item.Kind, &item.Title, &year, &monitored, &tmdbID, &tvdbID, &imdb, &qualityProfile, &releaseProfile)
+		Scan(&item.ID, &item.Kind, &item.Title, &year, &monitored, &rootFolder, &tmdbID, &tvdbID, &imdb, &qualityProfile, &releaseProfile)
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, apierr.NotFound("Library item")
 	}
@@ -63,7 +64,21 @@ func (s *Service) GetItem(ctx context.Context, id string) (Item, error) {
 		value := releaseProfile.String
 		item.ReleaseProfileID = &value
 	}
+	if rootFolder.Valid {
+		value := rootFolder.String
+		item.RootFolderID = &value
+	}
 	return item, nil
+}
+
+// SetHasFile marks an episode as having an imported media file.
+func (s *Service) SetHasFile(ctx context.Context, episodeID string, hasFile bool) error {
+	value := 0
+	if hasFile {
+		value = 1
+	}
+	_, err := s.db.Exec(ctx, `UPDATE episodes SET has_file = ? WHERE id = ?`, value, episodeID)
+	return err
 }
 
 // AbsoluteEpisode maps an absolute number to a season/episode pair.

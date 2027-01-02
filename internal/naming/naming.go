@@ -58,9 +58,9 @@ type Config struct {
 
 // PlannedPath is the output of a naming plan.
 type PlannedPath struct {
-	Folder       string
-	FileName     string
-	RelativePath string
+	Folder       string `json:"folder"`
+	FileName     string `json:"fileName"`
+	RelativePath string `json:"relativePath"`
 }
 
 var (
@@ -403,4 +403,34 @@ func PlanEpisodePath(ctx Context, config Config) PlannedPath {
 		FileName:     file,
 		RelativePath: series + "/" + seasonFolder + "/" + file,
 	}
+}
+
+// PreviewNaming mirrors previewNaming in import/naming.ts.
+func PreviewNaming(config Config, kind string) PlannedPath {
+	release := &Release{
+		Resolution: 1080, HDR: "sdr", VideoCodec: "x264", AudioCodec: "eac3",
+		AudioChannels: "5.1", ReleaseGroup: "GROUP", QualityName: "WEB-DL-1080p",
+	}
+	year := int64(2024)
+	imdb := "tt1234567"
+	tmdb := int64(12345)
+	tvdb := int64(12345)
+	ctx := Context{
+		Title: "Example Movie", Year: &year, Edition: strPtr("Director's Cut"),
+		ImdbID: &imdb, TmdbID: &tmdb, TvdbID: &tvdb, Release: release,
+	}
+	if kind != "movie" {
+		seriesYear := int64(2022)
+		season := 1
+		episode := 2
+		episodeTitle := "Pilot"
+		ctx.Title = "Example Series"
+		ctx.Year = &seriesYear
+		ctx.Edition = nil
+		ctx.Season = &season
+		ctx.Episode = &episode
+		ctx.EpisodeTitle = &episodeTitle
+		return PlanEpisodePath(ctx, config)
+	}
+	return PlanMoviePath(ctx, config)
 }

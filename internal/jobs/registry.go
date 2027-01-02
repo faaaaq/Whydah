@@ -137,6 +137,13 @@ var definitions = map[string]Definition{
 			return &key
 		},
 	},
+	"import.manual": {
+		Category: "normal", TimeoutMs: 6 * 3_600_000,
+		DedupeKey: func(payload map[string]any) *string {
+			key := "import.manual:" + valueString(payload["itemId"]) + ":" + valueString(payload["path"])
+			return &key
+		},
+	},
 	"system.backup": {
 		Category: "user", TimeoutMs: 600_000,
 		DedupeKey: func(map[string]any) *string {
