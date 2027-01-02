@@ -64,6 +64,10 @@ func (f *fakeMetaProvider) Trending(ctx context.Context, kind metadata.Kind, win
 	f.calls++
 	return f.trendingResults, nil
 }
+func (f *fakeMetaProvider) Popular(ctx context.Context, kind metadata.Kind) ([]metadata.SearchResult, error) {
+	f.calls++
+	return f.trendingResults, nil
+}
 func (f *fakeMetaProvider) Discover(ctx context.Context, params map[string]string) ([]metadata.SearchResult, error) {
 	return []metadata.SearchResult{}, nil
 }

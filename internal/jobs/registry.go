@@ -121,12 +121,7 @@ var definitions = map[string]Definition{
 		},
 	},
 	"watch.sync": {
-		Category: "user", TimeoutMs: 10 * 60_000,
-		DedupeKey: func(payload map[string]any) *string {
-			id := valueString(payload["id"])
-			key := "watch:sync:" + id
-			return &key
-		},
+		Category: "normal", TimeoutMs: 30 * 60_000,
 	},
 	"subtitle.wanted": {
 		Category: "normal", TimeoutMs: 30 * 60_000,
@@ -134,6 +129,23 @@ var definitions = map[string]Definition{
 			key := "subtitle-wanted"
 			return &key
 		},
+	},
+	"scan.library": {
+		Category: "user", TimeoutMs: 3_600_000,
+		DedupeKey: func(payload map[string]any) *string {
+			key := "scan:" + valueString(payload["rootFolderId"])
+			return &key
+		},
+	},
+	"system.backup": {
+		Category: "user", TimeoutMs: 600_000,
+		DedupeKey: func(map[string]any) *string {
+			key := "system.backup"
+			return &key
+		},
+	},
+	"import_list.sync": {
+		Category: "user", TimeoutMs: 1_800_000,
 	},
 }
 

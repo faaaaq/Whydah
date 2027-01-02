@@ -27,6 +27,7 @@ import (
 	"github.com/faaaaq/whydah/internal/downloads"
 	"github.com/faaaaq/whydah/internal/events"
 	"github.com/faaaaq/whydah/internal/httpclient"
+	"github.com/faaaaq/whydah/internal/importlists"
 	"github.com/faaaaq/whydah/internal/indexers"
 	"github.com/faaaaq/whydah/internal/jobs"
 	"github.com/faaaaq/whydah/internal/metadata"
@@ -130,6 +131,7 @@ type Server struct {
 	automationSvc   *automation.Engine
 	notificationSvc *notifications.Service
 	storageSvc      *storage.Service
+	importListSvc   *importlists.Service
 	ffmpegPath      string
 	staticDir       string
 }
@@ -269,6 +271,9 @@ func New(opts Options) *Server {
 		}
 		s.notificationSvc = notifications.NewService(notifications.Options{
 			DB: opts.DB, Logger: opts.Logger, Secrets: opts.Secrets,
+		})
+		s.importListSvc = importlists.NewService(importlists.Options{
+			DB: opts.DB, Logger: opts.Logger, Metadata: s.metadataSvc, Catalog: s.catalogService(),
 		})
 		s.storageSvc = storage.NewService(storage.ServiceOptions{
 			DB: opts.DB, Events: s.events,

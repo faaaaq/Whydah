@@ -10,6 +10,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// Statfs returns total and available bytes for the filesystem containing path.
+func Statfs(path string) (uint64, uint64, error) { return statfs(path) }
+
 func statfs(path string) (uint64, uint64, error) {
 	var stat syscall.Statfs_t
 	if err := syscall.Statfs(path, &stat); err != nil {
