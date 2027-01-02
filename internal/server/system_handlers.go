@@ -325,6 +325,10 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	vpnStatus, err := s.vpnStatus(ctx, false)
+	if err != nil {
+		return err
+	}
 	indexerRows, err := s.queryMaps(ctx, `SELECT id, name, health, enabled FROM indexers ORDER BY name`)
 	if err != nil {
 		return err
@@ -384,7 +388,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) error {
 		"activity":       activity,
 		"grabs":          grabs,
 		"jobs":           stats,
-		"vpn":            map[string]any{"state": "disabled", "provider": nil, "isolationVerified": false},
+		"vpn":            vpnStatus,
 		"indexers":       indexerRows,
 		"now":            now,
 	})

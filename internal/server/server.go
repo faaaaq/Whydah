@@ -22,6 +22,7 @@ import (
 	"github.com/faaaaq/whydah/internal/catalog"
 	"github.com/faaaaq/whydah/internal/config"
 	"github.com/faaaaq/whydah/internal/db"
+	"github.com/faaaaq/whydah/internal/events"
 	"github.com/faaaaq/whydah/internal/metadata"
 	"github.com/faaaaq/whydah/internal/modules"
 	"github.com/faaaaq/whydah/internal/providers"
@@ -29,6 +30,7 @@ import (
 	"github.com/faaaaq/whydah/internal/security/secretbox"
 	"github.com/faaaaq/whydah/internal/settings"
 	"github.com/faaaaq/whydah/internal/subsonic"
+	"github.com/faaaaq/whydah/internal/vpn"
 )
 
 // Constants shared with the Node server.
@@ -59,23 +61,26 @@ var collectionItemPath = regexp.MustCompile(`^/api/v1/collections/[^/]+$`)
 
 // Options configures the HTTP server.
 type Options struct {
-	Config       config.Config
-	DB           *db.Raw
-	Auth         *auth.Service
-	Settings     *settings.Store
-	Modules      *modules.Registry
-	Logger       *slog.Logger
-	Version      string
-	StartedAt    time.Time
-	Subsonic     *subsonic.Service
-	Secrets      *secretbox.Box
-	Artwork      *artwork.Service
-	Catalog      *catalog.Service
-	Metadata     *metadata.Service
-	Requests     *requests.Service
-	RequestLists *requests.ListService
-	FFmpeg       string
-	StaticDir    string
+	Config         config.Config
+	DB             *db.Raw
+	Auth           *auth.Service
+	Settings       *settings.Store
+	Modules        *modules.Registry
+	Logger         *slog.Logger
+	Version        string
+	StartedAt      time.Time
+	Subsonic       *subsonic.Service
+	Secrets        *secretbox.Box
+	Artwork        *artwork.Service
+	Catalog        *catalog.Service
+	Metadata       *metadata.Service
+	Requests       *requests.Service
+	RequestLists   *requests.ListService
+	Events         *events.Bus
+	VPN            *vpn.Service
+	VPNPortForward *vpn.PortForward
+	FFmpeg         string
+	StaticDir      string
 }
 
 type rateEntry struct {
@@ -107,6 +112,9 @@ type Server struct {
 	metadataSvc     *metadata.Service
 	requestsSvc     *requests.Service
 	requestListsSvc *requests.ListService
+	events          *events.Bus
+	vpnSvc          *vpn.Service
+	vpnPortForward  *vpn.PortForward
 	ffmpegPath      string
 	staticDir       string
 }
@@ -184,9 +192,49 @@ func New(opts Options) *Server {
 			Secrets:  opts.Secrets,
 		})
 	}
+	if opts.Events == nil && opts.DB != nil {
+		opts.Events = events.New(opts.DB, opts.Logger)
+	}
+	s.events = opts.Events
+	if opts.VPN != nil {
+		s.vpnSvc = opts.VPN
+	} else if opts.DB != nil {
+		registry, err := vpn.NewRegistry(opts.Logger, vpn.RegistryOptions{
+			SidecarURL:   opts.Config.VPNSidecarURL,
+			SidecarKey:   opts.Config.VPNSidecarKey,
+			ControlURL:   opts.Config.VPNControlURL,
+			ControlToken: opts.Config.VPNControlKey,
+		})
+		if err != nil {
+			opts.Logger.Warn("register vpn providers", "err", err)
+		} else {
+			isolated := opts.Config.VPNIsolated || opts.Config.VPNEmbedded
+			s.vpnSvc = vpn.NewService(vpn.Options{
+				DB:                opts.DB,
+				Registry:          registry,
+				Logger:            opts.Logger,
+				Secrets:           opts.Secrets,
+				Events:            s.events,
+				IsolationVerified: func() bool { return isolated },
+			})
+		}
+	}
+	if opts.VPNPortForward != nil {
+		s.vpnPortForward = opts.VPNPortForward
+	} else if s.vpnSvc != nil && opts.DB != nil {
+		s.vpnPortForward = vpn.NewPortForward(vpn.PortForwardOptions{
+			DB:       opts.DB,
+			Logger:   opts.Logger,
+			Secrets:  opts.Secrets,
+			Registry: s.vpnSvc.Registry(),
+		})
+	}
 	s.registerRoutes()
 	return s
 }
+
+// VPN exposes the VPN service so the process entry point can start polling.
+func (s *Server) VPN() *vpn.Service { return s.vpnSvc }
 
 func (s *Server) metadataService() *metadata.Service { return s.metadataSvc }
 

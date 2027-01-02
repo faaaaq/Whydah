@@ -36,6 +36,12 @@ type Config struct {
 	FFmpegPath    string
 	FFprobePath   string
 	SecretKey     string
+	VPNIsolated   bool
+	VPNEmbedded   bool
+	VPNSidecarURL string
+	VPNSidecarKey string
+	VPNControlURL string
+	VPNControlKey string
 }
 
 var postgresURL = regexp.MustCompile(`^postgres(ql)?://`)
@@ -84,6 +90,12 @@ func FromValues(values map[string]string) Config {
 		FFmpegPath:    firstNonEmpty(values["WHYDAH_FFMPEG_PATH"], values["FFMPEG_PATH"], "ffmpeg"),
 		FFprobePath:   firstNonEmpty(values["FFPROBE_PATH"], "ffprobe"),
 		SecretKey:     values["WHYDAH_SECRET_KEY"],
+		VPNIsolated:   values["WHYDAH_VPN_ISOLATED"] == "1" || values["WHYDAH_VPN_ISOLATED"] == "true",
+		VPNEmbedded:   values["WHYDAH_VPN_EMBEDDED"] == "1",
+		VPNSidecarURL: values["WHYDAH_VPN_SIDECAR_URL"],
+		VPNSidecarKey: values["WHYDAH_VPN_SIDECAR_KEY"],
+		VPNControlURL: values["WHYDAH_VPN_CONTROL_URL"],
+		VPNControlKey: values["WHYDAH_VPN_CONTROL_TOKEN"],
 	}
 }
 

@@ -207,6 +207,10 @@ func runServe(args []string) error {
 		RequestLists: requestLists,
 		FFmpeg:       cfg.FFmpegPath,
 	})
+	if api.VPN() != nil {
+		api.VPN().Start()
+		defer api.VPN().Stop()
+	}
 	httpServer := &http.Server{
 		Addr:              netAddr(cfg),
 		Handler:           api.Handler(),

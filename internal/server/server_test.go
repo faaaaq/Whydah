@@ -44,12 +44,26 @@ func newHarness(t *testing.T) *testHarness {
 
 func newHarnessWithOverrides(t *testing.T, overrides map[string]bool) *testHarness {
 	t.Helper()
+	return newHarnessWithEnv(t, overrides, nil)
+}
+
+func newHarnessWithEnv(t *testing.T, overrides map[string]bool, env map[string]string) *testHarness {
+	t.Helper()
 	raw := testutil.MigratedSQLite(t)
 	if err := catalog.SeedDefaults(context.Background(), raw, []string{"movie", "series", "anime"}); err != nil {
 		t.Fatalf("seed defaults: %v", err)
 	}
 	configDir := t.TempDir()
-	cfg := config.Config{DB: config.DB{Driver: config.DBDriverSQLite}, ConfigDir: configDir}
+	cfg := config.Config{
+		DB:            config.DB{Driver: config.DBDriverSQLite},
+		ConfigDir:     configDir,
+		VPNIsolated:   env["WHYDAH_VPN_ISOLATED"] == "1" || env["WHYDAH_VPN_ISOLATED"] == "true",
+		VPNEmbedded:   env["WHYDAH_VPN_EMBEDDED"] == "1",
+		VPNSidecarURL: env["WHYDAH_VPN_SIDECAR_URL"],
+		VPNSidecarKey: env["WHYDAH_VPN_SIDECAR_KEY"],
+		VPNControlURL: env["WHYDAH_VPN_CONTROL_URL"],
+		VPNControlKey: env["WHYDAH_VPN_CONTROL_TOKEN"],
+	}
 	secrets, err := secretbox.FromEnvOrFile(configDir, "")
 	if err != nil {
 		t.Fatalf("secretbox: %v", err)
@@ -64,7 +78,7 @@ func newHarnessWithOverrides(t *testing.T, overrides map[string]bool) *testHarne
 		SessionAbsoluteDays: initial.Auth.SessionAbsoluteDays,
 	})
 	registry := modules.Resolve(modules.ResolutionInput{
-		Available: modules.Availability(map[string]string{}),
+		Available: modules.Availability(env),
 		Overrides: overrides,
 	})
 	subsonicSvc := subsonic.NewService(raw, secrets)

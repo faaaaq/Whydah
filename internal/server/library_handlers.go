@@ -822,6 +822,10 @@ func (s *Server) handleSystemHealth(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
+	vpnStatus, err := s.vpnStatus(ctx, false)
+	if err != nil {
+		return err
+	}
 	type healthRow struct {
 		id     string
 		name   string
@@ -858,7 +862,6 @@ func (s *Server) handleSystemHealth(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	vpnStatus := map[string]any{"state": "disabled", "provider": nil, "isolationVerified": false}
 	alerts := []map[string]any{}
 	if !dbOK {
 		alerts = append(alerts, map[string]any{"severity": "fatal", "message": "The database is unavailable. Searches, imports and the UI cannot make progress."})
@@ -897,8 +900,7 @@ func (s *Server) handleSystemHealth(w http.ResponseWriter, r *http.Request) erro
 		}
 		rootRows.Close()
 	}
-	vpnEnabled := s.modules.IsEnabled("vpn")
-	if vpnEnabled {
+	if s.modules.IsEnabled("vpn") && vpnStatusState(vpnStatus) != "connected" {
 		alerts = append(alerts, map[string]any{"severity": "warning", "message": "VPN is not connected. Download engines remain blocked by the killswitch."})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
