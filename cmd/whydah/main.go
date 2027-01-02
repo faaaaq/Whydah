@@ -36,7 +36,7 @@ import (
 	"github.com/faaaaq/whydah/internal/subsonic"
 )
 
-const version = "1.5.0"
+const version = "1.5.1"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {

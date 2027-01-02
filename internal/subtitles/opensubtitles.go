@@ -19,7 +19,7 @@ import (
 
 const (
 	openSubtitlesAPIBase   = "https://api.opensubtitles.com/api/v1"
-	openSubtitlesUserAgent = "Whydah/1.5.0"
+	openSubtitlesUserAgent = "Whydah/1.5.1"
 	openSubtitlesTimeout   = 20 * time.Second
 )
 
