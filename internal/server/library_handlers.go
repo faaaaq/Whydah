@@ -541,13 +541,15 @@ func (s *Server) handleGetLibraryItem(w http.ResponseWriter, r *http.Request) er
 
 	analysisPending := false
 	if item.Kind == "movie" && !hasAnalysis {
-		var pendingPath sql.NullString
+		var pendingID, pendingPath string
 		err := s.db.QueryRow(ctx,
-			`SELECT path FROM media_files WHERE item_id = ? AND status != 'missing' AND analysis_id IS NULL ORDER BY size DESC LIMIT 1`, id).Scan(&pendingPath)
-		if err == nil && pendingPath.Valid && pendingPath.String != "" {
-			// Node enqueues a media.analyze job here; the Go jobs engine is
-			// not ported yet, so report pending without enqueueing.
-			analysisPending = true
+			`SELECT id, path FROM media_files WHERE item_id = ? AND status != 'missing' AND analysis_id IS NULL ORDER BY size DESC LIMIT 1`, id).Scan(&pendingID, &pendingPath)
+		if err == nil && pendingPath != "" {
+			failed, queueErr := s.queueAnalysisDedup(ctx, []analysisFile{{ID: pendingID, Path: pendingPath}})
+			if queueErr != nil {
+				return queueErr
+			}
+			analysisPending = !failed["analyze:"+pendingPath]
 		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}

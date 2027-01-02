@@ -23,6 +23,7 @@ type fakeMetaProvider struct {
 	recs                []metadata.SearchResult
 	artworks            []metadata.ImageRef
 	collection          *metadata.MetadataCollection
+	episodesBySeason    map[int][]metadata.EpisodeMetadata
 	calls               int
 }
 
@@ -52,6 +53,11 @@ func (f *fakeMetaProvider) GetSeries(ctx context.Context, ids metadata.ExternalI
 	return f.series, nil
 }
 func (f *fakeMetaProvider) GetEpisodes(ctx context.Context, ids metadata.ExternalIds, season int) ([]metadata.EpisodeMetadata, error) {
+	if f.episodesBySeason != nil {
+		if episodes, ok := f.episodesBySeason[season]; ok {
+			return episodes, nil
+		}
+	}
 	return []metadata.EpisodeMetadata{}, nil
 }
 func (f *fakeMetaProvider) Trending(ctx context.Context, kind metadata.Kind, window string) ([]metadata.SearchResult, error) {

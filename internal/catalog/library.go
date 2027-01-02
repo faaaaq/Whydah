@@ -263,17 +263,23 @@ func (s *Service) AddItem(ctx context.Context, input AddItemInput) (AddItemResul
 // UpdateItemInput mirrors the mutable item fields used by CatalogService.update.
 // RootFolderID, CleanupDays and Monitored are the fields used by requests.
 type UpdateItemInput struct {
-	Monitored          *bool
-	QualityProfileID   *string
-	ReleaseProfileID   *string
-	TranscodeProfileID *string
-	SubtitleProfileID  *string
-	SubtitleAuto       *bool
-	SubtitleUpgrade    *bool
-	RootFolderID       *string
-	Tags               *[]string
-	Title              *string
-	CleanupDays        *int64
+	Monitored             *bool
+	QualityProfileID      *string
+	ReleaseProfileID      *string
+	ClearReleaseProfile   bool
+	TranscodeProfileID    *string
+	ClearTranscodeProfile bool
+	SubtitleProfileID     *string
+	ClearSubtitleProfile  bool
+	SubtitleAuto          *bool
+	SubtitleUpgrade       *bool
+	RootFolderID          *string
+	Tags                  *[]string
+	Title                 *string
+	ExpiresAt             *int64
+	ClearExpiresAt        bool
+	CleanupDays           *int64
+	ClearCleanupDays      bool
 }
 
 // UpdateItem updates mutable library item fields and returns the updated
@@ -287,16 +293,18 @@ func (s *Service) UpdateItem(ctx context.Context, id string, patch UpdateItemInp
 		args = append(args, value)
 	}
 	if patch.RootFolderID != nil {
-		var kind string
-		err := s.db.QueryRow(ctx, `SELECT kind FROM library_items WHERE id = ?`, id).Scan(&kind)
-		if errors.Is(err, sql.ErrNoRows) {
-			return apierr.BadRequest("Library item not found", nil)
-		}
-		if err != nil {
-			return err
-		}
-		if err := s.assertRootCompatible(ctx, kind, *patch.RootFolderID); err != nil {
-			return err
+		if *patch.RootFolderID != "" {
+			var kind string
+			err := s.db.QueryRow(ctx, `SELECT kind FROM library_items WHERE id = ?`, id).Scan(&kind)
+			if errors.Is(err, sql.ErrNoRows) {
+				return apierr.BadRequest("Library item not found", nil)
+			}
+			if err != nil {
+				return err
+			}
+			if err := s.assertRootCompatible(ctx, kind, *patch.RootFolderID); err != nil {
+				return err
+			}
 		}
 		addSet("root_folder_id", *patch.RootFolderID)
 	}
@@ -312,12 +320,18 @@ func (s *Service) UpdateItem(ctx context.Context, id string, patch UpdateItemInp
 	}
 	if patch.ReleaseProfileID != nil {
 		addSet("release_profile_id", *patch.ReleaseProfileID)
+	} else if patch.ClearReleaseProfile {
+		addSet("release_profile_id", nil)
 	}
 	if patch.TranscodeProfileID != nil {
 		addSet("transcode_profile_id", *patch.TranscodeProfileID)
+	} else if patch.ClearTranscodeProfile {
+		addSet("transcode_profile_id", nil)
 	}
 	if patch.SubtitleProfileID != nil {
 		addSet("subtitle_profile_id", *patch.SubtitleProfileID)
+	} else if patch.ClearSubtitleProfile {
+		addSet("subtitle_profile_id", nil)
 	}
 	if patch.SubtitleAuto != nil {
 		if *patch.SubtitleAuto {
@@ -341,8 +355,15 @@ func (s *Service) UpdateItem(ctx context.Context, id string, patch UpdateItemInp
 		addSet("title", *patch.Title)
 		addSet("sort_title", metadata.NormalizeSortTitle(*patch.Title))
 	}
+	if patch.ExpiresAt != nil {
+		addSet("expires_at", *patch.ExpiresAt)
+	} else if patch.ClearExpiresAt {
+		addSet("expires_at", nil)
+	}
 	if patch.CleanupDays != nil {
 		addSet("cleanup_days", *patch.CleanupDays)
+	} else if patch.ClearCleanupDays {
+		addSet("cleanup_days", nil)
 	}
 	if len(sets) == 0 {
 		return nil

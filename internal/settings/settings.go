@@ -43,6 +43,17 @@ type RequestLists struct {
 	TraktClientID string
 }
 
+// Library holds the library settings section.
+type Library struct {
+	ImportMonitoring    string
+	MinimumAvailability string
+}
+
+// Scanning holds the scanning settings section.
+type Scanning struct {
+	VideoExtensions []string
+}
+
 // Settings is the parsed subset of settings needed by the Go server.
 type Settings struct {
 	FirstRunComplete bool
@@ -50,6 +61,8 @@ type Settings struct {
 	Auth             Auth
 	Metadata         Metadata
 	RequestLists     RequestLists
+	Library          Library
+	Scanning         Scanning
 }
 
 // Store reads and updates the settings table.
@@ -155,6 +168,13 @@ func parse(raw map[string]any) (Settings, error) {
 			CircuitBreakerThreshold:   5,
 			CircuitBreakerCooldownSec: 120,
 		},
+		Library: Library{
+			ImportMonitoring:    "airing",
+			MinimumAvailability: "released",
+		},
+		Scanning: Scanning{
+			VideoExtensions: []string{".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".m2ts", ".webm", ".wmv"},
+		},
 	}
 	if value, ok := raw["firstRunComplete"]; ok {
 		b, ok := value.(bool)
@@ -257,6 +277,52 @@ func parse(raw map[string]any) (Settings, error) {
 				return Settings{}, errors.New("settings: requestLists.traktClientId must be string")
 			}
 			out.RequestLists.TraktClientID = str
+		}
+	}
+	if value, ok := raw["library"]; ok {
+		library, ok := stringAnyMap(value)
+		if !ok {
+			return Settings{}, errors.New("settings: library must be an object")
+		}
+		if v, ok := library["importMonitoring"]; ok {
+			str, ok := v.(string)
+			if !ok {
+				return Settings{}, errors.New("settings: library.importMonitoring must be string")
+			}
+			out.Library.ImportMonitoring = str
+		}
+		if v, ok := library["minimumAvailability"]; ok {
+			str, ok := v.(string)
+			if !ok {
+				return Settings{}, errors.New("settings: library.minimumAvailability must be string")
+			}
+			out.Library.MinimumAvailability = str
+		}
+	}
+	if value, ok := raw["scanning"]; ok {
+		scanning, ok := stringAnyMap(value)
+		if !ok {
+			return Settings{}, errors.New("settings: scanning must be an object")
+		}
+		if v, ok := scanning["videoExtensions"]; ok {
+			list, ok := v.([]any)
+			if !ok {
+				if typed, okList := v.([]string); okList {
+					out.Scanning.VideoExtensions = append([]string{}, typed...)
+				} else {
+					return Settings{}, errors.New("settings: scanning.videoExtensions must be an array")
+				}
+			} else {
+				extensions := make([]string, 0, len(list))
+				for _, item := range list {
+					str, ok := item.(string)
+					if !ok {
+						return Settings{}, errors.New("settings: scanning.videoExtensions must contain strings")
+					}
+					extensions = append(extensions, str)
+				}
+				out.Scanning.VideoExtensions = extensions
+			}
 		}
 	}
 	return out, nil
