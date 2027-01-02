@@ -888,17 +888,24 @@ func (s *Server) handleSystemHealth(w http.ResponseWriter, r *http.Request) erro
 	if healthOKFalse(indexers) {
 		alerts = append(alerts, map[string]any{"severity": "warning", "message": "Every enabled indexer is unhealthy. Searches will return no results."})
 	}
-	// Storage overview: roots with stat-lite data (full overview port pending).
-	roots := []map[string]any{}
-	rootRows, err := s.db.Query(ctx, `SELECT path FROM root_folders`)
-	if err == nil {
-		for rootRows.Next() {
-			var path string
-			if err := rootRows.Scan(&path); err == nil {
-				roots = append(roots, map[string]any{"path": path, "freeBytes": nil, "belowMinimum": false})
+	var storageResponse any
+	if s.storageSvc != nil {
+		if overview, overviewErr := s.storageSvc.Overview(ctx); overviewErr == nil {
+			roots := make([]map[string]any, 0, len(overview.Roots))
+			for _, root := range overview.Roots {
+				entry := map[string]any{"path": root.Path, "freeBytes": root.FreeBytes, "belowMinimum": root.BelowMinimum}
+				if root.Error != "" {
+					entry["error"] = root.Error
+					alerts = append(alerts, map[string]any{"severity": "fatal", "message": "Library root " + root.Path + " is unavailable: " + root.Error})
+				} else if root.BelowMinimum {
+					alerts = append(alerts, map[string]any{"severity": "warning", "message": "Library root " + root.Path + " is below its minimum free space."})
+				} else if root.FreeBytes != nil && *root.FreeBytes < 5*1024*1024*1024 {
+					alerts = append(alerts, map[string]any{"severity": "warning", "message": "Library root " + root.Path + " has less than 5 GB free."})
+				}
+				roots = append(roots, entry)
 			}
+			storageResponse = map[string]any{"roots": roots}
 		}
-		rootRows.Close()
 	}
 	if s.modules.IsEnabled("vpn") && vpnStatusState(vpnStatus) != "connected" {
 		alerts = append(alerts, map[string]any{"severity": "warning", "message": "VPN is not connected. Download engines remain blocked by the killswitch."})
@@ -911,7 +918,7 @@ func (s *Server) handleSystemHealth(w http.ResponseWriter, r *http.Request) erro
 		"metadata":        s.metadataService().Health(),
 		"indexers":        indexers,
 		"downloadClients": clients,
-		"storage":         map[string]any{"roots": roots},
+		"storage":         storageResponse,
 		"alerts":          alerts,
 		"memory":          map[string]any{"rss": 0, "heapTotal": 0, "heapUsed": 0, "external": 0, "arrayBuffers": 0},
 	})

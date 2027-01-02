@@ -20,18 +20,23 @@ import (
 	"github.com/faaaaq/whydah/internal/apierr"
 	"github.com/faaaaq/whydah/internal/artwork"
 	"github.com/faaaaq/whydah/internal/auth"
+	"github.com/faaaaq/whydah/internal/automation"
 	"github.com/faaaaq/whydah/internal/catalog"
 	"github.com/faaaaq/whydah/internal/config"
 	"github.com/faaaaq/whydah/internal/db"
 	"github.com/faaaaq/whydah/internal/downloads"
 	"github.com/faaaaq/whydah/internal/events"
+	"github.com/faaaaq/whydah/internal/httpclient"
 	"github.com/faaaaq/whydah/internal/indexers"
+	"github.com/faaaaq/whydah/internal/jobs"
 	"github.com/faaaaq/whydah/internal/metadata"
 	"github.com/faaaaq/whydah/internal/modules"
+	"github.com/faaaaq/whydah/internal/notifications"
 	"github.com/faaaaq/whydah/internal/providers"
 	"github.com/faaaaq/whydah/internal/requests"
 	"github.com/faaaaq/whydah/internal/security/secretbox"
 	"github.com/faaaaq/whydah/internal/settings"
+	"github.com/faaaaq/whydah/internal/storage"
 	"github.com/faaaaq/whydah/internal/subsonic"
 	"github.com/faaaaq/whydah/internal/vpn"
 )
@@ -122,6 +127,9 @@ type Server struct {
 	downloadSvc     *downloads.Registry
 	acquisitionSvc  *acquisition.Service
 	indexerSvc      *indexers.Service
+	automationSvc   *automation.Engine
+	notificationSvc *notifications.Service
+	storageSvc      *storage.Service
 	ffmpegPath      string
 	staticDir       string
 }
@@ -259,6 +267,77 @@ func New(opts Options) *Server {
 				return out
 			})
 		}
+		s.notificationSvc = notifications.NewService(notifications.Options{
+			DB: opts.DB, Logger: opts.Logger, Secrets: opts.Secrets,
+		})
+		s.storageSvc = storage.NewService(storage.ServiceOptions{
+			DB: opts.DB, Events: s.events,
+			Roots: func(ctx context.Context) ([]storage.Root, error) {
+				roots, err := s.catalogService().RootFolders(ctx)
+				if err != nil {
+					return nil, err
+				}
+				out := make([]storage.Root, 0, len(roots))
+				for _, root := range roots {
+					out = append(out, storage.Root{
+						ID: root.ID, Path: root.Path, Category: root.Category,
+						FreeSpaceMinGb: root.FreeSpaceMinGb, QuotaGb: root.QuotaGb, Capabilities: root.Capabilities,
+					})
+				}
+				return out, nil
+			},
+			SaveCapabilities: func(ctx context.Context, id string, capabilities any) error {
+				return s.catalogService().SaveRootCapabilities(ctx, id, capabilities)
+			},
+		})
+		retries := 1
+		s.automationSvc = automation.New(automation.Options{
+			DB: opts.DB, Logger: opts.Logger, Events: s.events,
+			Handlers: automation.ActionHandlers{
+				Monitor: func(ctx context.Context, itemID string, monitored bool) error {
+					return s.catalogService().UpdateItem(ctx, itemID, catalog.UpdateItemInput{Monitored: &monitored})
+				},
+				Search: func(ctx context.Context, itemID string) error {
+					_, err := jobs.Enqueue(ctx, s.db, jobs.EnqueueInput{
+						Type: "search.item", Payload: map[string]any{"itemId": itemID}, Category: "user",
+					})
+					return err
+				},
+				Grab: func(ctx context.Context, itemID string, params map[string]any) error {
+					return errors.New("Grab actions must be configured from a search result")
+				},
+				ApplyTag: func(ctx context.Context, itemID, tag string) error {
+					item, err := s.getLibraryItem(ctx, itemID)
+					if err != nil {
+						return err
+					}
+					tags := []string{}
+					found := false
+					for _, raw := range item.Tags {
+						if str, ok := raw.(string); ok {
+							tags = append(tags, str)
+							if str == tag {
+								found = true
+							}
+						}
+					}
+					if !found {
+						tags = append(tags, tag)
+					}
+					return s.catalogService().UpdateItem(ctx, itemID, catalog.UpdateItemInput{Tags: &tags})
+				},
+				Notify: func(ctx context.Context, title, message string) error {
+					s.notificationSvc.NotifyTrigger(ctx, "automation", notifications.Message{Title: title, Message: message})
+					return nil
+				},
+				Webhook: func(ctx context.Context, target string, payload any) error {
+					_, err := httpclient.Request(ctx, target, httpclient.Options{
+						Method: http.MethodPost, Body: payload, Retries: &retries,
+					})
+					return err
+				},
+			},
+		})
 	}
 	s.registerRoutes()
 	return s

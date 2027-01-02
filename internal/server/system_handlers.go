@@ -377,7 +377,12 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) error {
 			libraryCounts[kind] = n
 		}
 	}
-	storage := s.storageOverview(ctx)
+	var storage any
+	if s.storageSvc != nil {
+		if overview, overviewErr := s.storageSvc.Overview(ctx); overviewErr == nil {
+			storage = overview
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"counts":         libraryCounts,
 		"recentMovies":   recentMovies,
