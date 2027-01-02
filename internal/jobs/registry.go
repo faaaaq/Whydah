@@ -98,6 +98,43 @@ var definitions = map[string]Definition{
 			return &key
 		},
 	},
+	"library.match_unmapped": {
+		Category: "user", TimeoutMs: 15 * 60_000,
+		DedupeKey: func(map[string]any) *string {
+			key := "match-unmapped"
+			return &key
+		},
+	},
+	"library.sync": {
+		Category: "user", TimeoutMs: 24 * 3_600_000,
+		DedupeKey: func(payload map[string]any) *string {
+			rootID := valueString(payload["rootFolderId"])
+			key := "sync:" + rootID
+			return &key
+		},
+	},
+	"watch.state_sync": {
+		Category: "normal", TimeoutMs: 10 * 60_000,
+		DedupeKey: func(map[string]any) *string {
+			key := "watch-state-sync"
+			return &key
+		},
+	},
+	"watch.sync": {
+		Category: "user", TimeoutMs: 10 * 60_000,
+		DedupeKey: func(payload map[string]any) *string {
+			id := valueString(payload["id"])
+			key := "watch:sync:" + id
+			return &key
+		},
+	},
+	"subtitle.wanted": {
+		Category: "normal", TimeoutMs: 30 * 60_000,
+		DedupeKey: func(map[string]any) *string {
+			key := "subtitle-wanted"
+			return &key
+		},
+	},
 }
 
 func payloadObject(payload any) map[string]any {

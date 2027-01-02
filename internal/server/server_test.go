@@ -57,6 +57,7 @@ func newHarnessWithEnv(t *testing.T, overrides map[string]bool, env map[string]s
 	cfg := config.Config{
 		DB:            config.DB{Driver: config.DBDriverSQLite},
 		ConfigDir:     configDir,
+		StorageDir:    env["WHYDAH_STORAGE_DIR"],
 		VPNIsolated:   env["WHYDAH_VPN_ISOLATED"] == "1" || env["WHYDAH_VPN_ISOLATED"] == "true",
 		VPNEmbedded:   env["WHYDAH_VPN_EMBEDDED"] == "1",
 		VPNSidecarURL: env["WHYDAH_VPN_SIDECAR_URL"],

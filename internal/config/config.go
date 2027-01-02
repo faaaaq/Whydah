@@ -30,6 +30,7 @@ type Config struct {
 	ConfigDir     string
 	DB            DB
 	LogLevel      string
+	StorageDir    string
 	StaticDir     string
 	CookieDomain  string
 	SecureCookies bool
@@ -84,6 +85,7 @@ func FromValues(values map[string]string) Config {
 		ConfigDir:     configDir,
 		DB:            DB{Driver: driver, URL: dbURL},
 		LogLevel:      value(values, "WHYDAH_LOG_LEVEL", "info"),
+		StorageDir:    value(values, "WHYDAH_STORAGE_DIR", "/storage"),
 		StaticDir:     values["WHYDAH_STATIC_DIR"],
 		CookieDomain:  values["WHYDAH_COOKIE_DOMAIN"],
 		SecureCookies: values["WHYDAH_SECURE_COOKIES"] == "1",
