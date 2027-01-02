@@ -1,0 +1,595 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/faaaaq/whydah/internal/acquisition"
+	"github.com/faaaaq/whydah/internal/apierr"
+	"github.com/faaaaq/whydah/internal/ids"
+	"github.com/faaaaq/whydah/internal/importer"
+	"github.com/faaaaq/whydah/internal/jobs"
+	"github.com/faaaaq/whydah/internal/scan"
+	"github.com/faaaaq/whydah/internal/search"
+)
+
+func payloadMap(ctx *jobs.JobContext) map[string]any {
+	if object, ok := ctx.Payload.(map[string]any); ok {
+		return object
+	}
+	return map[string]any{}
+}
+
+func payloadString(payload map[string]any, key string) string {
+	value, ok := payload[key]
+	if !ok || value == nil {
+		return ""
+	}
+	switch typed := value.(type) {
+	case string:
+		return typed
+	case json.Number:
+		return typed.String()
+	case float64:
+		return strconv.FormatFloat(typed, 'f', -1, 64)
+	case bool:
+		return strconv.FormatBool(typed)
+	default:
+		return fmt.Sprint(typed)
+	}
+}
+
+func payloadIntPtr(payload map[string]any, key string) *int {
+	value, ok := payload[key]
+	if !ok || value == nil {
+		return nil
+	}
+	switch typed := value.(type) {
+	case float64:
+		v := int(typed)
+		return &v
+	case json.Number:
+		if parsed, err := typed.Int64(); err == nil {
+			v := int(parsed)
+			return &v
+		}
+	case int:
+		v := typed
+		return &v
+	case string:
+		if parsed, err := strconv.Atoi(typed); err == nil {
+			return &parsed
+		}
+	}
+	return nil
+}
+
+func payloadBool(payload map[string]any, key string) bool {
+	value, ok := payload[key]
+	if !ok {
+		return false
+	}
+	boolean, ok := value.(bool)
+	return ok && boolean
+}
+
+func errorCode(err error) *string {
+	if err == nil {
+		return nil
+	}
+	var apiErr *apierr.Error
+	if errorsAs(err, &apiErr) {
+		value := apiErr.Code
+		return &value
+	}
+	return nil
+}
+
+func errorsAs(err error, target **apierr.Error) bool {
+	if typed, ok := err.(*apierr.Error); ok {
+		*target = typed
+		return true
+	}
+	return false
+}
+
+func searchFailureHint(code *string, message string) *string {
+	if code != nil {
+		switch *code {
+		case "no_download_client":
+			value := "Add an enabled download client in Settings → Download Clients, then retry the search."
+			return &value
+		case "no_indexer":
+			value := "Add or enable an indexer in Settings → Indexers, then retry the search."
+			return &value
+		}
+	}
+	lower := strings.ToLower(message)
+	if strings.Contains(lower, "database is locked") || strings.Contains(lower, "transaction") {
+		value := "Retry the job. If the database stays busy, check for another process using the same database file."
+		return &value
+	}
+	return nil
+}
+
+func (s *Server) jobDefinitions() []jobs.JobDefinition {
+	const searchItemDedupe = "search:"
+	return []jobs.JobDefinition{
+		{
+			Type: "search.item", Category: "user", TimeoutMs: 300_000,
+			DedupeKey: func(payload map[string]any) *string {
+				itemID := payloadString(payload, "itemId")
+				scope := "auto"
+				if value := payloadString(payload, "scope"); value != "" {
+					scope = value
+				}
+				season := "all"
+				if value := payloadString(payload, "season"); value != "" {
+					season = value
+				}
+				episode := "all"
+				if value := payloadString(payload, "episode"); value != "" {
+					episode = value
+				}
+				key := searchItemDedupe + itemID + ":" + scope + ":" + season + ":" + episode
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				payload := payloadMap(ctx)
+				itemID := payloadString(payload, "itemId")
+				if s.searchSvc == nil {
+					return nil, apierr.New("internal_error", "Search service is not available", 500, nil)
+				}
+				season := payloadIntPtr(payload, "season")
+				episode := payloadIntPtr(payload, "episode")
+				scope := payloadString(payload, "scope")
+				result, err := s.searchSvc.SearchForItem(ctx.Ctx, itemID, search.SearchOptions{
+					Manual: false, Season: season, Episode: episode, Scope: scope,
+				})
+				if err != nil {
+					return nil, err
+				}
+				var best *search.SearchHit
+				for i := range result.Hits {
+					if result.Hits[i].Evaluation.Accepted {
+						best = &result.Hits[i]
+						break
+					}
+				}
+				if best != nil && s.acquisitionSvc != nil {
+					active, err := s.acquisitionSvc.ActiveReleaseTitles(ctx.Ctx, itemID)
+					if err != nil {
+						return nil, err
+					}
+					if active[strings.ToLower(strings.TrimSpace(best.Release.Title))] {
+						return map[string]any{"grabbed": nil, "skipped": "release already downloading"}, nil
+					}
+					if _, err := s.acquisitionSvc.GrabParsed(ctx.Ctx, itemID, best.Release, "search", acquisition.GrabExtra{
+						EvaluationReasons: best.Evaluation.Reasons, Score: best.Evaluation.Score, Season: season,
+					}); err != nil {
+						return nil, err
+					}
+					return map[string]any{"grabbed": best.Release.Title, "score": best.Evaluation.Score}, nil
+				}
+				return map[string]any{"grabbed": nil, "evaluated": len(result.Hits), "errors": result.Errors}, nil
+			},
+		},
+		{
+			Type: "search.monitored", Category: "user", TimeoutMs: 3_600_000,
+			DedupeKey: func(payload map[string]any) *string {
+				kinds := []string{}
+				if list, ok := payload["kinds"].([]any); ok {
+					for _, entry := range list {
+						if text, ok := entry.(string); ok {
+							kinds = append(kinds, text)
+						}
+					}
+				}
+				sortStrings(kinds)
+				joined := strings.Join(kinds, ",")
+				if joined == "" {
+					joined = "all"
+				}
+				key := "search.monitored:" + joined
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				payload := payloadMap(ctx)
+				kinds := []string{}
+				if list, ok := payload["kinds"].([]any); ok {
+					for _, entry := range list {
+						if text, ok := entry.(string); ok {
+							kinds = append(kinds, text)
+						}
+					}
+				}
+				if len(kinds) == 0 && s.modules != nil {
+					for _, descriptor := range s.modules.LibraryKindsForModules() {
+						kinds = append(kinds, descriptor.ID)
+					}
+				}
+				filtered := kinds[:0]
+				for _, kind := range kinds {
+					if s.modules == nil || s.modules.KindEnabled(kind) {
+						filtered = append(filtered, kind)
+					}
+				}
+				kinds = filtered
+				if len(kinds) == 0 {
+					return map[string]any{"searched": 0, "grabbed": 0, "failed": 0, "skipped": 0, "failures": []any{}}, nil
+				}
+				scheduled := payloadBool(payload, "scheduled")
+				minimumAvailability := "released"
+				if s.settings != nil {
+					if loaded, err := s.settings.Load(ctx.Ctx, false); err == nil {
+						minimumAvailability = loaded.Library.MinimumAvailability
+					}
+				}
+				rows, err := s.catalogService().SearchableMonitored(ctx.Ctx, kinds, time.Now().UnixMilli(), minimumAvailability)
+				if err != nil {
+					return nil, err
+				}
+				searched, grabbed, failed, skipped := 0, 0, 0, 0
+				failures := []map[string]any{}
+				for i, row := range rows {
+					if err := ctx.CheckCancelled(); err != nil {
+						return nil, err
+					}
+					func() {
+						defer func() {
+							if recovered := recover(); recovered != nil {
+								failed++
+							}
+						}()
+						result, err := s.searchSvc.SearchForItem(ctx.Ctx, row.ID, search.SearchOptions{Manual: false})
+						if err != nil {
+							failed++
+							message := err.Error()
+							code := errorCode(err)
+							hint := searchFailureHint(code, message)
+							entry := map[string]any{"itemId": row.ID, "title": row.Title, "code": code, "error": message, "hint": hint}
+							failures = append(failures, entry)
+							return
+						}
+						searched++
+						var best *search.SearchHit
+						for hitIndex := range result.Hits {
+							if result.Hits[hitIndex].Evaluation.Accepted {
+								best = &result.Hits[hitIndex]
+								break
+							}
+						}
+						if best != nil && s.acquisitionSvc != nil {
+							active, err := s.acquisitionSvc.ActiveReleaseTitles(ctx.Ctx, row.ID)
+							if err == nil && active[strings.ToLower(strings.TrimSpace(best.Release.Title))] {
+								skipped++
+								return
+							}
+							if _, err := s.acquisitionSvc.GrabParsed(ctx.Ctx, row.ID, best.Release, "search", acquisition.GrabExtra{
+								EvaluationReasons: best.Evaluation.Reasons, Score: best.Evaluation.Score,
+							}); err == nil {
+								grabbed++
+							} else {
+								failed++
+								code := errorCode(err)
+								message := err.Error()
+								failures = append(failures, map[string]any{
+									"itemId": row.ID, "title": row.Title, "code": code, "error": message,
+									"hint": searchFailureHint(code, message),
+								})
+							}
+						}
+					}()
+					percent := float64(i+1) / float64(maxInt(1, len(rows))) * 100
+					if percent > 99 {
+						percent = 99
+					}
+					_ = ctx.SetProgress(percent)
+				}
+				if len(rows) > 0 && (!scheduled || grabbed > 0 || failed > 0) {
+					level := "info"
+					title := "Monitored searches finished"
+					if failed > 0 {
+						level = "warn"
+						title = "Monitored searches finished with failures"
+					}
+					message := fmt.Sprintf("%d searched, %d grabbed", searched, grabbed)
+					if skipped > 0 {
+						message += fmt.Sprintf(", %d already downloading", skipped)
+					}
+					if failed > 0 {
+						message += fmt.Sprintf(", %d failed", failed)
+					}
+					failureLines := []string{}
+					for i, failure := range failures {
+						if i >= 15 {
+							break
+						}
+						line := fmt.Sprintf(" %s - %s", failure["title"], failure["error"])
+						if failure["hint"] != nil && failure["hint"] != "" {
+							line += fmt.Sprintf("\n  Fix: %s", failure["hint"])
+						}
+						failureLines = append(failureLines, line)
+					}
+					if len(failureLines) > 0 {
+						message += "\n\nFailures:\n" + strings.Join(failureLines, "\n")
+					}
+					_, _ = s.db.Exec(ctx.Ctx,
+						`INSERT INTO activity (id, at, level, category, title, message, job_id) VALUES (?, ?, ?, 'search', ?, ?, ?)`,
+						ids.NewULID(), time.Now().UnixMilli(), level, title, message, ctx.JobID)
+				}
+				return map[string]any{"checked": len(rows), "searched": searched, "grabbed": grabbed, "skipped": skipped, "failed": failed, "failures": failures}, nil
+			},
+		},
+		{
+			Type: "media.analyze", Category: "high", TimeoutMs: 120_000, Resources: []string{"ffprobe"},
+			DedupeKey: func(payload map[string]any) *string {
+				key := "analyze:" + payloadString(payload, "path")
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				path := payloadString(payloadMap(ctx), "path")
+				if s.analyzerSvc == nil {
+					return nil, apierr.New("internal_error", "Media analyzer is not available", 500, nil)
+				}
+				result, err := s.analyzerSvc.Analyze(path, 60_000)
+				if err != nil {
+					return nil, err
+				}
+				if s.events != nil {
+					s.events.Emit(ctx.Ctx, "media.analysis.completed", map[string]any{"path": path})
+				}
+				return map[string]any{"audioLanguages": result.AudioLanguages, "resolution": result.Resolution, "hdr": result.Hdr}, nil
+			},
+		},
+		{
+			Type: "scan.library", Category: "user", TimeoutMs: 3_600_000,
+			DedupeKey: func(payload map[string]any) *string {
+				key := "scan:" + payloadString(payload, "rootFolderId")
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				payload := payloadMap(ctx)
+				if s.scannerSvc == nil {
+					return nil, apierr.New("internal_error", "Library scanner is not available", 500, nil)
+				}
+				videoExtensions := []string{".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".m2ts", ".webm", ".wmv"}
+				if s.settings != nil {
+					if loaded, err := s.settings.Load(ctx.Ctx, false); err == nil && len(loaded.Scanning.VideoExtensions) > 0 {
+						videoExtensions = loaded.Scanning.VideoExtensions
+					}
+				}
+				result, err := s.scannerSvc.Scan(ctx.Ctx, scanOptionsFromPayload(payload, videoExtensions, func(progress float64) {
+					if progress > 99 {
+						progress = 99
+					}
+					_ = ctx.SetProgress(progress)
+				}))
+				if err != nil {
+					return nil, err
+				}
+				_, _ = s.db.Exec(ctx.Ctx,
+					`INSERT INTO activity (id, at, level, category, title, message) VALUES (?, ?, 'info', 'scan', ?, ?)`,
+					ids.NewULID(), time.Now().UnixMilli(), "Library scan finished",
+					fmt.Sprintf("%d files scanned, %d added, %d changed, %d missing", result.Scanned, result.Added, result.Changed, result.Removed))
+				return result, nil
+			},
+		},
+		{
+			Type: "import.manual", Category: "normal", TimeoutMs: 6 * 3_600_000,
+			DedupeKey: func(payload map[string]any) *string {
+				key := "import.manual:" + payloadString(payload, "itemId") + ":" + payloadString(payload, "path")
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				payload := payloadMap(ctx)
+				itemID := payloadString(payload, "itemId")
+				path := payloadString(payload, "path")
+				mode := payloadString(payload, "mode")
+				if mode == "" {
+					mode = "hardlink"
+				}
+				season := payloadIntPtr(payload, "season")
+				episode := payloadIntPtr(payload, "episode")
+				var episodeIDs []string
+				if season != nil && episode != nil {
+					var episodeID string
+					err := s.db.QueryRow(ctx.Ctx,
+						`SELECT id FROM episodes WHERE item_id = ? AND season_number = ? AND episode_number = ?`,
+						itemID, *season, *episode).Scan(&episodeID)
+					if err != nil {
+						return nil, fmt.Errorf("No episode S%dE%d for this item", *season, *episode)
+					}
+					episodeIDs = []string{episodeID}
+				}
+				info, err := os.Stat(path)
+				if err != nil {
+					return nil, err
+				}
+				if s.importerSvc == nil {
+					return nil, apierr.New("internal_error", "Import service is not available", 500, nil)
+				}
+				videoExtensions := []string{".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".m2ts", ".webm", ".wmv"}
+				if s.settings != nil {
+					if loaded, err := s.settings.Load(ctx.Ctx, false); err == nil && len(loaded.Scanning.VideoExtensions) > 0 {
+						videoExtensions = loaded.Scanning.VideoExtensions
+					}
+				}
+				result := importer.ImportDirectoryResult{Imported: []importer.ImportFileResult{}, Skipped: []string{}}
+				if info.Mode().IsRegular() {
+					imported, err := s.importerSvc.ImportFile(ctx.Ctx, importer.ImportFileInput{
+						SourcePath: path, ItemID: itemID, EpisodeIDs: episodeIDs, Mode: mode,
+						RemoveSource: mode == "move", ForceEpisodeIDs: len(episodeIDs) > 0, SeasonOverride: season,
+					})
+					if err != nil {
+						return nil, err
+					}
+					result.Imported = append(result.Imported, imported)
+				} else {
+					imported, err := s.importerSvc.ImportDirectory(ctx.Ctx, importer.ImportDirectoryInput{
+						ContentPath: path, ItemID: itemID, Mode: mode, RemoveSource: mode == "move",
+						VideoExtensions: videoExtensions, SeasonOverride: season,
+					})
+					if err != nil {
+						return nil, err
+					}
+					result = imported
+				}
+				if len(result.Imported) == 0 && len(result.Skipped) == 0 {
+					_, _ = s.db.Exec(ctx.Ctx,
+						`INSERT INTO activity (id, at, level, category, title, message, item_id) VALUES (?, ?, 'warn', 'import', ?, ?, ?)`,
+						ids.NewULID(), time.Now().UnixMilli(), "Manual import found no video files", path, itemID)
+				}
+				_ = ctx.SetProgress(100)
+				return result, nil
+			},
+		},
+		{
+			Type: "import_list.sync", Category: "user", TimeoutMs: 1_800_000,
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.importListSvc == nil {
+					return nil, apierr.New("internal_error", "Import list service is not available", 500, nil)
+				}
+				payload := payloadMap(ctx)
+				if id := payloadString(payload, "id"); id != "" {
+					return s.importListSvc.Sync(ctx.Ctx, id)
+				}
+				return map[string]any{"synced": s.importListSvc.SyncDue(ctx.Ctx)}, nil
+			},
+		},
+		{
+			Type: "request_list.sync", Category: "user", TimeoutMs: 1_800_000,
+			DedupeKey: func(payload map[string]any) *string {
+				if value := payloadString(payload, "listId"); value != "" {
+					return &value
+				}
+				key := "request-lists"
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.modules != nil && !s.modules.IsEnabled("requests") {
+					return map[string]any{"skipped": "Requests module is disabled"}, nil
+				}
+				if s.requestListsSvc == nil {
+					return nil, apierr.New("internal_error", "Request list service is not available", 500, nil)
+				}
+				payload := payloadMap(ctx)
+				if listID := payloadString(payload, "listId"); listID != "" {
+					return s.requestListsSvc.Sync(ctx.Ctx, listID)
+				}
+				synced, err := s.requestListsSvc.SyncDue(ctx.Ctx)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"synced": synced}, nil
+			},
+		},
+		{
+			Type: "announcements.poll", Category: "high", TimeoutMs: 300_000,
+			DedupeKey: func(map[string]any) *string {
+				key := "announcements.poll"
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.announceSvc == nil {
+					return nil, apierr.New("internal_error", "Announcement service is not available", 500, nil)
+				}
+				return s.announceSvc.Poll(ctx.Ctx)
+			},
+		},
+		{
+			Type: "downloads.refresh", Category: "high", TimeoutMs: 120_000,
+			DedupeKey: func(map[string]any) *string {
+				key := "downloads.refresh"
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.acquisitionSvc == nil {
+					return map[string]any{"updated": 0, "completed": []string{}}, nil
+				}
+				return s.acquisitionSvc.Refresh(ctx.Ctx)
+			},
+		},
+		{
+			Type: "vpn.health", Category: "high", TimeoutMs: 60_000,
+			DedupeKey: func(map[string]any) *string {
+				key := "vpn.health"
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.modules != nil && !s.modules.IsEnabled("vpn") {
+					return map[string]any{"state": "disabled", "verified": false}, nil
+				}
+				if s.vpnSvc == nil {
+					return map[string]any{"state": "disabled", "verified": false}, nil
+				}
+				status, err := s.vpnSvc.Status(ctx.Ctx, true)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"state": status.Status.State, "verified": status.IsolationVerified}, nil
+			},
+		},
+		{
+			Type: "vpn.port_forward", Category: "normal", TimeoutMs: 120_000,
+			DedupeKey: func(map[string]any) *string {
+				key := "vpn.port_forward"
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.modules != nil && !s.modules.IsEnabled("vpn") {
+					return map[string]any{"renewed": false, "port": nil, "expiresAt": nil}, nil
+				}
+				if s.vpnPortForward == nil {
+					return map[string]any{"renewed": false, "port": nil, "expiresAt": nil}, nil
+				}
+				result, err := s.vpnPortForward.EnsureFresh(ctx.Ctx)
+				if err != nil {
+					return nil, err
+				}
+				if result == nil {
+					return map[string]any{"renewed": false, "port": nil, "expiresAt": nil}, nil
+				}
+				return map[string]any{"renewed": true, "port": result.Port, "expiresAt": result.ExpiresAt}, nil
+			},
+		},
+	}
+}
+
+func sortStrings(values []string) {
+	for i := 1; i < len(values); i++ {
+		for j := i; j > 0 && values[j] < values[j-1]; j-- {
+			values[j], values[j-1] = values[j-1], values[j]
+		}
+	}
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func scanOptionsFromPayload(payload map[string]any, videoExtensions []string, onProgress func(float64)) scan.ScanOptions {
+	kind := payloadString(payload, "kind")
+	if kind == "" {
+		kind = "series"
+	}
+	var progress func(scan.ScanProgress)
+	if onProgress != nil {
+		progress = func(p scan.ScanProgress) {
+			percent := float64(p.Scanned) / float64(maxInt(1, p.Scanned+50)) * 100
+			onProgress(percent)
+		}
+	}
+	return scan.ScanOptions{
+		RootFolderID: payloadString(payload, "rootFolderId"), Path: payloadString(payload, "path"),
+		Kind: kind, VideoExtensions: videoExtensions, BatchSize: 500, FollowSymlinks: false,
+		OnProgress: progress,
+	}
+}

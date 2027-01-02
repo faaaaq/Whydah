@@ -24,6 +24,7 @@ import (
 	"github.com/faaaaq/whydah/internal/config"
 	whydahdb "github.com/faaaaq/whydah/internal/db"
 	"github.com/faaaaq/whydah/internal/db/migrations"
+	"github.com/faaaaq/whydah/internal/jobs"
 	"github.com/faaaaq/whydah/internal/metadata"
 	"github.com/faaaaq/whydah/internal/modules"
 	"github.com/faaaaq/whydah/internal/providers"
@@ -214,6 +215,32 @@ func runServe(args []string) error {
 	if api.Announcements() != nil {
 		api.Announcements().Start(context.Background())
 		defer api.Announcements().Stop()
+	}
+	if api.Jobs() != nil {
+		api.Jobs().Start()
+		defer api.Jobs().Stop(20_000)
+	}
+	if api.JobScheduler() != nil {
+		schedules := []jobs.ScheduleSpec{
+			{JobType: "downloads.refresh", Cron: "* * * * *"},
+			{JobType: "announcements.poll", Cron: "*/2 * * * *"},
+			{JobType: "import_list.sync", Cron: "23 * * * *"},
+			{JobType: "request_list.sync", Cron: "37 */6 * * *"},
+			{JobType: "search.monitored", Cron: "*/30 * * * *", Payload: map[string]any{"scheduled": true}},
+		}
+		if moduleRegistry.IsEnabled("vpn") {
+			schedules = append(schedules,
+				jobs.ScheduleSpec{JobType: "vpn.health", Cron: "*/2 * * * *"},
+				jobs.ScheduleSpec{JobType: "vpn.port_forward", Cron: "17 */6 * * *"},
+			)
+		}
+		for _, spec := range schedules {
+			if err := api.JobScheduler().Ensure(spec); err != nil {
+				logger.Warn("could not ensure schedule", "jobType", spec.JobType, "err", err)
+			}
+		}
+		api.JobScheduler().Start()
+		defer api.JobScheduler().Stop()
 	}
 	httpServer := &http.Server{
 		Addr:              netAddr(cfg),

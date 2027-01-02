@@ -228,8 +228,15 @@ func (s *Server) handleCancelJob(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	id := r.PathValue("id")
-	// No in-process runner yet: queued (and legacy running) rows are cancelled
-	// in the DB, matching JobEngine.cancel for non-running jobs.
+	if s.jobsEngine != nil {
+		cancelled, err := s.jobsEngine.Cancel(r.Context(), id)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"cancelled": cancelled})
+		return nil
+	}
+	// Fallback when no engine is configured: cancel queued/running rows directly.
 	result, err := s.db.Exec(r.Context(),
 		`UPDATE jobs SET status = 'cancelled', finished_at = ?, error = 'Cancelled by user' WHERE id = ? AND status IN ('queued','running')`,
 		time.Now().UnixMilli(), id)

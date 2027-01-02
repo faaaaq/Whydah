@@ -144,6 +144,8 @@ type Server struct {
 	ffmpegPath      string
 	ffprobePath     string
 	staticDir       string
+	jobsEngine      *jobs.Engine
+	jobsScheduler   *jobs.Scheduler
 }
 
 // New builds a server with all current routes registered.
@@ -352,6 +354,14 @@ func New(opts Options) *Server {
 				}, nil
 			},
 		})
+		s.jobsEngine = jobs.NewEngine(jobs.EngineOptions{
+			DB: opts.DB, Logger: opts.Logger, Events: s.events, Concurrency: 4,
+			ResourceLimits: map[string]int{"ffprobe": 1, "metadata": 4, "disk_io": 2, "network": 6},
+		})
+		if err := s.jobsEngine.RegisterAll(s.jobDefinitions()); err != nil {
+			opts.Logger.Warn("register job definitions", "err", err)
+		}
+		s.jobsScheduler = jobs.NewScheduler(opts.DB, s.jobsEngine, opts.Logger, 30_000)
 		s.storageSvc = storage.NewService(storage.ServiceOptions{
 			DB: opts.DB, Events: s.events,
 			Roots: func(ctx context.Context) ([]storage.Root, error) {
@@ -439,6 +449,12 @@ func (s *Server) VPN() *vpn.Service { return s.vpnSvc }
 
 // Announcements returns the announcement service.
 func (s *Server) Announcements() *announce.Service { return s.announceSvc }
+
+// Jobs returns the job execution engine.
+func (s *Server) Jobs() *jobs.Engine { return s.jobsEngine }
+
+// JobScheduler returns the job scheduler.
+func (s *Server) JobScheduler() *jobs.Scheduler { return s.jobsScheduler }
 
 func (s *Server) metadataService() *metadata.Service { return s.metadataSvc }
 
