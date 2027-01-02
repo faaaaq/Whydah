@@ -6,6 +6,7 @@ import type { RequestsView } from "../navigation.js";
 import { Badge, Empty, Loading, Modal, PageHead, Panel, Spinner, Tabs, TimeAgo, useDebounced, useToast } from "../components/ui.js";
 import { IconSearch } from "../components/icons.js";
 import { RequestModal, type RequestSearchResult } from "../components/RequestModal.js";
+import { imageSrc } from "../images.js";
 interface MediaRequest {
   id: string; userId: string; username?: string; kind: "movie" | "series" | "anime"; tmdbId: number | null; tvdbId: number | null; title: string; year: number | null; seasons: number[]; note: string | null; status: "pending" | "approved" | "rejected" | "available"; itemId: string | null; cleanupDays: number | null; createdAt: number;
 }
@@ -144,7 +145,7 @@ function UserRequests({ data, canRequest }: { data: ReturnType<typeof useApi<{ r
                 return (
                   <div key={`${result.ids.tmdb ?? result.ids.tvdb ?? result.title}-${result.title}`} className="col" style={{ gap: 6 }}>
                     <div className="poster" onClick={open} style={{ cursor: "pointer" }} title={result.inLibrary ? `${result.title} is already in the library` : `Request ${result.title}`}>
-                      {result.poster ? <img src={result.poster} alt="" loading="lazy" /> : <div className="placeholder">{result.title}</div>}
+                      {result.poster ? <img src={imageSrc(result.poster)} alt="" loading="lazy" /> : <div className="placeholder">{result.title}</div>}
                       {result.inLibrary && <div className="poster-badges"><Badge tone="ok">In library</Badge></div>}
                       <div className="poster-meta"><div className="poster-title truncate">{result.title}</div><div className="poster-sub">{result.year ?? ""}</div></div>
                     </div>

@@ -94,13 +94,14 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
     return c.music.catalog.listTracks({ artistId: id, ...query });
   });
   app.get("/music/artists/:id/top-tracks", async (req) => {
-    guard(req, "readonly"); const { id } = req.params as { id: string }; const query = parse(z.object({ limit: z.coerce.number().int().min(1).max(100).default(50) }), req.query ?? {});
-    return c.music.artistDiscovery.topTracks(id, query.limit);
+    guard(req, "readonly"); const { id } = req.params as { id: string };
+    const query = parse(z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), refresh: z.enum(["true", "false"]).optional() }), req.query ?? {});
+    return c.music.artistDiscovery.topTracks(id, query.limit, query.refresh === "true");
   });
   app.get("/music/artists/:id/songs", async (req) => {
     guard(req, "readonly"); const { id } = req.params as { id: string };
-    const query = parse(z.object({ query: z.string().min(1).max(200), limit: z.coerce.number().int().min(1).max(50).default(25) }), req.query ?? {});
-    return c.music.artistDiscovery.searchSongs(id, query.query, query.limit);
+    const query = parse(z.object({ query: z.string().min(1).max(200), limit: z.coerce.number().int().min(1).max(50).default(25), refresh: z.enum(["true", "false"]).optional() }), req.query ?? {});
+    return c.music.artistDiscovery.searchSongs(id, query.query, query.limit, query.refresh === "true");
   });
   app.get("/music/artists/:id/image", async (req, reply) => {
     guard(req, "readonly"); const { id } = req.params as { id: string }; const bytes = await c.music.artwork.getArtistImage(id);
@@ -108,7 +109,9 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
     reply.header("content-type", detectImageType(bytes)); reply.header("cache-control", "private, max-age=86400"); return reply.send(bytes);
   });
   app.get("/music/artists/:id/discography", async (req) => {
-    guard(req, "admin"); const { id } = req.params as { id: string }; return c.music.artistDiscography(id);
+    guard(req, "admin"); const { id } = req.params as { id: string };
+    const query = parse(z.object({ refresh: z.enum(["true", "false"]).optional() }), req.query ?? {});
+    return c.music.artistDiscography(id, query.refresh === "true");
   });
   app.post("/music/artists/:id/albums", async (req, reply) => {
     guard(req, "admin"); const { id } = req.params as { id: string };
@@ -441,8 +444,8 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
 
   app.get("/music/charts", async (req) => {
     guard(req, "admin");
-    const query = parse(z.object({ limit: z.coerce.number().int().min(1).max(50).default(20) }), req.query ?? {});
-    return c.music.acquisition.charts(query.limit);
+    const query = parse(z.object({ limit: z.coerce.number().int().min(1).max(50).default(20), refresh: z.enum(["true", "false"]).optional() }), req.query ?? {});
+    return c.music.acquisition.charts(query.limit, query.refresh === "true");
   });
   app.get("/music/monitor", async (req) => { guard(req, "admin"); return { settings: await c.music.acquisition.monitorSettings() }; });
   app.put("/music/monitor", async (req) => {

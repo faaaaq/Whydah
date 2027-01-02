@@ -5,6 +5,7 @@ import { IconCalendar, IconChevron, IconRefresh } from "../components/icons.js";
 import { Badge, ConfirmDialog, Empty, Loading, PageHead, Panel, useToast } from "../components/ui.js";
 import { usePersistedState } from "../usePersistedState.js";
 import { useLibraryKinds } from "../modules.js";
+import { imageSrc } from "../images.js";
 type Kind = "movie" | "series" | "anime";
 type ReleaseType = "theatrical" | "digital" | "physical";
 function isKindList(value: unknown): value is Kind[] {
@@ -136,7 +137,7 @@ export function CalendarPage({ canManage = true }: { canManage?: boolean }) {
         <div className="calendar-agenda">
           {selectedEvents.map((event, index) => (
             <button key={`${event.itemId}-${event.releaseType ?? "episode"}-${index}`} className="calendar-agenda-item" onClick={() => openItem(event)}>
-              <div className="calendar-agenda-poster">{event.poster ? <img src={event.poster} alt="" loading="lazy" /> : <span>{event.title.slice(0, 1)}</span>}</div>
+              <div className="calendar-agenda-poster">{event.poster ? <img src={imageSrc(event.poster)} alt="" loading="lazy" /> : <span>{event.title.slice(0, 1)}</span>}</div>
               <div className="calendar-agenda-time">
                 {event.timeKnown ? (<><strong>{eventTime(event)}</strong><span className="small dim">local time</span></>) : (<><strong>—</strong><span className="small dim">{event.kind === "movie" ? "release date" : "time not available"}</span></>)}
               </div>

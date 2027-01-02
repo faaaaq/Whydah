@@ -537,6 +537,10 @@ export const musicbrainzCache = sqliteTable("musicbrainz_cache", {
   body: s("body").notNull(), expiresAt: ts("expires_at").notNull(), createdAt: ts("created_at").notNull(),
 }, (t) => [index("musicbrainz_cache_expires").on(t.expiresAt)]);
 
+export const musicDiscoveryCache = sqliteTable("music_discovery_cache", {
+  key: pk("key"), payload: s("payload").notNull(), expiresAt: ts("expires_at").notNull(), createdAt: ts("created_at").notNull(),
+}, (t) => [index("music_discovery_cache_expires").on(t.expiresAt)]);
+
 export const musicbrainzProviderState = sqliteTable("musicbrainz_provider_state", {
   id: i("id").primaryKey(), cooldownUntil: ts("cooldown_until").notNull().default(0), message: s("message").notNull().default(""),
   updatedAt: ts("updated_at").notNull(),

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, useMutate } from "../api.js";
 import { Modal, useToast } from "./ui.js";
+import { imageSrc } from "../images.js";
 export interface RequestSearchResult {
   provider?: string; ids: { tmdb?: number; tvdb?: number; imdb?: string }; title: string; year?: number; poster?: string; overview?: string;
   kind: string; inLibrary?: boolean; libraryItemId?: string | null;
@@ -29,7 +30,7 @@ export function RequestModal({ result, kind, onClose, onRequested }: { result: R
       </>
     }>
       <div className="row" style={{ alignItems: "flex-start", gap: 14, marginBottom: 16 }}>
-        {result.poster && <img src={result.poster} alt="" style={{ width: 76, borderRadius: 6 }} />}
+        {result.poster && <img src={imageSrc(result.poster)} alt="" style={{ width: 76, borderRadius: 6 }} />}
         <div className="col" style={{ gap: 4 }}>
           <strong>{result.title}{result.year ? ` (${result.year})` : ""}</strong>
           <span className="small dim">{KIND_LABEL[kind] ?? kind}</span>

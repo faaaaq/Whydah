@@ -5,6 +5,7 @@ import { navigate } from "../App.js";
 import { Badge, Empty, Loading, Modal, Panel } from "./ui.js";
 import { RequestModal, type RequestSearchResult } from "./RequestModal.js";
 import { AddItemModal } from "../pages/AddItem.js";
+import { imageSrc } from "../images.js";
 export interface CastMember { tmdbPersonId?: number; name: string; character?: string; order: number; profileUrl?: string; }
 export interface CrewMember { tmdbPersonId?: number; name: string; job: string; department?: string; profileUrl?: string; }
 export interface TitleCredits { cast: CastMember[]; crew: CrewMember[]; }
@@ -21,7 +22,7 @@ function initials(name: string): string {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]!.toUpperCase()).join("");
 }
 export function Avatar({ name, url, size = 56 }: { name: string; url?: string; size?: number }) {
-  return url ? <img className="person-avatar" src={url} alt="" loading="lazy" style={{ width: size, height: size }} />
+  return url ? <img className="person-avatar" src={imageSrc(url)} alt="" loading="lazy" style={{ width: size, height: size }} />
     : <span className="person-avatar placeholder" style={{ width: size, height: size, fontSize: Math.max(11, size / 4) }}>{initials(name)}</span>;
 }
 export function CastSection({ itemId, canManage = true, canRequest = false }: { itemId: string; canManage?: boolean; canRequest?: boolean }) {
@@ -101,7 +102,7 @@ export function TitleDetailsModal({ result, canManage = false, canRequest = fals
           : (
             <div className="col" style={{ gap: 16 }}>
               <div className="row" style={{ alignItems: "flex-start", gap: 18 }}>
-                {poster ? <img src={poster} alt="" style={{ width: 130, borderRadius: 8, boxShadow: "var(--shadow-2)" }} /> : <div style={{ width: 130, height: 195, borderRadius: 8, background: "var(--surface-2)" }} />}
+                {poster ? <img src={imageSrc(poster)} alt="" style={{ width: 130, borderRadius: 8, boxShadow: "var(--shadow-2)" }} /> : <div style={{ width: 130, height: 195, borderRadius: 8, background: "var(--surface-2)" }} />}
                 <div className="col" style={{ gap: 6, minWidth: 0 }}>
                   <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "baseline" }}>
                     <strong style={{ fontSize: 18 }}>{title}</strong>{year ? <span className="dim">({year})</span> : null}
@@ -156,7 +157,7 @@ export function RecommendationsSection({ itemId, canManage = true, canRequest = 
       <div className="cast-row">
         {recs.data.slice(0, 15).map((rec) => (
           <button key={`${rec.ids.tmdb ?? rec.ids.tvdb}-${rec.title}`} className="cast-card" style={{ flexBasis: 100, width: 100 }} onClick={() => setDetails(rec)} title={`View ${rec.title}`}>
-            {rec.poster ? <img src={rec.poster} alt="" loading="lazy" style={{ width: 84, aspectRatio: "2 / 3", objectFit: "cover", borderRadius: 6 }} /> : <span className="person-credit-placeholder">{rec.title}</span>}
+            {rec.poster ? <img src={imageSrc(rec.poster)} alt="" loading="lazy" style={{ width: 84, aspectRatio: "2 / 3", objectFit: "cover", borderRadius: 6 }} /> : <span className="person-credit-placeholder">{rec.title}</span>}
             <span className="cast-name truncate">{rec.title}</span>
             <span className="cast-role">{rec.year ?? ""}</span>
           </button>
@@ -211,7 +212,7 @@ export function PersonModal({ tmdbId, onClose, canManage = true, canRequest = fa
                 <div className="person-credits">
                   {(showAll[section.id] ? section.credits : section.credits.slice(0, 12)).map((credit) => (
                     <button key={`${credit.mediaType}-${credit.tmdbId}`} className="person-credit" onClick={() => openCredit(credit)} title={credit.title}>
-                      {credit.poster ? <img src={credit.poster} alt="" loading="lazy" /> : <span className="person-credit-placeholder">{credit.title}</span>}
+                      {credit.poster ? <img src={imageSrc(credit.poster)} alt="" loading="lazy" /> : <span className="person-credit-placeholder">{credit.title}</span>}
                       <span className="person-credit-title truncate">{credit.title}</span>
                       <span className="person-credit-sub truncate">{[credit.year, credit.character].filter(Boolean).join(" · ")}</span>
                       {credit.inLibrary && <span className="person-credit-owned">In library</span>}

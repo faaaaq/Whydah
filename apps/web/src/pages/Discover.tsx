@@ -3,6 +3,7 @@ import { api, useApi, useMutate } from "../api.js";
 import { IconPlus, IconSearch, IconSparkles, IconX } from "../components/icons.js";
 import { Badge, Empty, Loading, PageHead, Panel, Spinner, Tabs, useDebounced } from "../components/ui.js";
 import { Avatar, PersonModal, TitleDetailsModal, type PersonSearchResult } from "../components/People.js";
+import { imageSrc } from "../images.js";
 interface Result {
   provider: string; ids: { tmdb?: number; tvdb?: number; imdb?: string }; title: string; originalTitle?: string; year?: number; overview?: string; poster?: string; kind: string; popularity?: number; rating?: number; inLibrary?: boolean; libraryItemId?: string | null;
 }
@@ -112,7 +113,7 @@ export function DiscoverPage({ canManage = true, canRequest = false }: { canMana
           return (
             <div key={`${r.provider}-${key}-${r.title}`} className="col" style={{ gap: 6, opacity: ignoredTitle ? 0.45 : 1 }}>
               <div className="poster" onClick={() => openDetails(r)} title={`View ${r.title}`}>
-                {r.poster ? <img src={r.poster} alt="" loading="lazy" /> : <div className="placeholder">{r.title}</div>}
+                {r.poster ? <img src={imageSrc(r.poster)} alt="" loading="lazy" /> : <div className="placeholder">{r.title}</div>}
                 {r.inLibrary ? (<div className="poster-badges"><Badge tone="ok">In library</Badge></div>) : canManage ? (<div className="poster-badges"><Badge><IconPlus size={10} /></Badge></div>) : null}
                 {canManage && r.ids.tmdb && (
                   <button className="poster-ignore" title={ignoredTitle ? "Unhide on Discover" : "Hide on Discover"} onClick={(event) => { event.stopPropagation(); ignore.mutate({ tmdbId: r.ids.tmdb!, kind: r.kind, ignored: ignoredTitle }); }}><IconX size={10} /></button>

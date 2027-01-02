@@ -660,8 +660,8 @@ func (s *Service) LoadAlbumFromMusicBrainz(ctx context.Context, artistID, releas
 }
 
 // ArtistDiscography mirrors artistDiscography.
-func (s *Service) ArtistDiscography(ctx context.Context, artistID string) (DiscographyResult, error) {
-	return s.Discography.List(ctx, artistID)
+func (s *Service) ArtistDiscography(ctx context.Context, artistID string, force ...bool) (DiscographyResult, error) {
+	return s.Discography.List(ctx, artistID, force...)
 }
 
 // AddAlbumFromTidal mirrors addAlbumFromTidal.

@@ -3,6 +3,7 @@ import { api, useApi, useMutate } from "../api.js";
 import { IconSearch } from "../components/icons.js";
 import { Badge, Modal, Spinner, useDebounced, useToast } from "../components/ui.js";
 import { useLibraryKind, useModuleEnabled } from "../modules.js";
+import { imageSrc } from "../images.js";
 interface SearchResult {
   provider: string; ids: { tmdb?: number; tvdb?: number; imdb?: string }; title: string; originalTitle?: string; year?: number; overview?: string; poster?: string; kind: string;
 }
@@ -86,7 +87,7 @@ export function AddItemModal({ kind, initial, onClose, onAdded }: { kind: "movie
       {selected ? (
         <div className="col" style={{ gap: 16 }}>
           <div className="row" style={{ alignItems: "flex-start", gap: 16 }}>
-            {selected.poster && <img src={selected.poster} alt="" style={{ width: 96, borderRadius: 6 }} />}
+            {selected.poster && <img src={imageSrc(selected.poster)} alt="" style={{ width: 96, borderRadius: 6 }} />}
             <div className="col" style={{ gap: 4 }}>
               <strong>{selected.title} {selected.year ? `(${selected.year})` : ""}</strong>
               {selected.originalTitle && selected.originalTitle !== selected.title && <span className="small muted">{selected.originalTitle}</span>}
@@ -161,7 +162,7 @@ export function AddItemModal({ kind, initial, onClose, onAdded }: { kind: "movie
           {(search.data ?? []).length === 0 && debounced.length >= 2 && !search.isFetching && (<div className="empty small">No metadata results. Check the metadata provider key in Settings → Metadata.</div>)}
           {(search.data ?? []).map((r) => (
             <button key={`${r.provider}-${r.ids.tmdb ?? r.ids.tvdb}`} className="list-row" style={{ background: "none", border: "none", borderBottom: "1px solid var(--border)", textAlign: "left", cursor: "pointer", color: "inherit", width: "100%" }} onClick={() => setSelected(r)}>
-              {r.poster ? <img src={r.poster} alt="" style={{ width: 34, height: 51, objectFit: "cover", borderRadius: 4 }} /> : <div style={{ width: 34, height: 51, background: "var(--surface-2)", borderRadius: 4 }} />}
+              {r.poster ? <img src={imageSrc(r.poster)} alt="" style={{ width: 34, height: 51, objectFit: "cover", borderRadius: 4 }} /> : <div style={{ width: 34, height: 51, background: "var(--surface-2)", borderRadius: 4 }} />}
               <div className="col" style={{ minWidth: 0 }}>
                 <span>{r.title} {r.year ? <span className="dim">({r.year})</span> : null}</span>
                 {r.originalTitle && r.originalTitle !== r.title && <span className="small dim truncate">{r.originalTitle}</span>}

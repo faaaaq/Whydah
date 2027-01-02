@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useDocumentTitle } from "../page-title.js";
 import { api, formatTrackDuration, useApi, useMutate } from "../api.js";
 import { navigate } from "../App.js";
@@ -58,6 +59,18 @@ export function MusicArtistPage({ id, canManage }: { id: string; canManage: bool
     { invalidate: [["music", "acquisitions"]], onSuccess: (result) => { const count = (result as { job?: { trackCount?: number } }).job?.trackCount ?? 0; toast("ok", `Queued ${count} track${count === 1 ? "" : "s"} for download`); }, onError: (e) => toast("error", e.message) },
   );
   const discography = useApi<DiscographyResult>(["music", "discography", id], canManage ? `/music/artists/${id}/discography` : null);
+  const queryClient = useQueryClient();
+  const refreshDiscovery = useMutate(
+    async () => {
+      const [discographyResult, topResult] = await Promise.all([
+        api<DiscographyResult>(`/music/artists/${id}/discography?refresh=true`),
+        api<{ artistName: string; provider: string; tracks: ArtistTopTrack[]; message: string }>(`/music/artists/${id}/top-tracks?limit=50&refresh=true`),
+      ]);
+      queryClient.setQueryData(["music", "discography", id], discographyResult);
+      queryClient.setQueryData(["music", "artist-top", id], topResult);
+    },
+    { onSuccess: () => toast("ok", "Discovery refreshed"), onError: (e) => toast("error", e.message) },
+  );
   const addAlbum = useMutate(
     (album: DiscographyAlbum) => api(`/music/artists/${id}/albums`, { method: "POST", body: album.source === "tidal" ? { tidalId: album.tidalId } : { musicbrainzId: album.musicbrainzId } }),
     { invalidate: [["music"]], onSuccess: (result) => { const created = (result as { created?: boolean }).created; toast("ok", created === false ? "Catalog album updated" : "Album and tracks loaded"); }, onError: (e) => toast("error", e.message) },
@@ -88,7 +101,7 @@ export function MusicArtistPage({ id, canManage }: { id: string; canManage: bool
         {playable.length > 0 && <button className="btn primary" onClick={() => player.playQueue(playable, 0)}><IconPlay size={14} /> Play tracks</button>}
         {playable.length > 0 && <button className="btn" onClick={() => player.playQueue(playable, 0, { shuffle: true })}>Shuffle</button>}
         {canManage && (<>
-          <button className="btn" onClick={() => { void artist.refetch(); void discography.refetch(); }}><IconRefresh size={14} /> Refresh</button>
+          <button className="btn" disabled={refreshDiscovery.isPending} onClick={() => { void artist.refetch(); refreshDiscovery.mutate(undefined); }}><IconRefresh size={14} /> Refresh</button>
           <button className="btn" disabled={refreshMeta.isPending} onClick={() => refreshMeta.mutate(undefined)} title={isLocalArtist ? "Match this local artist and its catalog albums to MusicBrainz" : "Refresh artist and catalog albums from MusicBrainz"}><IconRefresh size={14} /> {isLocalArtist ? "Match to MusicBrainz" : "Update metadata"}</button>
           <button className="btn danger" onClick={() => setConfirmDelete(true)}><IconTrash size={14} /> Remove</button>
         </>)}

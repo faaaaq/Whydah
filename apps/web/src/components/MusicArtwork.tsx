@@ -9,22 +9,23 @@ export async function getMusicMediaToken(force = false): Promise<MediaToken> {
   }
   return pending;
 }
-export function useMusicMediaToken(): string | null {
-  const [token, setToken] = useState<string | null>(() => (cached && cached.expiresAt > Date.now() ? cached.token : null));
-  useEffect(() => {
-    let active = true;
-    void getMusicMediaToken().then((result) => { if (active) setToken(result.token); }).catch(() => undefined);
-    return () => { active = false; };
-  }, []);
-  return token;
-}
 export function musicMediaUrl(path: string, token: string | null): string {
   if (!token) return path;
   return `${path}${path.includes("?") ? "&" : "?"}stream_token=${encodeURIComponent(token)}`;
 }
+/**
+ * Music covers use the session cookie first so normal browsers get a stable,
+ * cacheable URL immediately. Only if that request fails do we fetch the
+ * stream token used by browsers that do not persist the session cookie.
+ */
 export function MusicArtwork({ path, alt = "", className, loading = "lazy" }: { path: string; alt?: string; className?: string; loading?: "eager" | "lazy"; }) {
-  const token = useMusicMediaToken(); const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [path, token]);
-  if (!token || failed) return null;
-  return <img className={className} src={musicMediaUrl(path, token)} alt={alt} loading={loading} onError={() => setFailed(true)} />;
+  const [token, setToken] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setToken(null); setFailed(false); }, [path]);
+  if (failed) return null;
+  const src = token ? musicMediaUrl(path, token) : path;
+  return <img className={className} src={src} alt={alt} loading={loading} onError={() => {
+    if (token) { setFailed(true); return; }
+    void getMusicMediaToken().then((result) => setToken(result.token)).catch(() => setFailed(true));
+  }} />;
 }

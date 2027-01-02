@@ -1,7 +1,9 @@
 package server
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +30,39 @@ type mediaServerAccountRow struct {
 	IdentityID     *string `json:"identityId"`
 	LinkedUserID   *string `json:"linkedUserId"`
 	LinkedUsername *string `json:"linkedUsername"`
+}
+
+type mediaAccountsCacheEntry struct {
+	accounts  []mediaServerAccount
+	expiresAt time.Time
+}
+
+const mediaAccountsCacheTTL = 5 * time.Minute
+
+func (s *Server) cachedMediaServerAccounts(key string) ([]mediaServerAccount, bool) {
+	s.mediaAccountsMu.Lock()
+	defer s.mediaAccountsMu.Unlock()
+	entry, ok := s.mediaAccounts[key]
+	if !ok {
+		return nil, false
+	}
+	if !time.Now().Before(entry.expiresAt) {
+		delete(s.mediaAccounts, key)
+		return nil, false
+	}
+	return append([]mediaServerAccount(nil), entry.accounts...), true
+}
+
+func (s *Server) cacheMediaServerAccounts(key string, accounts []mediaServerAccount) {
+	s.mediaAccountsMu.Lock()
+	defer s.mediaAccountsMu.Unlock()
+	if s.mediaAccounts == nil {
+		s.mediaAccounts = map[string]mediaAccountsCacheEntry{}
+	}
+	s.mediaAccounts[key] = mediaAccountsCacheEntry{
+		accounts:  append([]mediaServerAccount(nil), accounts...),
+		expiresAt: time.Now().Add(mediaAccountsCacheTTL),
+	}
 }
 
 func sortMediaAccounts(accounts []mediaServerAccount) {
@@ -106,68 +141,75 @@ func (s *Server) handleMediaServerAccounts(w http.ResponseWriter, r *http.Reques
 		return err
 	}
 	base := strings.TrimSuffix(urlValue, "/")
+	tokenHash := sha256.Sum256([]byte(token))
+	cacheKey := connectionID + "|" + provider + "|" + base + "|" + hex.EncodeToString(tokenHash[:])
 	accounts := []mediaServerAccount{}
-	switch provider {
-	case "jellyfin", "emby":
-		response, err := mediaGet(r.Context(), base+"/Users?api_key="+url.QueryEscape(token), resolveIP, map[string]string{"x-emby-token": token})
-		if err != nil {
-			return fail(err)
-		}
-		if !response.OK {
-			return fail(apierr.BadRequest(fmt.Sprintf("The media server rejected the request (%d)", response.StatusCode), nil))
-		}
-		var users []struct {
-			ID   string `json:"Id"`
-			Name string `json:"Name"`
-		}
-		if err := json.Unmarshal(response.Body, &users); err != nil {
-			return fail(err)
-		}
-		for _, user := range users {
-			if user.ID != "" && user.Name != "" {
-				accounts = append(accounts, mediaServerAccount{ProviderUserID: user.ID, Username: user.Name})
+	if cached, ok := s.cachedMediaServerAccounts(cacheKey); ok {
+		accounts = cached
+	} else {
+		switch provider {
+		case "jellyfin", "emby":
+			response, err := mediaGet(r.Context(), base+"/Users?api_key="+url.QueryEscape(token), resolveIP, map[string]string{"x-emby-token": token})
+			if err != nil {
+				return fail(err)
 			}
-		}
-	case "plex":
-		response, err := mediaGet(r.Context(), base+"/accounts?X-Plex-Token="+url.QueryEscape(token), resolveIP, map[string]string{"accept": "application/json"})
-		if err != nil {
-			return fail(err)
-		}
-		if !response.OK {
-			return fail(apierr.BadRequest(fmt.Sprintf("The media server rejected the request (%d)", response.StatusCode), nil))
-		}
-		type plexAccount struct {
-			ID    any     `json:"id"`
-			Name  *string `json:"name"`
-			Title *string `json:"title"`
-		}
-		var body struct {
-			MediaContainer struct {
-				Account []plexAccount `json:"Account"`
-				User    []plexAccount `json:"User"`
-			} `json:"MediaContainer"`
-		}
-		if err := json.Unmarshal(response.Body, &body); err != nil {
-			return fail(err)
-		}
-		raw := append([]plexAccount{}, body.MediaContainer.Account...)
-		raw = append(raw, body.MediaContainer.User...)
-		for _, account := range raw {
-			providerUserID := plexAccountID(account.ID)
-			username := ""
-			if account.Name != nil {
-				username = *account.Name
-			} else if account.Title != nil {
-				username = *account.Title
+			if !response.OK {
+				return fail(apierr.BadRequest(fmt.Sprintf("The media server rejected the request (%d)", response.StatusCode), nil))
 			}
-			if providerUserID != "" && username != "" {
-				accounts = append(accounts, mediaServerAccount{ProviderUserID: providerUserID, Username: username})
+			var users []struct {
+				ID   string `json:"Id"`
+				Name string `json:"Name"`
 			}
+			if err := json.Unmarshal(response.Body, &users); err != nil {
+				return fail(err)
+			}
+			for _, user := range users {
+				if user.ID != "" && user.Name != "" {
+					accounts = append(accounts, mediaServerAccount{ProviderUserID: user.ID, Username: user.Name})
+				}
+			}
+		case "plex":
+			response, err := mediaGet(r.Context(), base+"/accounts?X-Plex-Token="+url.QueryEscape(token), resolveIP, map[string]string{"accept": "application/json"})
+			if err != nil {
+				return fail(err)
+			}
+			if !response.OK {
+				return fail(apierr.BadRequest(fmt.Sprintf("The media server rejected the request (%d)", response.StatusCode), nil))
+			}
+			type plexAccount struct {
+				ID    any     `json:"id"`
+				Name  *string `json:"name"`
+				Title *string `json:"title"`
+			}
+			var body struct {
+				MediaContainer struct {
+					Account []plexAccount `json:"Account"`
+					User    []plexAccount `json:"User"`
+				} `json:"MediaContainer"`
+			}
+			if err := json.Unmarshal(response.Body, &body); err != nil {
+				return fail(err)
+			}
+			raw := append([]plexAccount{}, body.MediaContainer.Account...)
+			raw = append(raw, body.MediaContainer.User...)
+			for _, account := range raw {
+				providerUserID := plexAccountID(account.ID)
+				username := ""
+				if account.Name != nil {
+					username = *account.Name
+				} else if account.Title != nil {
+					username = *account.Title
+				}
+				if providerUserID != "" && username != "" {
+					accounts = append(accounts, mediaServerAccount{ProviderUserID: providerUserID, Username: username})
+				}
+			}
+		default:
+			return fail(apierr.BadRequest("Unsupported media server type", nil))
 		}
-	default:
-		return fail(apierr.BadRequest("Unsupported media server type", nil))
+		sortMediaAccounts(accounts)
+		s.cacheMediaServerAccounts(cacheKey, accounts)
 	}
-	sortMediaAccounts(accounts)
 	type identityRow struct {
 		id             string
 		userID         string

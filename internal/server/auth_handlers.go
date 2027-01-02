@@ -329,6 +329,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/library/{id}/credits", s.handle(s.handleLibraryCredits))
 	s.mux.HandleFunc("GET /api/v1/library/{id}/recommendations", s.handle(s.handleLibraryRecommendations))
 	s.mux.HandleFunc("GET /api/v1/library/{id}/franchise", s.handle(s.handleLibraryFranchise))
+	s.mux.HandleFunc("GET /api/v1/images", s.handle(s.handleCachedImage))
 	s.mux.HandleFunc("GET /api/v1/library/{id}/artwork", s.handle(s.handleArtworkList))
 	s.mux.HandleFunc("GET /api/v1/library/{id}/artwork/{kind}", s.handle(s.handleArtworkFile))
 	s.mux.HandleFunc("POST /api/v1/library/{id}/artwork", s.handle(s.handleArtworkSaveURL))

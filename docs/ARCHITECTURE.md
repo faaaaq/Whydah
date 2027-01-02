@@ -203,7 +203,8 @@ This is the anti-FFprobe-storm design. It is a **staged pipeline**, and each sta
 * **Failover:** provider chain per capability; if the primary is circuit-open or lacks data, try the next provider; never overwrite existing fields with empty values from a partial response (merge = fill-missing + explicit override).
 * **Supplementary release/schedule data:** TMDB movie payloads include regional `release_dates`, stored as separate theatrical/digital/physical timestamps. Episode air dates are date-only, so a background job looks up each series' network air time and IANA timezone on TVMaze and stores it on the item; the calendar applies that wall time to the date. TVMaze is a schedule supplement, not a metadata-provider failover source.
 * **Health metrics** persisted per provider: requests, cache hit rate, 429s, failures, latency p50/p95, last success. Exposed at `/api/v1/system/metadata/health` and on the dashboard.
-* **Artwork** is fetched on a separate low-priority queue, cached on disk (`artwork_cache` table + files), and content-addressed to avoid duplicate downloads.
+- **Artwork** is fetched on a separate low-priority queue, cached on disk (`artwork_cache` table + files), and content-addressed to avoid duplicate downloads. UI cover images go through `GET /api/v1/images?url=…`, which serves the disk cache with immutable browser caching so revisits do not refetch TMDB/TVDB. Maintenance cleanup prunes cached covers older than 180 days or beyond the 512 MiB byte budget.
+- **Discovery caches:** external music discovery responses (artist top tracks, song search, discography and charts) are cached in `music_discovery_cache` with short TTLs and leave local library/catalog state computed fresh on every request; explicit refresh actions bypass the cache. Media server account listings are cached in memory for 5 minutes so opening People or the import modal does not re-query Plex/Jellyfin/Emby every time.
 
 ---
 

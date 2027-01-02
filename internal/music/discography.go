@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/faaaaq/whydah/internal/apierr"
 	"github.com/faaaaq/whydah/internal/db"
@@ -55,6 +56,18 @@ type DiscographyService struct {
 	Brainz  *MusicBrainzClient
 	Tidal   TidalDiscographyAccess
 	Logger  *slog.Logger
+}
+
+type discographyExternal struct {
+	MbAlbums    []MbAlbum          `json:"mbAlbums"`
+	TidalAlbums []TidalAlbumSummary `json:"tidalAlbums"`
+	MbSource    map[string]any     `json:"mbSource"`
+	TidalSource map[string]any     `json:"tidalSource"`
+}
+
+func discographySourceBool(source map[string]any, field string) bool {
+	value, _ := source[field].(bool)
+	return value
 }
 
 func discographyTitlesMatch(left, right string) bool {
@@ -281,7 +294,7 @@ func chooseTidalArtist(ctx context.Context, access TidalDiscographyAccess, artis
 }
 
 // List mirrors MusicDiscographyService.list.
-func (s *DiscographyService) List(ctx context.Context, artistID string) (DiscographyResult, error) {
+func (s *DiscographyService) List(ctx context.Context, artistID string, force ...bool) (DiscographyResult, error) {
 	row, err := queryMapOne(ctx, s.DB, `SELECT * FROM music_artists WHERE id = ?`, artistID)
 	if err != nil {
 		return DiscographyResult{}, err
@@ -298,71 +311,100 @@ func (s *DiscographyService) List(ctx context.Context, artistID string) (Discogr
 	if err != nil {
 		return DiscographyResult{}, err
 	}
-	mbSource := map[string]any{"attempted": false, "ok": false, "message": ""}
-	tidalSource := map[string]any{"connected": false, "attempted": false, "ok": false, "artistId": "", "artistName": "", "message": ""}
-	mbAlbums := []MbAlbum{}
-	if IsGenuineMusicBrainzID(artist.MusicBrainzID) {
-		mbSource["attempted"] = true
-		albums, err := s.Brainz.GetArtistReleaseGroups(ctx, artist.MusicBrainzID)
-		if err != nil {
-			message := "MusicBrainz unavailable: "
-			var mbErr *MusicBrainzError
-			if errorsAsMusicBrainz(err, &mbErr) {
-				message += mbErr.Message
-			} else {
-				message += err.Error()
-			}
-			mbSource["message"] = message
-		} else {
-			mbAlbums = albums
-			mbSource["ok"] = true
-			word := "s"
-			if len(mbAlbums) == 1 {
-				word = ""
-			}
-			mbSource["message"] = "MusicBrainz returned " + strconv.Itoa(len(mbAlbums)) + " release group" + word + "."
-		}
-	} else {
-		mbSource["message"] = "Local tag-derived identity — not matched to MusicBrainz."
-	}
-	tidalAlbums := []TidalAlbumSummary{}
-	if s.Tidal == nil {
-		tidalSource["message"] = "TIDAL discography requires the native TIDAL connection."
-	} else {
+	tidalConnected := false
+	tidalMessage := ""
+	if s.Tidal != nil {
 		connected, message, statusErr := s.Tidal.Status(ctx)
 		if statusErr != nil {
 			connected = false
 			message = "TIDAL status failed: " + statusErr.Error()
 		}
-		tidalSource["connected"] = connected
-		if !connected {
-			if message == "" {
-				message = "TIDAL is not connected."
-			}
-			tidalSource["message"] = message
-		} else {
-			tidalSource["attempted"] = true
-			chosen, chosenMessage := chooseTidalArtist(ctx, s.Tidal, artist, catalogRows)
-			if chosen == nil {
-				tidalSource["message"] = chosenMessage
-			} else {
-				tidalSource["artistId"] = chosen.ID
-				tidalSource["artistName"] = chosen.Name
-				albums, err := s.Tidal.ArtistAlbums(ctx, chosen.ID)
-				if err != nil {
-					tidalSource["message"] = "TIDAL discography unavailable: " + err.Error()
+		tidalConnected = connected
+		tidalMessage = message
+	}
+	tidalKey := "no-tidal"
+	if tidalConnected {
+		tidalKey = "tidal"
+	}
+	key := "discography:" + artistID + ":" + artist.MusicBrainzID + ":" + artist.Name + ":" + tidalKey
+	external, err := discoveryCache(ctx, s.DB, key, len(force) > 0 && force[0], func(value discographyExternal) time.Duration {
+		mbFailed := discographySourceBool(value.MbSource, "attempted") && !discographySourceBool(value.MbSource, "ok")
+		tidalFailed := discographySourceBool(value.TidalSource, "attempted") && !discographySourceBool(value.TidalSource, "ok")
+		if mbFailed && tidalFailed {
+			return musicDiscoveryEmptyTTL
+		}
+		return musicDiscoveryDiscographyTTL
+	}, func() (discographyExternal, error) {
+		mbSource := map[string]any{"attempted": false, "ok": false, "message": ""}
+		tidalSource := map[string]any{"connected": false, "attempted": false, "ok": false, "artistId": "", "artistName": "", "message": ""}
+		mbAlbums := []MbAlbum{}
+		if IsGenuineMusicBrainzID(artist.MusicBrainzID) {
+			mbSource["attempted"] = true
+			albums, err := s.Brainz.GetArtistReleaseGroups(ctx, artist.MusicBrainzID)
+			if err != nil {
+				message := "MusicBrainz unavailable: "
+				var mbErr *MusicBrainzError
+				if errorsAsMusicBrainz(err, &mbErr) {
+					message += mbErr.Message
 				} else {
-					tidalAlbums = dedupeTidalAlbums(albums)
-					tidalSource["ok"] = true
-					word := "s"
-					if len(tidalAlbums) == 1 {
-						word = ""
+					message += err.Error()
+				}
+				mbSource["message"] = message
+			} else {
+				mbAlbums = albums
+				mbSource["ok"] = true
+				word := "s"
+				if len(mbAlbums) == 1 {
+					word = ""
+				}
+				mbSource["message"] = "MusicBrainz returned " + strconv.Itoa(len(mbAlbums)) + " release group" + word + "."
+			}
+		} else {
+			mbSource["message"] = "Local tag-derived identity — not matched to MusicBrainz."
+		}
+		tidalAlbums := []TidalAlbumSummary{}
+		if s.Tidal == nil {
+			tidalSource["message"] = "TIDAL discography requires the native TIDAL connection."
+		} else {
+			tidalSource["connected"] = tidalConnected
+			if !tidalConnected {
+				message := tidalMessage
+				if message == "" {
+					message = "TIDAL is not connected."
+				}
+				tidalSource["message"] = message
+			} else {
+				tidalSource["attempted"] = true
+				chosen, chosenMessage := chooseTidalArtist(ctx, s.Tidal, artist, catalogRows)
+				if chosen == nil {
+					tidalSource["message"] = chosenMessage
+				} else {
+					tidalSource["artistId"] = chosen.ID
+					tidalSource["artistName"] = chosen.Name
+					albums, err := s.Tidal.ArtistAlbums(ctx, chosen.ID)
+					if err != nil {
+						tidalSource["message"] = "TIDAL discography unavailable: " + err.Error()
+					} else {
+						tidalAlbums = dedupeTidalAlbums(albums)
+						tidalSource["ok"] = true
+						word := "s"
+						if len(tidalAlbums) == 1 {
+							word = ""
+						}
+						tidalSource["message"] = "TIDAL returned " + strconv.Itoa(len(tidalAlbums)) + " album" + word + " for " + chosen.Name + "."
 					}
-					tidalSource["message"] = "TIDAL returned " + strconv.Itoa(len(tidalAlbums)) + " album" + word + " for " + chosen.Name + "."
 				}
 			}
 		}
+		return discographyExternal{MbAlbums: mbAlbums, TidalAlbums: tidalAlbums, MbSource: mbSource, TidalSource: tidalSource}, nil
+	})
+	if err != nil {
+		return DiscographyResult{}, err
 	}
+	mbAlbums := external.MbAlbums
+	tidalAlbums := external.TidalAlbums
+	mbSource := external.MbSource
+	tidalSource := external.TidalSource
 	usedTidal := map[string]bool{}
 	albums := []DiscographyAlbum{}
 	for _, mb := range mbAlbums {

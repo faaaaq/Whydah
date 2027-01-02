@@ -450,7 +450,7 @@ func (s *Server) handleMusicCharts(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	result, err := s.musicSvc.Acquisition.Charts(r.Context(), limit)
+	result, err := s.musicSvc.Acquisition.Charts(r.Context(), limit, musicQueryRefresh(r))
 	if err != nil {
 		return err
 	}

@@ -544,6 +544,7 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
         await c.db.raw.run(`DELETE FROM announcements WHERE at < ?`, [cutoff(s.retention.announcementsDays)]);
         await c.db.raw.run(`DELETE FROM jobs WHERE status IN ('completed','cancelled') AND finished_at < ?`, [cutoff(s.jobs.historyRetentionDays)]);
         await c.db.raw.run(`DELETE FROM metadata_cache WHERE expires_at < ?`, [now - 7 * 86_400_000]);
+        await c.db.raw.run(`DELETE FROM music_discovery_cache WHERE expires_at < ?`, [now]);
         await c.db.raw.run(`DELETE FROM file_history WHERE at < ?`, [cutoff(s.retention.fileHistoryDays)]);
         await c.db.raw.run(`DELETE FROM events_outbox WHERE processed_at IS NOT NULL AND processed_at < ?`, [cutoff(7)]);
         await c.db.raw.run(`DELETE FROM sessions WHERE expires_at < ?`, [now]);
@@ -554,7 +555,11 @@ export function registerJobs(c: Container): JobDefinition<never>[] {
           const info = await stat(dir).catch(() => null);
           if (info && now - info.mtimeMs > 7 * 86_400_000) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
         }
-        return { ok: true };
+        const imageCache = await c.imageCache.prune().catch((err) => {
+          c.logger.warn({ err }, "image cache prune failed");
+          return { deleted: 0, freedBytes: 0 };
+        });
+        return { ok: true, imageCache };
       },
     },
     {

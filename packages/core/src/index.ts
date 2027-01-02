@@ -31,3 +31,4 @@ export * from "./subsonic/index.js";
 export * from "./notifications/providers.js"; export { NotificationService } from "./notifications/service.js";
 export * from "./automation/engine.js";
 export { StorageService } from "./storage/service.js"; export { ArtworkService } from "./artwork/service.js"; export type { ArtworkKind, OverlayOptions } from "./artwork/service.js";
+export { ImageCacheService, CACHED_IMAGE_HOSTS } from "./artwork/image-cache.js";

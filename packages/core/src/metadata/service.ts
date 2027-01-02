@@ -112,7 +112,7 @@ export class MetadataService {
     for (const provider of providers) {
       if (!provider.getArtwork) continue;
       try {
-        const images = await this.call<import("./types.js").ImageRef[]>(provider, "artwork", { ids, kind }, "refresh", () => provider.getArtwork!(ids, kind, signal), 24 * 60 * 60_000, signal);
+        const images = await this.call<import("./types.js").ImageRef[]>(provider, "artwork", { ids, kind }, "refresh", () => provider.getArtwork!(ids, kind, signal), (this.opts.ttlMinutes?.artwork ?? 43_200) * 60_000, signal);
         if (images.length > 0) return images;
       } catch (err) { this.opts.logger.warn({ provider: provider.id, err }, "artwork fetch failed"); }
     }

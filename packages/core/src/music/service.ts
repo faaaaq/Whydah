@@ -544,8 +544,8 @@ export class MusicService {
   }
 
   /** Returns the artist discography, merging MusicBrainz release groups with TIDAL albums when connected. */
-  async artistDiscography(artistId: string) {
-    return this.discography.list(artistId);
+  async artistDiscography(artistId: string, force = false) {
+    return this.discography.list(artistId, force);
   }
 
   /** Adds a TIDAL album and its tracks to the catalog for an existing artist. */

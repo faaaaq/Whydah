@@ -5,6 +5,7 @@ import { navigate } from "../App.js";
 import { MediaServersPanel } from "../components/MediaServersPanel.js";
 import { Badge, Empty, Loading, PageHead, Panel, Progress, Stat, Tabs, TimeAgo } from "../components/ui.js";
 import { WATCHING_VIEWS, watchingPath, type WatchingView } from "../navigation.js";
+import { imageSrc } from "../images.js";
 interface SessionTrack { codec: string | null; language: string | null; title: string | null; channels?: number | null; layout?: string | null; bitrate?: number | null; external?: boolean; default?: boolean; }
 interface SessionInfo {
   device: string | null; client: string | null; appVersion: string | null; remote: string | null; playMethod: string | null; bitrate: number | null; container: string | null; audioStreamIndex: number | null; subtitleStreamIndex: number | null;
@@ -101,7 +102,7 @@ function NowPlaying({ data, viewer }: { data: PlaybackQuery; viewer: string }) {
               const videoLabel = video ? [video.codec?.toUpperCase(), video.width && video.height ? `${video.width}×${video.height}` : null, video.range, formatBitrate(video.bitrate)].filter(Boolean).join(" · ") : null;
               return (
                 <button key={entry.id} className="session-row" onClick={() => navigate(itemPath(entry))}>
-                  {entry.poster ? <img src={entry.poster} alt="" style={{ width: 46, height: 69, objectFit: "cover", borderRadius: 5 }} /> : <div style={{ width: 46, height: 69, background: "var(--surface-2)", borderRadius: 5 }} />}
+                  {entry.poster ? <img src={imageSrc(entry.poster)} alt="" style={{ width: 46, height: 69, objectFit: "cover", borderRadius: 5 }} /> : <div style={{ width: 46, height: 69, background: "var(--surface-2)", borderRadius: 5 }} />}
                   <div className="col" style={{ flex: 1, gap: 4, minWidth: 0 }}>
                     <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
                       <strong>{entry.title}</strong>
@@ -244,7 +245,7 @@ function WatchStatsView({ stats, loading, error }: { stats?: WatchStats; loading
             <tbody>
               {stats.top.map((item) => (
                 <tr key={item.itemId} style={{ cursor: "pointer" }} onClick={() => navigate(itemPath(item))}>
-                  <td><div className="row" style={{ gap: 8 }}>{item.poster ? <img src={item.poster} alt="" style={{ width: 30, height: 45, objectFit: "cover", borderRadius: 3 }} /> : null}<span style={{ fontWeight: 500 }}>{item.title}</span></div></td>
+                  <td><div className="row" style={{ gap: 8 }}>{item.poster ? <img src={imageSrc(item.poster)} alt="" style={{ width: 30, height: 45, objectFit: "cover", borderRadius: 3 }} /> : null}<span style={{ fontWeight: 500 }}>{item.title}</span></div></td>
                   <td><Badge>{KIND_LABEL[item.kind] ?? item.kind}</Badge></td>
                   <td className="right num">{item.plays}</td>
                   <td className="right num">{formatMinutes(item.minutes)}</td>

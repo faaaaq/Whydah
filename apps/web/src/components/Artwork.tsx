@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, apiUpload, useApi } from "../api.js";
 import { Badge, Empty, Loading, Modal, useToast } from "./ui.js";
+import { imageSrc } from "../images.js";
 interface ArtworkOption { url: string; type: "poster" | "fanart" | string; language?: string; width?: number; height?: number; }
 interface ArtworkResponse { overrides: { kind: "poster" | "fanart"; url: string; updatedAt: number }[]; options: ArtworkOption[]; }
 export function ArtworkModal({ itemId, onClose }: { itemId: string; onClose: () => void }) {
@@ -54,7 +55,7 @@ export function ArtworkModal({ itemId, onClose }: { itemId: string; onClose: () 
             <div className="artwork-grid">
               {options.map((option) => (
                 <button key={option.url} className={`artwork-option ${option.url === current?.url ? "active" : ""}`} onClick={() => void applyUrl(option.url)} disabled={busy} title={option.url}>
-                  <img src={option.url} alt="" loading="lazy" />{option.language && <Badge>{option.language}</Badge>}
+                  <img src={imageSrc(option.url)} alt="" loading="lazy" />{option.language && <Badge>{option.language}</Badge>}
                 </button>
               ))}
             </div>

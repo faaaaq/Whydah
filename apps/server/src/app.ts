@@ -7,6 +7,7 @@ import type { Container } from "./container.js";
 import { CSRF_HEADER, registerErrorHandler, SESSION_COOKIE } from "./http.js";
 import { authRoutes } from "./routes/auth.js";
 import { catalogRoutes } from "./routes/catalog.js";
+import { imageRoutes } from "./routes/images.js";
 import { configRoutes } from "./routes/config.js";
 import { systemRoutes } from "./routes/system.js";
 import { moduleRoutes } from "./routes/modules.js";
@@ -86,6 +87,7 @@ export async function buildApp(container: Container, opts: { logger?: boolean; s
   app.addHook("onRequest", async (req, reply) => {
     const path = req.url.split("?")[0]!;
     if (!path.startsWith("/api/")) return;
+    if (req.method === "GET" && path === "/api/v1/images") return;
     let sessionToken = req.cookies[SESSION_COOKIE] ?? (req.headers["x-whydah-session"] as string | undefined);
     if (!sessionToken && req.method === "GET" && isMusicMediaPath(path)) {
       const queryToken = new URL(req.url, "http://localhost").searchParams.get("stream_token");
@@ -112,7 +114,7 @@ export async function buildApp(container: Container, opts: { logger?: boolean; s
   });
   await app.register(async (api) => {
     api.get("/health", async () => ({ ok: true, uptimeMs: Date.now() - container.startedAt }));
-    await api.register(authRoutes); await api.register(catalogRoutes); await api.register(configRoutes); await api.register(systemRoutes); await api.register(moduleRoutes); await api.register(requestRoutes); await api.register(indexerRoutes); await api.register(downloadRoutes); await api.register(vpnRoutes); await api.register(importRoutes); await api.register(librarySyncRoutes); await api.register(proxyRoutes); await api.register(announceRoutes); await api.register(automationRoutes); await api.register(filesRoutes); await api.register(mediaFileRoutes); await api.register(playbackRoutes); await api.register(subtitleRoutes); await api.register(musicRoutes);
+    await api.register(authRoutes); await api.register(catalogRoutes); await api.register(imageRoutes); await api.register(configRoutes); await api.register(systemRoutes); await api.register(moduleRoutes); await api.register(requestRoutes); await api.register(indexerRoutes); await api.register(downloadRoutes); await api.register(vpnRoutes); await api.register(importRoutes); await api.register(librarySyncRoutes); await api.register(proxyRoutes); await api.register(announceRoutes); await api.register(automationRoutes); await api.register(filesRoutes); await api.register(mediaFileRoutes); await api.register(playbackRoutes); await api.register(subtitleRoutes); await api.register(musicRoutes);
   }, { prefix: "/api/v1" },);
   await app.register(subsonicRoutes);
   if (opts.serveStatic !== false) {

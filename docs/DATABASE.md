@@ -68,7 +68,8 @@ Naming: `snake_case`, all ids `text` (ULID) generated in app code, all timestamp
 | `schedules` | `id, job_type, cron, payload, enabled, last_run_at, next_run_at` |
 | `metadata_cache` | `id, provider, cache_key, payload(json), fetched_at, expires_at, etag` |
 | `metadata_request_stats` | `provider, window_start, count` — rate limiter persistence + health |
-| `artwork_cache` | `id, url_hash, url, path, content_type, size, fetched_at` |
+| `artwork_cache` | `id, url_hash, url, path, content_type, size, fetched_at` — maintenance prunes entries older than 180 days or beyond 512 MiB |
+| `music_discovery_cache` | `key, payload(json), expires_at, created_at` — short-lived cache for external artist top tracks, song searches, discographies and charts |
 | `events_outbox` | `id, at, type, payload, processed_at` — durable event bus for automation |
 | `backups` | `id, at, path, size, kind(db/config), status` |
 | `feature_flags` / settings for plugin registry | `plugins` table: `id, name, version, api_version, permissions, enabled, status, error` |

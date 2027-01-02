@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { api, useApi, useMutate } from "../api.js";
 import { IconPlay, IconRefresh } from "../components/icons.js";
 import { TidalSettings } from "../components/TidalSettings.js";
@@ -16,6 +17,14 @@ export function MusicDiscoverPage({ canManage }: { canManage: boolean }) {
   const [root, setRoot] = useState("");
   const roots = useApi<{ roots: Array<{ id: string; path: string }> }>(["music", "roots"], "/music/roots");
   const charts = useApi<{ tracks: ChartTrack[] }>(["music", "charts"], canManage ? "/music/charts?limit=20" : null);
+  const queryClient = useQueryClient();
+  const refreshCharts = useMutate(
+    async () => {
+      const result = await api<{ tracks: ChartTrack[] }>("/music/charts?limit=20&refresh=true");
+      queryClient.setQueryData(["music", "charts"], result);
+    },
+    { onSuccess: () => toast("ok", "Charts refreshed"), onError: (e) => toast("error", e.message) },
+  );
   const jobs = useApi<{ items: AcquisitionJob[]; total: number }>(["music", "acquisitions"], canManage ? "/music/acquisitions?limit=20" : null, { refetchInterval: 5000 });
   const monitor = useApi<{ settings: { enabled: boolean; intervalHours: number; nextRun: number; lastRun: number; lastError: string } }>(["music", "monitor"], canManage ? "/music/monitor" : null);
   const sources = useApi<{ items: Array<{ id: string; url: string; title: string; kind: string; provider: string; enabled: boolean; lastChecked: number; lastError: string }> }>(["music", "monitor-sources"], canManage ? "/music/monitor/sources" : null);
@@ -50,7 +59,7 @@ export function MusicDiscoverPage({ canManage }: { canManage: boolean }) {
   const [deleteSource, setDeleteSource] = useState<string | null>(null);
   return (<>
     <PageHead title="Music discover" sub="Download from public links or search, browse charts and monitor playlists" actions={
-      <div className="row" style={{ gap: 8 }}><button className="btn" onClick={() => { void charts.refetch(); void jobs.refetch(); }}><IconRefresh size={14} /> Refresh</button></div>
+      canManage ? (<div className="row" style={{ gap: 8 }}><button className="btn" disabled={refreshCharts.isPending} onClick={() => { refreshCharts.mutate(undefined); void jobs.refetch(); }}><IconRefresh size={14} /> Refresh</button></div>) : undefined
     } />
     <div className="col" style={{ gap: 16 }}>
       {canManage && (

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, useApi, useMutate, type LibraryItem } from "../api.js";
 import { navigate } from "../App.js";
+import { imageSrc } from "../images.js";
 import { IconPlus } from "../components/icons.js";
 import { Badge, ConfirmDialog, Empty, Loading, Modal, PageHead, Panel, useToast } from "../components/ui.js";
 interface Collection {
@@ -41,7 +42,7 @@ export function CollectionsPage({ canManage = true }: { canManage?: boolean }) {
         {collections.data!.map((collection) => (
           <Panel key={collection.id} title={collection.name} actions={canManage ? <button className="btn sm ghost" onClick={() => setRemoving(collection)}>Remove</button> : undefined}>
             <button className="collection-card" onClick={() => setOpen(collection)}>
-              {collection.posters.length > 0 && (<span className="collection-poster-grid">{collection.posters.map((poster) => <img key={poster} src={poster} alt="" loading="lazy" />)}</span>)}
+              {collection.posters.length > 0 && (<span className="collection-poster-grid">{collection.posters.map((poster) => <img key={poster} src={imageSrc(poster)} alt="" loading="lazy" />)}</span>)}
               <span className="collection-count">{collection.itemCount}</span>
               <span className="small muted">{collection.itemCount === 1 ? "title" : "titles"}</span>
               {collection.description && <span className="small dim collection-description">{collection.description}</span>}
@@ -86,7 +87,7 @@ function CollectionDetail({ collection, onClose }: { collection: Collection; onC
       {data.isLoading ? <Loading rows={3} /> : (data.data?.items ?? []).length === 0 ? <Empty title="Empty collection">Add titles from their item pages.</Empty> : (
         <div className="poster-grid">
           {data.data!.items.map((item) => {
-            const poster = (item.images ?? []).find((image: { type: string }) => image.type === "poster")?.url;
+            const poster = imageSrc((item.images ?? []).find((image: { type: string }) => image.type === "poster")?.url);
             return (
               <button key={item.id} className="poster" onClick={() => navigate(`/${item.kind === "movie" ? "movies" : item.kind === "anime" ? "anime" : "series"}/${item.id}`)}>
                 {poster ? <img src={poster} alt="" loading="lazy" /> : <div className="placeholder">{item.title}</div>}

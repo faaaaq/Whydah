@@ -60,6 +60,7 @@ Migrations 0033–0035 (`packages/core/drizzle/` and `pg/`):
 - `0037_music_ratings.sql` — half-star track ratings and playlist/track import metadata.
 - `0038_hot_path_indexes.sql` — hot-path indexes across library, episodes, downloads and activity.
 - `0039_music_tidal_discography.sql` — `tidal_id` on `music_albums` and `music_tracks` plus an album lookup index.
+- `0040_music_discovery_cache.sql` — `music_discovery_cache` TTL cache for external artist top tracks, song searches, discographies and charts.
 
 Files record `root` plus `relative_path` (unique together) and a `variant_role` (`primary`, `variant`, `archive`). Scan file observations live only on `music_scan_files`; review state is never added to `music_files`.
 
@@ -67,11 +68,11 @@ Files record `root` plus `relative_path` (unique together) and a `variant_role` 
 
 All routes are under `/api/v1` and disappear with 404 when the module is disabled. Reads require a session; mutations require an admin session or API key; non-admin scoped users can read/stream music.
 
-- Catalog — `GET /music/artists|albums|tracks`, `POST /music/artists`, `POST /music/artists/match`, `GET/DELETE /music/artists/:id`, `POST /music/artists/:id/albums` (`musicbrainzId` or `tidalId`, optional `acquire: true`), `POST /music/artists/:id/refresh`, `GET /music/artists/:id/image|tracks|discography|top-tracks|songs`, `GET/DELETE /music/albums/:id`, `POST /music/albums/:id/refresh|acquire`, `GET /music/albums/:id/cover`, `GET /music/metadata/artists|albums`, `GET/POST/DELETE /music/aliases`.
+- Catalog — `GET /music/artists|albums|tracks`, `POST /music/artists`, `POST /music/artists/match`, `GET/DELETE /music/artists/:id`, `POST /music/artists/:id/albums` (`musicbrainzId` or `tidalId`, optional `acquire: true`), `POST /music/artists/:id/refresh`, `GET /music/artists/:id/image|tracks|discography|top-tracks|songs` (discovery reads accept `refresh=true` to bypass the short-lived provider cache), `GET/DELETE /music/albums/:id`, `POST /music/albums/:id/refresh|acquire`, `GET /music/albums/:id/cover`, `GET /music/metadata/artists|albums`, `GET/POST/DELETE /music/aliases`.
 - Import — `GET/POST /music/scans`, `GET /music/scans/:id`, `POST /music/scans/:id/match-all|finalize|discover|fingerprint|register|skip|cancel|corrections`, `GET /music/scans/:id/corrections`.
 - Organize — `GET/POST /music/edits/preview|apply`, `GET /music/edits`, `GET /music/edits/:id`, `POST /music/edits/:id/rollback`.
 - Preferences & providers — `GET/PUT /music/preferences`, `GET/PUT/DELETE /music/acoustid`, `GET/PUT/DELETE /music/musicbrainz`, `GET/POST /music/tidal/status|verify|login|disconnect|quality`.
-- Acquisition — `GET/POST /music/acquisitions`, `GET /music/acquisitions/:id`, retries and acknowledge, `POST /music/albums/:id/acquire`, `POST /music/links/preview|links`, `GET /music/charts`, monitor endpoints, `POST /music/schedule/run`.
+- Acquisition — `GET/POST /music/acquisitions`, `GET /music/acquisitions/:id`, retries and acknowledge, `POST /music/albums/:id/acquire`, `POST /music/links/preview|links`, `GET /music/charts` (`refresh=true` bypasses the provider cache), monitor endpoints, `POST /music/schedule/run`.
 - Delivery — `GET/POST/PUT/DELETE /music/profiles`, conversions (`/music/conversions`), optimize preview/apply, cache stats/clear, stream/export, library playlists.
 - Roots — `GET /music/roots`; `POST /music/roots` adds an absolute music folder.
 

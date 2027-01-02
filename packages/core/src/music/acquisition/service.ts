@@ -13,9 +13,10 @@ import { normalizeArtistName, normalizeMatchName, primaryArtistName, isGenuineMu
 import { safeName } from "../organize.js";
 import { probeTags, verifyTagDocument, writeTags } from "../tags.js";
 import type { TagDocument, TagWriteFields } from "../types.js";
+import { cachedMusicDiscovery, MUSIC_DISCOVERY_TTL_MS } from "../cache.js";
 import { evaluateAudioCandidates, audioVersionQualifiers } from "./candidates.js";
 import { PriorityAudioSource } from "./chain.js";
-import { previewLink, fetchDeezerChart, detectLink, type LinkPreview, type PreviewTrack } from "./links.js";
+import { previewLink, fetchDeezerChart, detectLink, type LinkPreview, type PreviewTrack, type ChartTrack } from "./links.js";
 import { ExternalTidalProvider } from "./tidal-provider.js";
 import { TidalAudioSource, TidalClient, TidalError, type TidalAlbumDetail, type TidalAlbumSummary, type TidalArtistSummary, type TidalIntegrationData, type TidalStatus, type TidalStore, type TidalTrackSearchItem } from "./tidal.js";
 import { YouTubeAudioSource } from "./youtube.js";
@@ -559,8 +560,14 @@ export class MusicAcquisitionService {
     const albumArtist = String(data.albumArtist ?? "") || primaryArtistName(artistName) || artistName;
     return { title: String(data.title ?? ""), artist: artistName, album: String(data.album ?? "") || "Singles", albumArtist, year: data.year ?? null, trackNumber: Number(data.trackNumber ?? data.position ?? 1) || 1, discNumber: Number(data.discNumber ?? 1) || 1, durationMs: Number(data.durationMs ?? 0) || 0, coverUrl: String(data.coverUrl ?? ""), sourceUrl, searchQuery: String(data.searchQuery ?? `${artistName} ${data.title ?? ""}`).trim(), };
   }
-  async charts(limit = 20): Promise<{ tracks: Array<Record<string, unknown>> }> {
-    const chart = await fetchDeezerChart(limit);
+  async charts(limit = 20, force = false): Promise<{ tracks: Array<Record<string, unknown>> }> {
+    const chart = await cachedMusicDiscovery<ChartTrack[]>(
+      this.db,
+      `charts:${limit}`,
+      MUSIC_DISCOVERY_TTL_MS.charts,
+      force,
+      () => fetchDeezerChart(limit),
+    );
     const out: Array<Record<string, unknown>> = [];
     for (const track of chart) { const inLibrary = await this.isInLibrary(track.artist, track.title); out.push({ ...track, inLibrary }); }
     return { tracks: out };

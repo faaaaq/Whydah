@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1506,8 +1507,12 @@ func previewTrackToInput(track PreviewTrack) AcquireTrackInput {
 }
 
 // Charts mirrors charts.
-func (s *AcquisitionService) Charts(ctx context.Context, limit int) (map[string]any, error) {
-	chart, err := FetchDeezerChart(ctx, limit, LinkDeps{})
+func (s *AcquisitionService) Charts(ctx context.Context, limit int, force ...bool) (map[string]any, error) {
+	chart, err := discoveryCache(ctx, s.db(), "charts:"+strconv.Itoa(limit), len(force) > 0 && force[0], func([]ChartTrack) time.Duration {
+		return musicDiscoveryChartTTL
+	}, func() ([]ChartTrack, error) {
+		return FetchDeezerChart(ctx, limit, LinkDeps{})
+	})
 	if err != nil {
 		return nil, err
 	}

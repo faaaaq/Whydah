@@ -233,7 +233,7 @@ func TestArtistTopTracksAndSongSearch(t *testing.T) {
 		}
 		return jsonFetchResponse(req, 200, map[string]any{"data": []any{}}, ""), nil
 	}
-	itunesResult, err := (&ArtistDiscovery{DB: raw, Fetch: itunesFetch}).TopTracks(ctx, "artist1", 50)
+	itunesResult, err := (&ArtistDiscovery{DB: raw, Fetch: itunesFetch}).TopTracks(ctx, "artist1", 50, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestArtistTopTracksAndSongSearch(t *testing.T) {
 	}
 	emptyResult, err := (&ArtistDiscovery{DB: raw, Fetch: func(ctx context.Context, req *http.Request) (*http.Response, error) {
 		return jsonFetchResponse(req, 200, map[string]any{"data": []any{}, "results": []any{}}, ""), nil
-	}}).TopTracks(ctx, "artist1", 50)
+	}}).TopTracks(ctx, "artist1", 50, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +286,7 @@ func TestArtistTopTracksAndSongSearch(t *testing.T) {
 	}
 	fallbackResult, err := (&ArtistDiscovery{DB: raw, Fetch: deezerSongFetch, SearchTidalTracks: func(ctx context.Context, query string, limit int) ([]TidalTrackSearchItem, error) {
 		return nil, io.EOF
-	}}).SearchSongs(ctx, "artist1", "One", 25)
+	}}).SearchSongs(ctx, "artist1", "One", 25, true)
 	if err != nil {
 		t.Fatal(err)
 	}

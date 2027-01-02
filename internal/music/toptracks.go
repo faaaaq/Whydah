@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -64,6 +65,18 @@ type ArtistSongSearchResult struct {
 	Provider   string            `json:"provider"`
 	Tracks     []ArtistSongTrack `json:"tracks"`
 	Message    string            `json:"message"`
+}
+
+type artistSongProviderResult struct {
+	Provider string            `json:"provider"`
+	Tracks   []ArtistSongTrack `json:"tracks"`
+	Message  string            `json:"message"`
+}
+
+type artistTopTracksProviderResult struct {
+	Provider string           `json:"provider"`
+	Tracks   []ArtistTopTrack `json:"tracks"`
+	Message  string           `json:"message"`
 }
 
 func topTitleKey(title string) string { return NormalizeMatchName(StripFeaturedCredit(title)) }
@@ -431,7 +444,7 @@ func (d *ArtistDiscovery) deezerSongSearch(ctx context.Context, artistName, quer
 }
 
 // SearchSongs mirrors searchSongs.
-func (d *ArtistDiscovery) SearchSongs(ctx context.Context, artistID, query string, limit int) (ArtistSongSearchResult, error) {
+func (d *ArtistDiscovery) SearchSongs(ctx context.Context, artistID, query string, limit int, force ...bool) (ArtistSongSearchResult, error) {
 	row, err := queryMapOne(ctx, d.DB, `SELECT id, name FROM music_artists WHERE id = ?`, artistID)
 	if err != nil {
 		return ArtistSongSearchResult{}, err
@@ -451,27 +464,53 @@ func (d *ArtistDiscovery) SearchSongs(ctx context.Context, artistID, query strin
 	if capped > 50 {
 		capped = 50
 	}
+	key := "songs:" + artistID + ":" + strings.ToLower(trimmed) + ":" + strconv.Itoa(capped)
+	providerResult, err := discoveryCache(ctx, d.DB, key, len(force) > 0 && force[0], func(value artistSongProviderResult) time.Duration {
+		if len(value.Tracks) > 0 {
+			return musicDiscoverySearchTTL
+		}
+		return musicDiscoveryEmptyTTL
+	}, func() (artistSongProviderResult, error) {
+		provider := "none"
+		tracks := []ArtistSongTrack{}
+		if d.SearchTidalTracks != nil {
+			tracks = d.tidalSongSearch(ctx, artistName, trimmed, capped)
+			if len(tracks) > 0 {
+				provider = "tidal"
+			}
+		}
+		if len(tracks) == 0 {
+			tracks = d.deezerSongSearch(ctx, artistName, trimmed, capped)
+			if len(tracks) > 0 {
+				provider = "deezer"
+			}
+		}
+		if len(tracks) == 0 {
+			return artistSongProviderResult{Provider: provider, Tracks: []ArtistSongTrack{}, Message: `No songs found for "` + trimmed + `".`}, nil
+		}
+		label := "Deezer"
+		if provider == "tidal" {
+			label = "TIDAL"
+		}
+		plural := "s"
+		if len(tracks) == 1 {
+			plural = ""
+		}
+		return artistSongProviderResult{Provider: provider, Tracks: tracks, Message: "Found " + anyToString(int64(len(tracks))) + " song" + plural + " from " + label + "."}, nil
+	})
+	if err != nil {
+		return ArtistSongSearchResult{}, err
+	}
+	if len(providerResult.Tracks) == 0 {
+		return ArtistSongSearchResult{
+			ArtistID: artistID, ArtistName: artistName, Provider: providerResult.Provider, Tracks: []ArtistSongTrack{}, Message: providerResult.Message,
+		}, nil
+	}
 	local, err := d.localTracks(ctx, artistID)
 	if err != nil {
 		return ArtistSongSearchResult{}, err
 	}
-	provider := "none"
-	tracks := []ArtistSongTrack{}
-	if d.SearchTidalTracks != nil {
-		tracks = d.tidalSongSearch(ctx, artistName, trimmed, capped)
-		if len(tracks) > 0 {
-			provider = "tidal"
-		}
-	}
-	if len(tracks) == 0 {
-		tracks = d.deezerSongSearch(ctx, artistName, trimmed, capped)
-		if len(tracks) > 0 {
-			provider = "deezer"
-		}
-	}
-	if len(tracks) == 0 {
-		return ArtistSongSearchResult{ArtistID: artistID, ArtistName: artistName, Provider: "none", Tracks: []ArtistSongTrack{}, Message: `No songs found for "` + trimmed + `".`}, nil
-	}
+	tracks := append([]ArtistSongTrack{}, providerResult.Tracks...)
 	for i := range tracks {
 		if match, ok := local[topTitleKey(tracks[i].Title)]; ok {
 			tracks[i].InLibrary = match.FileID != nil
@@ -482,22 +521,13 @@ func (d *ArtistDiscovery) SearchSongs(ctx context.Context, artistID, query strin
 			tracks[i].AlbumID = &albumID
 		}
 	}
-	label := "Deezer"
-	if provider == "tidal" {
-		label = "TIDAL"
-	}
-	plural := "s"
-	if len(tracks) == 1 {
-		plural = ""
-	}
 	return ArtistSongSearchResult{
-		ArtistID: artistID, ArtistName: artistName, Provider: provider, Tracks: tracks,
-		Message: "Found " + anyToString(int64(len(tracks))) + " song" + plural + " from " + label + ".",
+		ArtistID: artistID, ArtistName: artistName, Provider: providerResult.Provider, Tracks: tracks, Message: providerResult.Message,
 	}, nil
 }
 
 // TopTracks mirrors topTracks.
-func (d *ArtistDiscovery) TopTracks(ctx context.Context, artistID string, limit int) (ArtistTopTracksResult, error) {
+func (d *ArtistDiscovery) TopTracks(ctx context.Context, artistID string, limit int, force ...bool) (ArtistTopTracksResult, error) {
 	row, err := queryMapOne(ctx, d.DB, `SELECT id, name FROM music_artists WHERE id = ?`, artistID)
 	if err != nil {
 		return ArtistTopTracksResult{}, err
@@ -506,20 +536,6 @@ func (d *ArtistDiscovery) TopTracks(ctx context.Context, artistID string, limit 
 		return ArtistTopTracksResult{ArtistID: artistID, Provider: "none", Tracks: []ArtistTopTrack{}, Message: "Artist not found."}, nil
 	}
 	artistName := valString(row, "name")
-	albumRows, err := queryMaps(ctx, d.DB, `SELECT title FROM music_albums WHERE artist_id = ?`, artistID)
-	if err != nil {
-		return ArtistTopTracksResult{}, err
-	}
-	catalogAlbumTitles := map[string]bool{}
-	for _, albumRow := range albumRows {
-		if key := NormalizeMatchName(valString(albumRow, "title")); key != "" {
-			catalogAlbumTitles[key] = true
-		}
-	}
-	local, err := d.localTracks(ctx, artistID)
-	if err != nil {
-		return ArtistTopTracksResult{}, err
-	}
 	capped := limit
 	if capped < 1 {
 		capped = 1
@@ -527,18 +543,57 @@ func (d *ArtistDiscovery) TopTracks(ctx context.Context, artistID string, limit 
 	if capped > 100 {
 		capped = 100
 	}
-	provider := "deezer"
-	tracks := d.deezerTopTracks(ctx, artistName, catalogAlbumTitles, capped)
-	if len(tracks) == 0 {
-		provider = "itunes"
-		tracks = d.itunesTopTracks(ctx, artistName, capped)
+	key := "top-tracks:" + artistID + ":" + artistName + ":" + strconv.Itoa(capped)
+	providerResult, err := discoveryCache(ctx, d.DB, key, len(force) > 0 && force[0], func(value artistTopTracksProviderResult) time.Duration {
+		if len(value.Tracks) > 0 {
+			return musicDiscoveryTopTTL
+		}
+		return musicDiscoveryEmptyTTL
+	}, func() (artistTopTracksProviderResult, error) {
+		albumRows, err := queryMaps(ctx, d.DB, `SELECT title FROM music_albums WHERE artist_id = ?`, artistID)
+		if err != nil {
+			return artistTopTracksProviderResult{}, err
+		}
+		catalogAlbumTitles := map[string]bool{}
+		for _, albumRow := range albumRows {
+			if key := NormalizeMatchName(valString(albumRow, "title")); key != "" {
+				catalogAlbumTitles[key] = true
+			}
+		}
+		provider := "deezer"
+		tracks := d.deezerTopTracks(ctx, artistName, catalogAlbumTitles, capped)
+		if len(tracks) == 0 {
+			provider = "itunes"
+			tracks = d.itunesTopTracks(ctx, artistName, capped)
+		}
+		if len(tracks) == 0 {
+			return artistTopTracksProviderResult{
+				Provider: "none", Tracks: []ArtistTopTrack{},
+				Message: "No popular-track list could be resolved from Deezer or iTunes for this artist.",
+			}, nil
+		}
+		label := "Deezer"
+		if provider == "itunes" {
+			label = "iTunes"
+		}
+		return artistTopTracksProviderResult{
+			Provider: provider, Tracks: tracks,
+			Message: "Resolved " + anyToString(int64(len(tracks))) + " popular tracks from " + label + ".",
+		}, nil
+	})
+	if err != nil {
+		return ArtistTopTracksResult{}, err
 	}
-	if len(tracks) == 0 {
+	if len(providerResult.Tracks) == 0 {
 		return ArtistTopTracksResult{
-			ArtistID: artistID, ArtistName: artistName, Provider: "none", Tracks: []ArtistTopTrack{},
-			Message: "No popular-track list could be resolved from Deezer or iTunes for this artist.",
+			ArtistID: artistID, ArtistName: artistName, Provider: providerResult.Provider, Tracks: []ArtistTopTrack{}, Message: providerResult.Message,
 		}, nil
 	}
+	local, err := d.localTracks(ctx, artistID)
+	if err != nil {
+		return ArtistTopTracksResult{}, err
+	}
+	tracks := append([]ArtistTopTrack{}, providerResult.Tracks...)
 	for i := range tracks {
 		if match, ok := local[topTitleKey(tracks[i].Title)]; ok {
 			tracks[i].InLibrary = match.FileID != nil
@@ -549,12 +604,7 @@ func (d *ArtistDiscovery) TopTracks(ctx context.Context, artistID string, limit 
 			tracks[i].AlbumID = &albumID
 		}
 	}
-	label := "Deezer"
-	if provider == "itunes" {
-		label = "iTunes"
-	}
 	return ArtistTopTracksResult{
-		ArtistID: artistID, ArtistName: artistName, Provider: provider, Tracks: tracks,
-		Message: "Resolved " + anyToString(int64(len(tracks))) + " popular tracks from " + label + ".",
+		ArtistID: artistID, ArtistName: artistName, Provider: providerResult.Provider, Tracks: tracks, Message: providerResult.Message,
 	}, nil
 }

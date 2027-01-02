@@ -6,6 +6,7 @@ import { mapArtist, type MusicCatalog } from "./catalog.js";
 import type { MusicBrainzClient, MbAlbum } from "./musicbrainz.js";
 import { artistNamesEqual, editionlessTitleKey, isGenuineMusicBrainzId, normalizeMatchName } from "./normalize.js";
 import type { MusicArtist } from "./types.js";
+import { cachedMusicDiscovery, MUSIC_DISCOVERY_TTL_MS } from "./cache.js";
 type Row = Record<string, unknown>;
 export interface TidalDiscographyAccess {
   status(): Promise<{ connected: boolean; message: string }>;
@@ -30,6 +31,11 @@ export interface DiscographyResult {
     tidal: { connected: boolean; attempted: boolean; ok: boolean; artistId: string; artistName: string; message: string };
   };
 }
+type CachedDiscographyExternal = {
+  mbAlbums: MbAlbum[];
+  tidalAlbums: TidalAlbumSummary[];
+  sources: DiscographyResult["sources"];
+};
 function titlesMatch(left: string, right: string): boolean {
   const leftKey = normalizeMatchName(left);
   const rightKey = normalizeMatchName(right);
@@ -120,7 +126,7 @@ export class MusicDiscographyService {
     if (!best || bestScore === 0 || tied) return { artist: null, message: `TIDAL returned multiple artists named "${artist.name}".` };
     return { artist: best, message: "" };
   }
-  async list(artistId: string): Promise<DiscographyResult> {
+  async list(artistId: string, force = false): Promise<DiscographyResult> {
     const row = await this.db.raw.get<Row>(`SELECT * FROM music_artists WHERE id = ?`, [artistId]);
     if (!row) throw new WhydahError("music_artist_not_found", "Artist not found", { status: 404 });
     const artist = mapArtist(row);
@@ -131,55 +137,66 @@ export class MusicDiscographyService {
        FROM music_albums al WHERE al.artist_id = ?`,
       [artistId],
     );
-    const sources: DiscographyResult["sources"] = {
-      musicbrainz: { attempted: false, ok: false, message: "" },
-      tidal: { connected: false, attempted: false, ok: false, artistId: "", artistName: "", message: "" },
-    };
-    const mbAlbums: MbAlbum[] = [];
-    if (isGenuineMusicBrainzId(artist.musicbrainzId)) {
-      sources.musicbrainz.attempted = true;
-      try {
-        mbAlbums.push(...(await this.deps.brainz.getArtistReleaseGroups(artist.musicbrainzId)));
-        sources.musicbrainz.ok = true;
-        sources.musicbrainz.message = `MusicBrainz returned ${mbAlbums.length} release group${mbAlbums.length === 1 ? "" : "s"}.`;
-      } catch (err) {
-        sources.musicbrainz.message = `MusicBrainz unavailable: ${err instanceof Error ? err.message : String(err)}`;
-      }
-    } else {
-      sources.musicbrainz.message = "Local tag-derived identity — not matched to MusicBrainz.";
-    }
-    let tidalAlbums: TidalAlbumSummary[] = [];
     const access = this.deps.tidal;
-    if (!access) {
-      sources.tidal.message = "TIDAL discography requires the native TIDAL connection.";
-    } else {
-      let status: { connected: boolean; message: string };
-      try {
-        status = await access.status();
-      } catch (err) {
-        status = { connected: false, message: `TIDAL status failed: ${err instanceof Error ? err.message : String(err)}` };
-      }
-      sources.tidal.connected = status.connected;
-      if (!status.connected) {
-        sources.tidal.message = status.message || "TIDAL is not connected.";
-      } else {
-        sources.tidal.attempted = true;
-        const chosen = await this.chooseTidalArtist(access, artist, catalogRows);
-        if (!chosen.artist) {
-          sources.tidal.message = chosen.message;
-        } else {
-          sources.tidal.artistId = chosen.artist.id;
-          sources.tidal.artistName = chosen.artist.name;
+    const tidalStatus: { connected: boolean; message: string } | null = access
+      ? await access.status().catch((err: unknown) => ({ connected: false, message: `TIDAL status failed: ${err instanceof Error ? err.message : String(err)}` }))
+      : null;
+    const external = await cachedMusicDiscovery<CachedDiscographyExternal>(
+      this.db,
+      `discography:${artistId}:${artist.musicbrainzId}:${artist.name}:${tidalStatus?.connected ? "tidal" : "no-tidal"}`,
+      (value) => {
+        const mbFailed = value.sources.musicbrainz.attempted && !value.sources.musicbrainz.ok;
+        const tidalFailed = value.sources.tidal.attempted && !value.sources.tidal.ok;
+        return mbFailed && tidalFailed ? MUSIC_DISCOVERY_TTL_MS.empty : MUSIC_DISCOVERY_TTL_MS.discography;
+      },
+      force,
+      async () => {
+        const sources: DiscographyResult["sources"] = {
+          musicbrainz: { attempted: false, ok: false, message: "" },
+          tidal: { connected: false, attempted: false, ok: false, artistId: "", artistName: "", message: "" },
+        };
+        const mbAlbums: MbAlbum[] = [];
+        if (isGenuineMusicBrainzId(artist.musicbrainzId)) {
+          sources.musicbrainz.attempted = true;
           try {
-            tidalAlbums = this.dedupeTidalAlbums(await access.artistAlbums(chosen.artist.id));
-            sources.tidal.ok = true;
-            sources.tidal.message = `TIDAL returned ${tidalAlbums.length} album${tidalAlbums.length === 1 ? "" : "s"} for ${chosen.artist.name}.`;
+            mbAlbums.push(...(await this.deps.brainz.getArtistReleaseGroups(artist.musicbrainzId)));
+            sources.musicbrainz.ok = true;
+            sources.musicbrainz.message = `MusicBrainz returned ${mbAlbums.length} release group${mbAlbums.length === 1 ? "" : "s"}.`;
           } catch (err) {
-            sources.tidal.message = `TIDAL discography unavailable: ${err instanceof Error ? err.message : String(err)}`;
+            sources.musicbrainz.message = `MusicBrainz unavailable: ${err instanceof Error ? err.message : String(err)}`;
+          }
+        } else {
+          sources.musicbrainz.message = "Local tag-derived identity — not matched to MusicBrainz.";
+        }
+        let tidalAlbums: TidalAlbumSummary[] = [];
+        if (!access || !tidalStatus) {
+          sources.tidal.message = "TIDAL discography requires the native TIDAL connection.";
+        } else {
+          sources.tidal.connected = tidalStatus.connected;
+          if (!tidalStatus.connected) {
+            sources.tidal.message = tidalStatus.message || "TIDAL is not connected.";
+          } else {
+            sources.tidal.attempted = true;
+            const chosen = await this.chooseTidalArtist(access, artist, catalogRows);
+            if (!chosen.artist) {
+              sources.tidal.message = chosen.message;
+            } else {
+              sources.tidal.artistId = chosen.artist.id;
+              sources.tidal.artistName = chosen.artist.name;
+              try {
+                tidalAlbums = this.dedupeTidalAlbums(await access.artistAlbums(chosen.artist.id));
+                sources.tidal.ok = true;
+                sources.tidal.message = `TIDAL returned ${tidalAlbums.length} album${tidalAlbums.length === 1 ? "" : "s"} for ${chosen.artist.name}.`;
+              } catch (err) {
+                sources.tidal.message = `TIDAL discography unavailable: ${err instanceof Error ? err.message : String(err)}`;
+              }
+            }
           }
         }
-      }
-    }
+        return { mbAlbums, tidalAlbums, sources };
+      },
+    );
+    const { mbAlbums, tidalAlbums, sources } = external;
     const usedTidal = new Set<string>();
     const albums: DiscographyAlbum[] = [];
     for (const mb of mbAlbums) {

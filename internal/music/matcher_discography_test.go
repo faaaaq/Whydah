@@ -264,7 +264,7 @@ func TestDiscographyMergesAndCatalogState(t *testing.T) {
 			PrimaryType: "ALBUM", TrackCount: intPtr(17), ArtistName: "Test Artist",
 		}}},
 	}
-	partialResult, err := partial.List(ctx, partialArtist.ID)
+	partialResult, err := partial.List(ctx, partialArtist.ID, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestDiscographyMergesAndCatalogState(t *testing.T) {
 			tidalAlbumTest("900", "Album One", 2020, "ALBUM"), tidalAlbumTest("901", "Tidal Exclusive", 2022, "ALBUM"),
 		}},
 	}
-	merged, err := merge.List(ctx, mbArtist.ID)
+	merged, err := merge.List(ctx, mbArtist.ID, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +309,7 @@ func TestDiscographyMergesAndCatalogState(t *testing.T) {
 		DB: raw, Catalog: catalog, Brainz: discBrainz,
 		Tidal: fakeTidalAccess{connected: false, albums: []TidalAlbumSummary{tidalAlbumTest("900", "Album One", 2020, "ALBUM")}},
 	}
-	discResult, err := disconnected.List(ctx, mbArtist.ID)
+	discResult, err := disconnected.List(ctx, mbArtist.ID, true)
 	if err != nil {
 		t.Fatal(err)
 	}

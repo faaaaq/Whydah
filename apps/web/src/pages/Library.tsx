@@ -6,6 +6,7 @@ import { Badge, ConfirmDialog, Empty, Loading, Modal, PageHead, SegmentedControl
 import { isOneOf, usePersistedState } from "../usePersistedState.js";
 import { AddItemModal } from "./AddItem.js";
 import { useLibraryKind } from "../modules.js";
+import { imageSrc } from "../images.js";
 type Kind = "movie" | "series" | "anime";
 type View = "poster" | "list" | "compact";
 type LibraryFilter = "all" | "monitored" | "missing" | "unmonitored";
@@ -51,6 +52,7 @@ export function LibraryPage({ kind, canManage = true }: { kind: Kind; canManage?
   const query = useApi<{ items: LibraryItem[]; total: number }>(
     ["library", kind, debounced, filter, statusFilter, sort],
     `/library?kind=${kind}&limit=10000&sort=${sort}${debounced ? `&search=${encodeURIComponent(debounced)}` : ""}${filter === "monitored" ? "&monitored=true" : filter === "unmonitored" ? "&monitored=false" : ""}${statusFilter !== "all" ? `&statusGroup=${statusFilter}` : ""}`,
+    { staleTime: 5 * 60_000, gcTime: 30 * 60_000 },
   );
   const setViewPersist = (v: View) => setView(v);
   const monitorOne = useMutate(async (vars: { id: string; monitored: boolean }) => api(`/library/${vars.id}`, { method: "PATCH", body: { monitored: vars.monitored } }), { invalidate: [["library"]], onSuccess: () => toast("ok", "Monitoring updated"), onError: (e) => toast("error", e.message) });
@@ -250,7 +252,7 @@ export function LibraryPage({ kind, canManage = true }: { kind: Kind; canManage?
                       )}
                       <td className="catalog-title">
                         <button className="catalog-title-button" onClick={(event) => { event.stopPropagation(); if (canManage && selectMode) selectItem(item.id, event.shiftKey); else navigate(`/${kind === "movie" ? "movies" : kind}/${item.id}`); }}>
-                          {view === "list" && (item.images.find((image) => image.type === "poster")?.url ? <img className="catalog-poster" src={item.images.find((image) => image.type === "poster")!.url} alt="" loading="lazy" /> : <span className="catalog-poster-placeholder" aria-hidden="true">{item.title.slice(0, 1)}</span>)}
+                          {view === "list" && (item.images.find((image) => image.type === "poster")?.url ? <img className="catalog-poster" src={imageSrc(item.images.find((image) => image.type === "poster")!.url)} alt="" loading="lazy" /> : <span className="catalog-poster-placeholder" aria-hidden="true">{item.title.slice(0, 1)}</span>)}
                           <span className="catalog-title-copy">
                             <span className="catalog-item-title">{item.title}</span>
                             {view === "list" && (<span className="catalog-item-detail">{profiles.data?.find((profile) => profile.id === item.qualityProfileId)?.name ?? `${item.fileCount ?? item.episodeCount ?? 0} ${kind === "movie" ? "files" : "episodes"}`}{item.tags.length > 0 ? ` · ${item.tags.slice(0, 2).join(" · ")}` : ""}</span>)}
@@ -308,7 +310,7 @@ export function LibraryPage({ kind, canManage = true }: { kind: Kind; canManage?
   </>);
 }
 function PosterCard({ item, kind, selectMode, selected, showMonitoring, onSelect }: { item: LibraryItem; kind: Kind; selectMode: boolean; selected: boolean; showMonitoring: boolean; onSelect: (shiftKey: boolean) => void; }) {
-  const poster = item.images.find((i) => i.type === "poster")?.url;
+  const poster = imageSrc(item.images.find((i) => i.type === "poster")?.url);
   const missing = (item.missingCount ?? 0) > 0 || (kind === "movie" && !item.fileCount);
   const href = `/${kind === "movie" ? "movies" : kind}/${item.id}`;
   return (

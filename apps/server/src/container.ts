@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
-  AcquisitionService, AnimeMappingService, AnnouncementService, ArtworkService, AutomationEngine, DiscordProvider, EmailProvider, NotificationService, PushoverProvider, StorageService, TelegramProvider, WebhookProvider,
+  AcquisitionService, AnimeMappingService, AnnouncementService, ArtworkService, AutomationEngine, DiscordProvider, EmailProvider, ImageCacheService, NotificationService, PushoverProvider, StorageService, TelegramProvider, WebhookProvider,
   AuthService, CatalogService, ConfigService, ImportService, ImportListService, CollectionService, RequestService, RequestListService, LibrarySync, MovieService, OpenSubtitlesAdapter, SearchService, SeriesService, seedDefaults,
   ConfigFileVpnProvider, EmbeddedWireGuardProvider, createDb, createLogger, EventBus, IndexerService, JobEngine, LibraryScanner, MediaAnalyzer, MetadataService, MkvTitleCleaner, MullvadProvider, ProviderRegistry, QbittorrentAdapter,
   SabnzbdAdapter, TransmissionAdapter, NzbgetAdapter, Scheduler, SecretBox, SettingsStore, TmdbProvider, TranscodeService, ulid, TvdbProvider, VpnService, VpnPortForwardService, ModuleRegistry, moduleAvailability, migrate,
@@ -11,7 +11,7 @@ import type { ServerConfig } from "./config.js";
 export interface Container {
   config: ServerConfig; appConfig: ConfigService; logger: Logger; db: Db; secrets: SecretBox; settings: SettingsStore; modules: ModuleRegistry; events: EventBus; jobs: JobEngine; scheduler: Scheduler; auth: AuthService;
   metadataRegistry: ProviderRegistry<MetadataProvider>; metadata: MetadataService; indexers: IndexerService; catalog: CatalogService; search: SearchService; acquisition: AcquisitionService; importer: ImportService; librarySync: LibrarySync;
-  movies: MovieService; series: SeriesService; anime: AnimeMappingService; storage: StorageService; artwork: ArtworkService; importLists: ImportListService; collections: CollectionService; requests: RequestService; requestLists: RequestListService;
+  movies: MovieService; series: SeriesService; anime: AnimeMappingService; storage: StorageService; artwork: ArtworkService; imageCache: ImageCacheService; importLists: ImportListService; collections: CollectionService; requests: RequestService; requestLists: RequestListService;
   notifications: NotificationService; notificationRegistry: ProviderRegistry<NotificationProviderAdapter>; announcements: AnnouncementService; automation: AutomationEngine; downloadRegistry: ProviderRegistry<DownloadClientAdapter>;
   vpnRegistry: ProviderRegistry<VpnProviderAdapter>; vpn: VpnService; vpnPortForward: VpnPortForwardService; analyzer: MediaAnalyzer; transcode: TranscodeService; mkvCleaner: MkvTitleCleaner; scanner: LibraryScanner; subtitles: SubtitleService;
   subtitleInventory: SubtitleInventoryService; music: MusicService; musicServerAuth: MusicServerService; musicServerData: MusicServerData; musicServerState: MusicServerState; startedAt: number;
@@ -58,7 +58,7 @@ export async function createContainer(config: ServerConfig): Promise<Container> 
     animeAudio: async () => { const current = await settings.load(); return { policy: current.anime.audioPolicy, allowUnverified: current.anime.allowUnverifiedAudio }; },
   });
   const librarySync = new LibrarySync({ db, logger, catalog, metadata, scanner }); const movies = new MovieService({ db, catalog }); const series = new SeriesService({ db, catalog }); const anime = new AnimeMappingService({ db, catalog });
-  const storage = new StorageService({ db, config: configService, events }); const artwork = new ArtworkService({ db, logger, configDir: config.configDir });
+  const storage = new StorageService({ db, config: configService, events }); const artwork = new ArtworkService({ db, logger, configDir: config.configDir }); const imageCache = new ImageCacheService({ db, logger, configDir: config.configDir });
   const importLists = new ImportListService({ db, logger, metadata, catalog, config: configService }); const collections = new CollectionService({ db });
   const notificationRegistry = new ProviderRegistry<NotificationProviderAdapter>("notification", "1", logger);
   notificationRegistry.registerAll([new DiscordProvider(), new TelegramProvider(), new PushoverProvider(), new WebhookProvider(), new EmailProvider(),]);
@@ -111,7 +111,7 @@ export async function createContainer(config: ServerConfig): Promise<Container> 
   const musicServerData = new MusicServerData({ db }); const musicServerState = new MusicServerState({ db });
   return {
     config, logger, db, secrets, settings, modules, events, jobs, scheduler, auth, metadataRegistry, metadata, indexers, catalog, appConfig: configService, search, acquisition, importer, librarySync, movies, series, anime,
-    storage, artwork, importLists, collections, requests, requestLists, notifications, notificationRegistry, announcements, automation, downloadRegistry, vpnRegistry, vpn, vpnPortForward, analyzer, transcode, mkvCleaner, scanner,
+    storage, artwork, imageCache, importLists, collections, requests, requestLists, notifications, notificationRegistry, announcements, automation, downloadRegistry, vpnRegistry, vpn, vpnPortForward, analyzer, transcode, mkvCleaner, scanner,
     subtitles, subtitleInventory, music, musicServerAuth, musicServerData, musicServerState, startedAt: Date.now(),
   };
 }

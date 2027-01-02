@@ -44,8 +44,15 @@ export function apiUpload<T = unknown>(path: string, file: Blob, onProgress?: (l
   });
 }
 export const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 15_000, refetchOnWindowFocus: false } } });
-export function useApi<T>(key: unknown[], path: string | null, opts: { refetchInterval?: number; enabled?: boolean } = {}) {
-  return useQuery<T>({ queryKey: key, queryFn: () => api<T>(path!), enabled: (opts.enabled ?? true) && !!path, refetchInterval: opts.refetchInterval });
+export function useApi<T>(key: unknown[], path: string | null, opts: { refetchInterval?: number; enabled?: boolean; staleTime?: number; gcTime?: number } = {}) {
+  return useQuery<T>({
+    queryKey: key,
+    queryFn: () => api<T>(path!),
+    enabled: (opts.enabled ?? true) && !!path,
+    refetchInterval: opts.refetchInterval,
+    ...(opts.staleTime !== undefined ? { staleTime: opts.staleTime } : {}),
+    ...(opts.gcTime !== undefined ? { gcTime: opts.gcTime } : {}),
+  });
 }
 export function useMutate<TVars = unknown, TResult = unknown>(fn: (vars: TVars) => Promise<TResult>, opts: { invalidate?: unknown[][]; onSuccess?: (result: TResult, variables: TVars) => void; onError?: (err: Error) => void } = {}) {
   const qc = useQueryClient();

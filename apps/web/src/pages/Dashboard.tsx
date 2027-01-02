@@ -3,6 +3,7 @@ import { navigate } from "../App.js";
 import { IconActivity, IconBroadcast, IconCalendar, IconDownload, IconFolder, IconInbox, IconInfo, IconShield } from "../components/icons.js";
 import { Badge, Empty, Loading, PageHead, Panel, Progress, StatusDot, TimeAgo } from "../components/ui.js";
 import { useLibraryKinds, useModuleEnabled } from "../modules.js";
+import { imageSrc } from "../images.js";
 interface DashboardData {
   counts: { movie: number; series: number; anime: number };
   recentMovies: { id: string; title: string; year: number | null; images: { url: string; type: string }[]; added_at: number }[];
@@ -94,7 +95,7 @@ export function DashboardPage() {
           </header>
           <div className="today-artwork-rail">
             {d.recentMovies.slice(0, 10).map((movie) => {
-              const poster = movie.images.find((image) => image.type === "poster")?.url;
+              const poster = imageSrc(movie.images.find((image) => image.type === "poster")?.url);
               return (
                 <button key={movie.id} className="today-artwork" onClick={() => navigate(`/movies/${movie.id}`)}>
                   {poster ? <img src={poster} alt="" loading="lazy" /> : <span className="today-artwork-placeholder">{movie.title}</span>}

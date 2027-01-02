@@ -57,10 +57,12 @@ type OverlayOptions struct {
 type Service struct {
 	db        *db.Raw
 	logger    *slog.Logger
-	configDir string
-	ffmpeg    string
-	client    *http.Client
-	nowMs     func() int64
+	configDir   string
+	ffmpeg      string
+	client      *http.Client
+	imageClient *http.Client
+	imageHosts  map[string]bool
+	nowMs       func() int64
 }
 
 // NewService creates an artwork service.
@@ -77,8 +79,10 @@ func NewService(raw *db.Raw, configDir string, logger *slog.Logger) *Service {
 	}
 	return &Service{
 		db: raw, logger: logger, configDir: configDir, ffmpeg: ffmpegPath,
-		client: &http.Client{Timeout: 30 * time.Second},
-		nowMs:  func() int64 { return time.Now().UnixMilli() },
+		client:      &http.Client{Timeout: 30 * time.Second},
+		imageClient: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
+		imageHosts:  map[string]bool{"image.tmdb.org": true, "artworks.thetvdb.com": true},
+		nowMs:       func() int64 { return time.Now().UnixMilli() },
 	}
 }
 

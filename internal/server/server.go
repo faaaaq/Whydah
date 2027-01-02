@@ -126,7 +126,10 @@ type Server struct {
 	attempts    map[string]*rateEntry
 	subFailMu   sync.Mutex
 	subFailures map[string]*rateEntry
-	mux         *http.ServeMux
+
+	mediaAccountsMu sync.Mutex
+	mediaAccounts   map[string]mediaAccountsCacheEntry
+	mux             *http.ServeMux
 
 	subsonicSvc       *subsonic.Service
 	secrets           *secretbox.Box
@@ -600,6 +603,10 @@ func (s *Server) withAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !strings.HasPrefix(path, "/api/") {
+		s.mux.ServeHTTP(w, r)
+		return
+	}
+	if r.Method == http.MethodGet && path == "/api/v1/images" {
 		s.mux.ServeHTTP(w, r)
 		return
 	}

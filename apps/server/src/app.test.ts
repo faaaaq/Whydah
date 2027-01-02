@@ -26,6 +26,26 @@ beforeEach(async () => { await setup(); });
 describe("API", () => {
   it("reports first-run state and requires auth", async () => { const status = await app.inject({ method: "GET", url: "/api/v1/auth/status" }); expect(status.json()).toMatchObject({ firstRun: false, authenticated: false }); const denied = await app.inject({ method: "GET", url: "/api/v1/library" }); expect(denied.statusCode).toBe(401); const ok = await call("GET", "/library"); expect(ok.statusCode).toBe(200); expect(ok.json()).toEqual({ items: [], total: 0 }); });
   it("rejects mutations without a CSRF token", async () => { const res = await app.inject({ method: "POST", url: "/api/v1/config/root-folders", headers: { cookie: session.cookie }, payload: { path: "/media/movies", category: "movies" } }); expect(res.statusCode).toBe(403); });
+  it("serves cached cover images through the public image cache", async () => {
+    const { createHash } = await import("node:crypto");
+    const { mkdirSync, writeFileSync } = await import("node:fs");
+    const poster = "https://image.tmdb.org/t/p/w500/poster.jpg";
+    const key = createHash("sha256").update(poster).digest("hex");
+    const dir = join(container.config.configDir, "artwork", "cache");
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, key);
+    const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
+    writeFileSync(path, bytes);
+    await container.db.raw.run(`INSERT INTO artwork_cache (id, url_hash, url, path, content_type, size, fetched_at) VALUES ('img1', ?, ?, ?, 'image/jpeg', ?, 1)`, [key, poster, path, bytes.length]);
+    const res = await app.inject({ method: "GET", url: `/api/v1/images?url=${encodeURIComponent(poster)}` });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+    expect(res.rawPayload).toEqual(bytes);
+    const cached = await app.inject({ method: "GET", url: `/api/v1/images?url=${encodeURIComponent(poster)}`, headers: { "if-none-match": `"${key}"` } });
+    expect(cached.statusCode).toBe(304);
+    const bad = await app.inject({ method: "GET", url: `/api/v1/images?url=${encodeURIComponent("https://example.com/poster.jpg")}` });
+    expect(bad.statusCode).toBe(400);
+  });
   it("manages root folders, profiles and seeding policy evaluation", async () => { const created = await call("POST", "/config/root-folders", { path: "/media/movies", category: "movies", namingPreset: "plex" }); expect(created.statusCode).toBe(200); const folders = (await call("GET", "/config/root-folders")).json(); expect(folders).toHaveLength(1); expect(folders[0].path).toBe("/media/movies"); const profiles = (await call("GET", "/config/quality-profiles")).json(); expect(profiles.length).toBeGreaterThanOrEqual(4); const evalPublic = await call("POST", "/seeding/evaluate", { infoHash: "a", ratio: 0, seedingTimeHours: 0, isPrivate: false }); expect(evalPublic.json().satisfied).toBe(true); const evalPrivate = await call("POST", "/seeding/evaluate", { infoHash: "b", ratio: 0.5, seedingTimeHours: 10, isPrivate: true }); expect(evalPrivate.json().satisfied).toBe(false); const evalPrivateTime = await call("POST", "/seeding/evaluate", { infoHash: "b", ratio: 0.5, seedingTimeHours: 50, isPrivate: true }); expect(evalPrivateTime.json().satisfied).toBe(true); });
   it("accepts chunked manual-import uploads", async () => { const storage = mkdtempSync(join(tmpdir(), "whydah-upload-")); const previous = process.env.WHYDAH_STORAGE_DIR; process.env.WHYDAH_STORAGE_DIR = storage; try { const token = "chunktest123"; const path = "Show.S01E01.mkv"; const first = await call("PUT", `/files/uploads/${token}/chunk?path=${encodeURIComponent(path)}&index=0&total=2`, Buffer.from("hello "), { "content-type": "application/octet-stream" }); expect(first.statusCode, first.body).toBe(200); expect(first.json().complete).toBe(false); const second = await call("PUT", `/files/uploads/${token}/chunk?path=${encodeURIComponent(path)}&index=1&total=2`, Buffer.from("world"), { "content-type": "application/octet-stream" }); expect(second.statusCode).toBe(200); expect(second.json().complete).toBe(true); expect(await import("node:fs/promises").then(({ readFile }) => readFile(second.json().path, "utf8"))).toBe("hello world"); } finally { if (previous === undefined) delete process.env.WHYDAH_STORAGE_DIR; else process.env.WHYDAH_STORAGE_DIR = previous; await import("node:fs/promises").then(({ rm }) => rm(storage, { recursive: true, force: true })); } });
   it("probes root folder capabilities when saved", async () => { const root = mkdtempSync(join(tmpdir(), "whydah-root-")); const created = await call("POST", "/config/root-folders", { path: root, category: "mixed" }); expect(created.statusCode).toBe(200); expect(created.json().capabilities).toMatchObject({ exists: true, writable: true, rename: true }); const listed = (await call("GET", "/config/root-folders")).json(); expect(listed.find((entry: { id: string }) => entry.id === created.json().id).capabilities).toMatchObject({ exists: true }); });

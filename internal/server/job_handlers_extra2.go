@@ -698,6 +698,7 @@ func (s *Server) runMaintenanceCleanup(ctx *jobs.JobContext) (any, error) {
 		{`DELETE FROM announcements WHERE at < ?`, []any{cutoff(loaded.Retention.AnnouncementsDays)}},
 		{`DELETE FROM jobs WHERE status IN ('completed','cancelled') AND finished_at < ?`, []any{cutoff(loaded.Jobs.HistoryRetentionDays)}},
 		{`DELETE FROM metadata_cache WHERE expires_at < ?`, []any{now - 7*86_400_000}},
+		{`DELETE FROM music_discovery_cache WHERE expires_at < ?`, []any{now}},
 		{`DELETE FROM file_history WHERE at < ?`, []any{cutoff(loaded.Retention.FileHistoryDays)}},
 		{`DELETE FROM events_outbox WHERE processed_at IS NOT NULL AND processed_at < ?`, []any{cutoff(7)}},
 		{`DELETE FROM sessions WHERE expires_at < ?`, []any{now}},
@@ -719,7 +720,15 @@ func (s *Server) runMaintenanceCleanup(ctx *jobs.JobContext) (any, error) {
 			}
 		}
 	}
-	return map[string]any{"ok": true}, nil
+	imageCache := map[string]any{"deleted": 0, "freedBytes": int64(0)}
+	if s.artworkSvc != nil {
+		if pruned, err := s.artworkSvc.PruneImageCache(ctx.Ctx, artwork.ImageCachePruneOptions{}); err == nil {
+			imageCache = map[string]any{"deleted": pruned.Deleted, "freedBytes": pruned.FreedBytes}
+		} else if s.logger != nil {
+			s.logger.Warn("image cache prune failed", "error", err)
+		}
+	}
+	return map[string]any{"ok": true, "imageCache": imageCache}, nil
 }
 
 func (s *Server) runBackfillDetails(ctx *jobs.JobContext) (any, error) {

@@ -8,6 +8,7 @@ import { PathInput } from "../components/FileBrowser.js";
 import { CastSection, RecommendationsSection, TitleDetailsModal } from "../components/People.js";
 import { useModuleEnabled } from "../modules.js";
 import { ArtworkModal } from "../components/Artwork.js";
+import { imageSrc } from "../images.js";
 import { AddToCollectionModal } from "./Collections.js";
 import { ItemSubtitlesPanel } from "../components/SubtitleManager.js";
 
@@ -65,7 +66,7 @@ export function ItemPage({ kind, id, canManage = true, canRequest = false }: { k
   if (detail.isLoading) return <Loading rows={5} />;
   if (detail.isError || !detail.data) return <Empty title="Item not found">{(detail.error as Error)?.message}</Empty>;
   const { item, versions, seasons, files } = detail.data;
-  const poster = item.images.find((i) => i.type === "poster")?.url;
+  const poster = imageSrc(item.images.find((i) => i.type === "poster")?.url);
   const transcodeProfileName = transcodeProfiles.data?.find((profile) => profile.id === item.transcodeProfileId)?.name;
   const transcodeFileCount = files.length;
   const activeFiles = files.filter((file) => file.status !== "missing");
@@ -324,7 +325,7 @@ function FranchiseSection({ data, canManage, canRequest }: { data?: FranchiseRes
             disabled={part.isCurrent}
             title={part.isCurrent ? "You are viewing this film" : part.inLibrary ? `Open ${part.title}` : `View ${part.title}`}
           >
-            {part.poster ? (<img src={part.poster} alt="" loading="lazy" style={{ width: 84, aspectRatio: "2 / 3", objectFit: "cover", borderRadius: 6 }} />) : (<span className="person-credit-placeholder">{part.title}</span>)}
+            {part.poster ? (<img src={imageSrc(part.poster)} alt="" loading="lazy" style={{ width: 84, aspectRatio: "2 / 3", objectFit: "cover", borderRadius: 6 }} />) : (<span className="person-credit-placeholder">{part.title}</span>)}
             <span className="cast-name truncate">{part.title}</span>
             <span className="cast-role">{[part.year, part.isCurrent ? "viewing" : part.inLibrary ? "in library" : null].filter(Boolean).join(" · ")}</span>
           </button>

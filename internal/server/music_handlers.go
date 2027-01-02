@@ -334,12 +334,17 @@ func (s *Server) handleMusicArtistTracks(w http.ResponseWriter, r *http.Request)
 	return nil
 }
 
+func musicQueryRefresh(r *http.Request) bool {
+	value := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("refresh")))
+	return value == "true" || value == "1"
+}
+
 func (s *Server) handleMusicArtistTopTracks(w http.ResponseWriter, r *http.Request) error {
 	limit, err := musicQueryInt(r, "limit", 1, 100, 50)
 	if err != nil {
 		return err
 	}
-	result, err := s.musicSvc.ArtistDiscovery.TopTracks(r.Context(), r.PathValue("id"), limit)
+	result, err := s.musicSvc.ArtistDiscovery.TopTracks(r.Context(), r.PathValue("id"), limit, musicQueryRefresh(r))
 	if err != nil {
 		return err
 	}
@@ -359,7 +364,7 @@ func (s *Server) handleMusicArtistSongs(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		return err
 	}
-	result, err := s.musicSvc.ArtistDiscovery.SearchSongs(r.Context(), r.PathValue("id"), queryString, limit)
+	result, err := s.musicSvc.ArtistDiscovery.SearchSongs(r.Context(), r.PathValue("id"), queryString, limit, musicQueryRefresh(r))
 	if err != nil {
 		return err
 	}
@@ -383,7 +388,7 @@ func (s *Server) handleMusicArtistImage(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleMusicArtistDiscography(w http.ResponseWriter, r *http.Request) error {
-	result, err := s.musicSvc.ArtistDiscography(r.Context(), r.PathValue("id"))
+	result, err := s.musicSvc.ArtistDiscography(r.Context(), r.PathValue("id"), musicQueryRefresh(r))
 	if err != nil {
 		return err
 	}
