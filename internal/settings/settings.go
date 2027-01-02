@@ -88,6 +88,17 @@ type Downloads struct {
 	Category string
 }
 
+// Subtitles holds the subtitles settings section.
+type Subtitles struct {
+	DefaultProfileID   string
+	AutoDownload       bool
+	AutoUpgrade        bool
+	BatchLimit         int
+	DailyDownloadLimit int
+	SearchCacheMinutes int
+	UpgradeMinScore    float64
+}
+
 // Settings is the parsed subset of settings needed by the Go server.
 type Settings struct {
 	FirstRunComplete bool
@@ -102,6 +113,7 @@ type Settings struct {
 	MkvCleaner       MkvCleaner
 	Retention        Retention
 	Jobs             Jobs
+	Subtitles        Subtitles
 }
 
 // Store reads and updates the settings table.
@@ -229,6 +241,15 @@ func parse(raw map[string]any) (Settings, error) {
 			AllowUnverifiedAudio: false,
 		},
 		Downloads: Downloads{Category: "whydah"},
+		Subtitles: Subtitles{
+			DefaultProfileID:   "default-english",
+			AutoDownload:       false,
+			AutoUpgrade:        false,
+			BatchLimit:         5,
+			DailyDownloadLimit: 5,
+			SearchCacheMinutes: 15,
+			UpgradeMinScore:    70,
+		},
 	}
 	if value, ok := raw["firstRunComplete"]; ok {
 		b, ok := value.(bool)
@@ -364,6 +385,61 @@ func parse(raw map[string]any) (Settings, error) {
 				return Settings{}, errors.New("settings: downloads.category must be string")
 			}
 			out.Downloads.Category = str
+		}
+	}
+	if value, ok := raw["subtitles"]; ok {
+		subtitles, ok := stringAnyMap(value)
+		if !ok {
+			return Settings{}, errors.New("settings: subtitles must be an object")
+		}
+		if v, ok := subtitles["defaultProfileId"]; ok {
+			str, ok := v.(string)
+			if !ok {
+				return Settings{}, errors.New("settings: subtitles.defaultProfileId must be string")
+			}
+			out.Subtitles.DefaultProfileID = str
+		}
+		if v, ok := subtitles["autoDownload"]; ok {
+			b, ok := v.(bool)
+			if !ok {
+				return Settings{}, errors.New("settings: subtitles.autoDownload must be boolean")
+			}
+			out.Subtitles.AutoDownload = b
+		}
+		if v, ok := subtitles["autoUpgrade"]; ok {
+			b, ok := v.(bool)
+			if !ok {
+				return Settings{}, errors.New("settings: subtitles.autoUpgrade must be boolean")
+			}
+			out.Subtitles.AutoUpgrade = b
+		}
+		if v, ok := subtitles["batchLimit"]; ok {
+			number, ok := intValue(v)
+			if !ok {
+				return Settings{}, errors.New("settings: subtitles.batchLimit must be integer")
+			}
+			out.Subtitles.BatchLimit = number
+		}
+		if v, ok := subtitles["dailyDownloadLimit"]; ok {
+			number, ok := intValue(v)
+			if !ok {
+				return Settings{}, errors.New("settings: subtitles.dailyDownloadLimit must be integer")
+			}
+			out.Subtitles.DailyDownloadLimit = number
+		}
+		if v, ok := subtitles["searchCacheMinutes"]; ok {
+			number, ok := intValue(v)
+			if !ok {
+				return Settings{}, errors.New("settings: subtitles.searchCacheMinutes must be integer")
+			}
+			out.Subtitles.SearchCacheMinutes = number
+		}
+		if v, ok := subtitles["upgradeMinScore"]; ok {
+			number, ok := floatValue(v)
+			if !ok {
+				return Settings{}, errors.New("settings: subtitles.upgradeMinScore must be number")
+			}
+			out.Subtitles.UpgradeMinScore = number
 		}
 	}
 	if value, ok := raw["library"]; ok {
@@ -526,6 +602,31 @@ func intValue(v any) (int, bool) {
 		return n, true
 	case int64:
 		return int(n), true
+	case json.Number:
+		parsed, err := n.Int64()
+		if err != nil {
+			return 0, false
+		}
+		return int(parsed), true
+	default:
+		return 0, false
+	}
+}
+
+func floatValue(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case json.Number:
+		parsed, err := n.Float64()
+		if err != nil {
+			return 0, false
+		}
+		return parsed, true
 	default:
 		return 0, false
 	}

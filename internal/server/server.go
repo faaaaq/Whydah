@@ -45,6 +45,7 @@ import (
 	"github.com/faaaaq/whydah/internal/settings"
 	"github.com/faaaaq/whydah/internal/storage"
 	"github.com/faaaaq/whydah/internal/subsonic"
+	"github.com/faaaaq/whydah/internal/subtitles"
 	"github.com/faaaaq/whydah/internal/transcode"
 	"github.com/faaaaq/whydah/internal/vpn"
 )
@@ -98,6 +99,9 @@ type Options struct {
 	Indexers       *indexers.Service
 	FFmpeg         string
 	StaticDir      string
+
+	Subtitles         *subtitles.Service
+	SubtitleInventory *subtitles.InventoryService
 }
 
 type rateEntry struct {
@@ -122,37 +126,39 @@ type Server struct {
 	subFailures map[string]*rateEntry
 	mux         *http.ServeMux
 
-	subsonicSvc     *subsonic.Service
-	secrets         *secretbox.Box
-	artworkSvc      *artwork.Service
-	catalogSvc      *catalog.Service
-	metadataSvc     *metadata.Service
-	requestsSvc     *requests.Service
-	requestListsSvc *requests.ListService
-	events          *events.Bus
-	vpnSvc          *vpn.Service
-	vpnPortForward  *vpn.PortForward
-	downloadSvc     *downloads.Registry
-	acquisitionSvc  *acquisition.Service
-	indexerSvc      *indexers.Service
-	automationSvc   *automation.Engine
-	notificationSvc *notifications.Service
-	storageSvc      *storage.Service
-	importListSvc   *importlists.Service
-	searchSvc       *search.Service
-	announceSvc     *announce.Service
-	importerSvc     *importer.Service
-	analyzerSvc     *scan.MediaAnalyzer
-	transcodeSvc    *transcode.Service
-	scannerSvc      *scan.LibraryScanner
-	librarySyncSvc  *librarysync.Service
-	mediaServerSvc  *mediaserver.Service
-	mkvCleaner      *storage.MkvTitleCleaner
-	ffmpegPath      string
-	ffprobePath     string
-	staticDir       string
-	jobsEngine      *jobs.Engine
-	jobsScheduler   *jobs.Scheduler
+	subsonicSvc       *subsonic.Service
+	secrets           *secretbox.Box
+	artworkSvc        *artwork.Service
+	catalogSvc        *catalog.Service
+	metadataSvc       *metadata.Service
+	requestsSvc       *requests.Service
+	requestListsSvc   *requests.ListService
+	events            *events.Bus
+	vpnSvc            *vpn.Service
+	vpnPortForward    *vpn.PortForward
+	downloadSvc       *downloads.Registry
+	acquisitionSvc    *acquisition.Service
+	indexerSvc        *indexers.Service
+	automationSvc     *automation.Engine
+	notificationSvc   *notifications.Service
+	storageSvc        *storage.Service
+	importListSvc     *importlists.Service
+	searchSvc         *search.Service
+	announceSvc       *announce.Service
+	importerSvc       *importer.Service
+	analyzerSvc       *scan.MediaAnalyzer
+	transcodeSvc      *transcode.Service
+	scannerSvc        *scan.LibraryScanner
+	librarySyncSvc    *librarysync.Service
+	mediaServerSvc    *mediaserver.Service
+	mkvCleaner        *storage.MkvTitleCleaner
+	subtitleSvc       *subtitles.Service
+	subtitleInventory *subtitles.InventoryService
+	ffmpegPath        string
+	ffprobePath       string
+	staticDir         string
+	jobsEngine        *jobs.Engine
+	jobsScheduler     *jobs.Scheduler
 }
 
 // New builds a server with all current routes registered.
@@ -347,6 +353,24 @@ func New(opts Options) *Server {
 		s.transcodeSvc = transcode.NewService(transcode.Options{
 			DB: opts.DB, Logger: opts.Logger, Analyzer: s.analyzerSvc, FFmpegPath: s.ffmpegPath,
 		})
+		if opts.Subtitles != nil {
+			s.subtitleSvc = opts.Subtitles
+		} else {
+			s.subtitleSvc = subtitles.NewService(subtitles.ServiceOptions{Logger: opts.Logger})
+			if err := s.configureSubtitleProviders(context.Background()); err != nil {
+				opts.Logger.Warn("configure subtitle providers", "err", err)
+			}
+		}
+		if opts.SubtitleInventory != nil {
+			s.subtitleInventory = opts.SubtitleInventory
+		} else {
+			s.subtitleInventory = subtitles.NewInventoryService(subtitles.InventoryOptions{
+				DB: opts.DB, Logger: opts.Logger, Analyzer: s.analyzerSvc,
+			})
+		}
+		if s.events != nil {
+			s.events.On("media.imported", s.onMediaImportedForSubtitles)
+		}
 		s.scannerSvc = scan.NewLibraryScanner(opts.DB, opts.Logger)
 		s.importerSvc = importer.NewService(importer.Options{
 			DB: opts.DB, Logger: opts.Logger, Events: s.events, Catalog: s.catalogService(),

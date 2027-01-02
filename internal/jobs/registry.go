@@ -123,10 +123,43 @@ var definitions = map[string]Definition{
 	"watch.sync": {
 		Category: "normal", TimeoutMs: 30 * 60_000,
 	},
+	"subtitle.download": {
+		Category: "user", TimeoutMs: 120_000,
+		DedupeKey: func(payload map[string]any) *string {
+			mediaFileID := ""
+			if target, ok := payload["target"].(map[string]any); ok {
+				mediaFileID = valueString(target["mediaFileId"])
+			}
+			selected := ""
+			if result, ok := payload["result"].(map[string]any); ok {
+				if value, exists := result["fileId"]; exists && value != nil {
+					selected = valueString(value)
+				} else {
+					selected = valueString(result["id"])
+				}
+			}
+			key := "subtitle:" + mediaFileID + ":" + selected
+			return &key
+		},
+	},
+	"subtitle.inventory": {
+		Category: "maintenance", TimeoutMs: 15 * 60_000,
+		DedupeKey: func(payload map[string]any) *string {
+			key := "subtitle-inventory:" + nullishPayloadString(payload, "all", "mediaFileId", "itemId")
+			return &key
+		},
+	},
 	"subtitle.wanted": {
 		Category: "normal", TimeoutMs: 30 * 60_000,
 		DedupeKey: func(map[string]any) *string {
 			key := "subtitle-wanted"
+			return &key
+		},
+	},
+	"subtitle.upgrades": {
+		Category: "normal", TimeoutMs: 30 * 60_000,
+		DedupeKey: func(map[string]any) *string {
+			key := "subtitle-upgrades"
 			return &key
 		},
 	},
@@ -200,6 +233,15 @@ func valueString(value any) string {
 	default:
 		return fmt.Sprint(v)
 	}
+}
+
+func nullishPayloadString(payload map[string]any, fallback string, fields ...string) string {
+	for _, field := range fields {
+		if value, ok := payload[field]; ok && value != nil {
+			return valueString(value)
+		}
+	}
+	return fallback
 }
 
 func optionalString(payload map[string]any, field, fallback string) string {

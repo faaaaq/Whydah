@@ -270,6 +270,25 @@ func runServe(args []string) error {
 				_ = api.JobScheduler().Disable(jobType)
 			}
 		}
+		subtitleSchedules := []jobs.ScheduleSpec{
+			{JobType: "subtitle.wanted", Cron: "41 */6 * * *"},
+			{JobType: "subtitle.upgrades", Cron: "41 3 * * *"},
+			{JobType: "subtitle.inventory", Cron: "9 5 * * 0"},
+		}
+		for _, spec := range subtitleSchedules {
+			if err := api.JobScheduler().Ensure(spec); err != nil {
+				logger.Warn("could not ensure schedule", "jobType", spec.JobType, "err", err)
+			}
+			if moduleRegistry.IsEnabled("subtitles") {
+				if err := api.JobScheduler().Enable(spec.JobType); err != nil {
+					logger.Warn("could not enable schedule", "jobType", spec.JobType, "err", err)
+				}
+			} else {
+				if err := api.JobScheduler().Disable(spec.JobType); err != nil {
+					logger.Warn("could not disable schedule", "jobType", spec.JobType, "err", err)
+				}
+			}
+		}
 		api.JobScheduler().Start()
 		defer api.JobScheduler().Stop()
 	}

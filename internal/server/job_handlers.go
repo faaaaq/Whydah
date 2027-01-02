@@ -768,8 +768,83 @@ func (s *Server) jobDefinitions() []jobs.JobDefinition {
 				return map[string]any{"renewed": true, "port": result.Port, "expiresAt": result.ExpiresAt}, nil
 			},
 		},
+		{
+			Type: "subtitle.download", Category: "user", TimeoutMs: 120_000,
+			DedupeKey: func(payload map[string]any) *string {
+				target := subtitlePayloadMap(payload["target"])
+				result := subtitlePayloadMap(payload["result"])
+				mediaFileID := payloadString(target, "mediaFileId")
+				selected := payloadString(result, "fileId")
+				if selected == "" {
+					selected = payloadString(result, "id")
+				}
+				key := "subtitle:" + mediaFileID + ":" + selected
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.subtitleSvc == nil || s.subtitleInventory == nil {
+					return nil, apierr.New("internal_error", "Subtitle service is not available", 500, nil)
+				}
+				return s.handleSubtitleDownloadJobDefinition(ctx)
+			},
+		},
+		{
+			Type: "subtitle.inventory", Category: "maintenance", TimeoutMs: 15 * 60_000,
+			DedupeKey: func(payload map[string]any) *string {
+				value := "all"
+				if raw, ok := payload["mediaFileId"]; ok && raw != nil {
+					value = payloadString(payload, "mediaFileId")
+				} else if raw, ok := payload["itemId"]; ok && raw != nil {
+					value = payloadString(payload, "itemId")
+				}
+				key := "subtitle-inventory:" + value
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.subtitleInventory == nil {
+					return nil, apierr.New("internal_error", "Subtitle service is not available", 500, nil)
+				}
+				return s.handleSubtitleInventoryJobDefinition(ctx)
+			},
+		},
+		{
+			Type: "subtitle.wanted", Category: "normal", TimeoutMs: 30 * 60_000,
+			DedupeKey: func(map[string]any) *string {
+				key := "subtitle-wanted"
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.subtitleSvc == nil || s.subtitleInventory == nil {
+					return nil, apierr.New("internal_error", "Subtitle service is not available", 500, nil)
+				}
+				return s.handleSubtitleWantedJobDefinition(ctx)
+			},
+		},
+		{
+			Type: "subtitle.upgrades", Category: "normal", TimeoutMs: 30 * 60_000,
+			DedupeKey: func(map[string]any) *string {
+				key := "subtitle-upgrades"
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.subtitleSvc == nil || s.subtitleInventory == nil {
+					return nil, apierr.New("internal_error", "Subtitle service is not available", 500, nil)
+				}
+				return s.handleSubtitleUpgradesJobDefinition(ctx)
+			},
+		},
 	}
-	return append(definitions, s.extraJobDefinitions()...)
+	definitions = append(definitions, s.extraJobDefinitions()...)
+	if s.modules != nil && !s.modules.IsEnabled("subtitles") {
+		filtered := make([]jobs.JobDefinition, 0, len(definitions))
+		for _, definition := range definitions {
+			if !strings.HasPrefix(definition.Type, "subtitle.") {
+				filtered = append(filtered, definition)
+			}
+		}
+		definitions = filtered
+	}
+	return definitions
 }
 
 func sortStrings(values []string) {
