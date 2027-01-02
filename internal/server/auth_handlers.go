@@ -303,25 +303,6 @@ func (s *Server) clearSessionCookie(w http.ResponseWriter) {
 	})
 }
 
-type oidcSettings struct {
-	enabled bool
-	label   *string
-}
-
-func oidcFromEnv() oidcSettings {
-	issuer := strings.TrimSpace(os.Getenv("WHYDAH_OIDC_ISSUER"))
-	clientID := strings.TrimSpace(os.Getenv("WHYDAH_OIDC_CLIENT_ID"))
-	clientSecret := strings.TrimSpace(os.Getenv("WHYDAH_OIDC_CLIENT_SECRET"))
-	if issuer == "" || clientID == "" || clientSecret == "" {
-		return oidcSettings{enabled: false}
-	}
-	label := strings.TrimSpace(os.Getenv("WHYDAH_OIDC_LABEL"))
-	if label == "" {
-		label = "Single sign-on"
-	}
-	return oidcSettings{enabled: true, label: &label}
-}
-
 type statusUser struct {
 	ID          string           `json:"id"`
 	Username    string           `json:"username"`
@@ -360,13 +341,13 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) error 
 			csrfToken = &token
 		}
 	}
-	oidc := oidcFromEnv()
+	oidc := oidcConfigFromEnv()
 	resp := statusResponse{
 		FirstRun:      !hasUsers || !current.FirstRunComplete,
 		Authenticated: ctxAuth != nil,
 		CSRFToken:     csrfToken,
-		OIDCEnabled:   oidc.enabled,
-		OIDCLabel:     oidc.label,
+		OIDCEnabled:   oidc.Enabled,
+		OIDCLabel:     oidc.Label,
 	}
 	if ctxAuth != nil {
 		resp.User = &statusUser{ID: ctxAuth.UserID, Username: ctxAuth.Username, Role: ctxAuth.Role, AccessScope: ctxAuth.AccessScope}
@@ -592,9 +573,11 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) error {
 }
 
 type meResponse struct {
-	ID       string    `json:"id"`
-	Username string    `json:"username"`
-	Role     auth.Role `json:"role"`
+	ID          string           `json:"id"`
+	Username    string           `json:"username"`
+	Role        auth.Role        `json:"role"`
+	AccessScope auth.AccessScope `json:"accessScope"`
+	Via         string           `json:"via"`
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) error {
@@ -602,7 +585,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) error {
 	if ctxAuth == nil {
 		return apierr.Unauthorized("")
 	}
-	writeJSON(w, http.StatusOK, meResponse{ID: ctxAuth.UserID, Username: ctxAuth.Username, Role: ctxAuth.Role})
+	writeJSON(w, http.StatusOK, meResponse{ID: ctxAuth.UserID, Username: ctxAuth.Username, Role: ctxAuth.Role, AccessScope: ctxAuth.AccessScope, Via: ctxAuth.Via})
 	return nil
 }
 
@@ -882,19 +865,4 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) error {
 	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
-}
-
-func (s *Server) handleOIDCLogin(w http.ResponseWriter, r *http.Request) error {
-	if !oidcFromEnv().enabled {
-		return apierr.New("oidc_disabled", "OIDC is not configured", http.StatusNotFound, nil)
-	}
-	return apierr.New("not_implemented", "OIDC sign-in is not available in this build", http.StatusNotImplemented, nil)
-}
-
-func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) error {
-	if !oidcFromEnv().enabled {
-		http.Redirect(w, r, "/?oidc_error=OIDC+is+not+configured", http.StatusFound)
-		return nil
-	}
-	return apierr.New("not_implemented", "OIDC sign-in is not available in this build", http.StatusNotImplemented, nil)
 }
