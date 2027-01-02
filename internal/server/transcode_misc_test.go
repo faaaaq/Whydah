@@ -212,7 +212,7 @@ func TestLibraryRenamePreviewAndApply(t *testing.T) {
 		t.Fatalf("stored path = %q err=%v", storedPath, err)
 	}
 	var activityMessage string
-	if err := h.raw.QueryRow(ctx, `SELECT message FROM activity WHERE title = 'Bulk rename' ORDER BY at DESC, message LIMIT 1`).Scan(&activityMessage); err != nil ||
+	if err := h.raw.QueryRow(ctx, `SELECT message FROM activity WHERE title = 'Bulk rename' ORDER BY at DESC, rowid DESC LIMIT 1`).Scan(&activityMessage); err != nil ||
 		activityMessage != "1 renamed · 0 skipped · 0 failed" {
 		t.Fatalf("rename activity = %q err=%v", activityMessage, err)
 	}
