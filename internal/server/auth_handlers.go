@@ -125,6 +125,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/wanted/missing", s.handle(s.handleWantedMissing))
 	s.mux.HandleFunc("GET /api/v1/library/{id}/search", s.handle(s.handleGetLibrarySearch))
 	s.mux.HandleFunc("POST /api/v1/library/{id}/search", s.handle(s.handleSearchLibraryItem))
+	s.mux.HandleFunc("POST /api/v1/library/{id}/manual-torrent", s.handle(s.handleManualTorrent))
+	s.mux.HandleFunc("POST /api/v1/library/{id}/grab", s.handle(s.handleGrabRelease))
 	s.mux.HandleFunc("POST /api/v1/library/{id}/purge-titles", s.handle(s.handlePurgeLibraryTitles))
 	s.mux.HandleFunc("POST /api/v1/requests/lists", s.handle(s.handleCreateRequestList))
 	s.mux.HandleFunc("PATCH /api/v1/requests/lists/{id}", s.handle(s.handlePatchRequestList))

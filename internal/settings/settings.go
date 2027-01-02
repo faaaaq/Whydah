@@ -60,6 +60,11 @@ type Anime struct {
 	AllowUnverifiedAudio bool
 }
 
+// Downloads holds the downloads settings section.
+type Downloads struct {
+	Category string
+}
+
 // Settings is the parsed subset of settings needed by the Go server.
 type Settings struct {
 	FirstRunComplete bool
@@ -70,6 +75,7 @@ type Settings struct {
 	Library          Library
 	Scanning         Scanning
 	Anime            Anime
+	Downloads        Downloads
 }
 
 // Store reads and updates the settings table.
@@ -186,6 +192,7 @@ func parse(raw map[string]any) (Settings, error) {
 			AudioPolicy:          "any",
 			AllowUnverifiedAudio: false,
 		},
+		Downloads: Downloads{Category: "whydah"},
 	}
 	if value, ok := raw["firstRunComplete"]; ok {
 		b, ok := value.(bool)
@@ -308,6 +315,19 @@ func parse(raw map[string]any) (Settings, error) {
 				return Settings{}, errors.New("settings: anime.allowUnverifiedAudio must be boolean")
 			}
 			out.Anime.AllowUnverifiedAudio = b
+		}
+	}
+	if value, ok := raw["downloads"]; ok {
+		downloads, ok := stringAnyMap(value)
+		if !ok {
+			return Settings{}, errors.New("settings: downloads must be an object")
+		}
+		if v, ok := downloads["category"]; ok {
+			str, ok := v.(string)
+			if !ok {
+				return Settings{}, errors.New("settings: downloads.category must be string")
+			}
+			out.Downloads.Category = str
 		}
 	}
 	if value, ok := raw["library"]; ok {

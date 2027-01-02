@@ -258,8 +258,17 @@ func New(opts Options) *Server {
 		if err := s.downloadSvc.Configure(context.Background()); err != nil {
 			opts.Logger.Warn("configure download clients", "err", err)
 		}
+		var acquisitionIndexers acquisition.TorrentFetcher
+		if s.indexerSvc != nil {
+			acquisitionIndexers = s.indexerSvc
+		}
+		var acquisitionSettings acquisition.SettingsLoader
+		if s.settings != nil {
+			acquisitionSettings = s.settings
+		}
 		s.acquisitionSvc = acquisition.NewService(acquisition.Options{
 			DB: opts.DB, Logger: opts.Logger, Events: s.events, Clients: s.downloadSvc,
+			Indexers: acquisitionIndexers, Settings: acquisitionSettings,
 		})
 		if s.vpnPortForward != nil {
 			s.vpnPortForward.SetClients(func() []vpn.PortForwardClient {

@@ -18,27 +18,47 @@ import (
 	"github.com/faaaaq/whydah/internal/downloads"
 	"github.com/faaaaq/whydah/internal/events"
 	"github.com/faaaaq/whydah/internal/ids"
+	"github.com/faaaaq/whydah/internal/settings"
 )
+
+// TorrentFetcher fetches a torrent using an indexer session.
+type TorrentFetcher interface {
+	FetchTorrent(ctx context.Context, indexerID, rawURL string) ([]byte, error)
+}
+
+// SettingsLoader loads application settings.
+type SettingsLoader interface {
+	Load(ctx context.Context, force bool) (settings.Settings, error)
+}
 
 // Options configures the acquisition service.
 type Options struct {
-	DB      *db.Raw
-	Logger  *slog.Logger
-	Events  *events.Bus
-	Clients *downloads.Registry
+	DB              *db.Raw
+	Logger          *slog.Logger
+	Events          *events.Bus
+	Clients         *downloads.Registry
+	Indexers        TorrentFetcher
+	Settings        SettingsLoader
+	DefaultCategory func(ctx context.Context) string
 }
 
 // Service refreshes tracked downloads and adopts orphaned torrents.
 type Service struct {
-	db      *db.Raw
-	logger  *slog.Logger
-	events  *events.Bus
-	clients *downloads.Registry
+	db              *db.Raw
+	logger          *slog.Logger
+	events          *events.Bus
+	clients         *downloads.Registry
+	indexers        TorrentFetcher
+	settings        SettingsLoader
+	defaultCategory func(ctx context.Context) string
 }
 
 // NewService creates an acquisition service.
 func NewService(opts Options) *Service {
-	return &Service{db: opts.DB, logger: opts.Logger, events: opts.Events, clients: opts.Clients}
+	return &Service{
+		db: opts.DB, logger: opts.Logger, events: opts.Events, clients: opts.Clients,
+		indexers: opts.Indexers, settings: opts.Settings, defaultCategory: opts.DefaultCategory,
+	}
 }
 
 // RefreshResult is returned by /downloads/refresh.
