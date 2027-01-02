@@ -223,9 +223,20 @@ func runServe(args []string) error {
 	if api.JobScheduler() != nil {
 		schedules := []jobs.ScheduleSpec{
 			{JobType: "downloads.refresh", Cron: "* * * * *"},
+			{JobType: "seeding.check", Cron: "* * * * *"},
+			{JobType: "maintenance.cleanup", Cron: "17 4 * * *"},
+			{JobType: "storage.check", Cron: "*/15 * * * *"},
 			{JobType: "announcements.poll", Cron: "*/2 * * * *"},
 			{JobType: "import_list.sync", Cron: "23 * * * *"},
+			{JobType: "maintenance.expire_items", Cron: "43 4 * * *"},
 			{JobType: "request_list.sync", Cron: "37 */6 * * *"},
+			{JobType: "requests.cleanup_watched", Cron: "53 4 * * *"},
+			{JobType: "maintenance.cleanup_watched_items", Cron: "47 4 * * *"},
+			{JobType: "watch.sync", Cron: "*/30 * * * *"},
+			{JobType: "watch.sessions", Cron: "*/2 * * * *"},
+			{JobType: "watch.state_sync", Cron: "17,47 * * * *"},
+			{JobType: "scan.reconcile", Cron: "0 */6 * * *"},
+			{JobType: "metadata.series_air_times", Cron: "23 * * * *"},
 			{JobType: "search.monitored", Cron: "*/30 * * * *", Payload: map[string]any{"scheduled": true}},
 		}
 		if moduleRegistry.IsEnabled("vpn") {
@@ -237,6 +248,26 @@ func runServe(args []string) error {
 		for _, spec := range schedules {
 			if err := api.JobScheduler().Ensure(spec); err != nil {
 				logger.Warn("could not ensure schedule", "jobType", spec.JobType, "err", err)
+			}
+		}
+		playbackSchedules := []string{"maintenance.cleanup_watched_items", "watch.sync", "watch.sessions", "watch.state_sync"}
+		for _, jobType := range playbackSchedules {
+			if moduleRegistry.IsEnabled("playback") {
+				_ = api.JobScheduler().Enable(jobType)
+			} else {
+				_ = api.JobScheduler().Disable(jobType)
+			}
+		}
+		requestSchedules := []string{"request_list.sync", "requests.cleanup_watched"}
+		for _, jobType := range requestSchedules {
+			active := moduleRegistry.IsEnabled("requests")
+			if jobType == "requests.cleanup_watched" {
+				active = active && moduleRegistry.IsEnabled("playback")
+			}
+			if active {
+				_ = api.JobScheduler().Enable(jobType)
+			} else {
+				_ = api.JobScheduler().Disable(jobType)
 			}
 		}
 		api.JobScheduler().Start()

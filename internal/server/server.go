@@ -32,6 +32,8 @@ import (
 	"github.com/faaaaq/whydah/internal/importlists"
 	"github.com/faaaaq/whydah/internal/indexers"
 	"github.com/faaaaq/whydah/internal/jobs"
+	"github.com/faaaaq/whydah/internal/librarysync"
+	"github.com/faaaaq/whydah/internal/mediaserver"
 	"github.com/faaaaq/whydah/internal/metadata"
 	"github.com/faaaaq/whydah/internal/modules"
 	"github.com/faaaaq/whydah/internal/notifications"
@@ -141,6 +143,9 @@ type Server struct {
 	importerSvc     *importer.Service
 	analyzerSvc     *scan.MediaAnalyzer
 	scannerSvc      *scan.LibraryScanner
+	librarySyncSvc  *librarysync.Service
+	mediaServerSvc  *mediaserver.Service
+	mkvCleaner      *storage.MkvTitleCleaner
 	ffmpegPath      string
 	ffprobePath     string
 	staticDir       string
@@ -354,9 +359,29 @@ func New(opts Options) *Server {
 				}, nil
 			},
 		})
+		s.librarySyncSvc = librarysync.NewService(librarysync.Options{
+			DB: opts.DB, Logger: opts.Logger, Catalog: s.catalogService(), Metadata: s.metadataSvc, Scanner: s.scannerSvc,
+		})
+		s.mediaServerSvc = mediaserver.NewService(mediaserver.Options{DB: opts.DB, Logger: opts.Logger, Secrets: opts.Secrets})
+		s.mkvCleaner = storage.NewMkvTitleCleaner(storage.MkvCleanerOptions{
+			Logger: opts.Logger, MkvpropeditPath: opts.Config.MkvpropeditPath, MkvmergePath: opts.Config.MkvmergePath,
+			MkvextractPath: opts.Config.MkvextractPath, FFprobePath: s.ffprobePath,
+		})
+		workerCount := 4
+		resourceLimits := map[string]int{"ffprobe": 1, "metadata": 4, "disk_io": 2, "network": 6}
+		if s.settings != nil {
+			if loaded, err := s.settings.Load(context.Background(), false); err == nil {
+				if loaded.Jobs.WorkerCount > 0 {
+					workerCount = loaded.Jobs.WorkerCount
+				}
+				if len(loaded.Jobs.ResourceLimits) > 0 {
+					resourceLimits = loaded.Jobs.ResourceLimits
+				}
+			}
+		}
 		s.jobsEngine = jobs.NewEngine(jobs.EngineOptions{
-			DB: opts.DB, Logger: opts.Logger, Events: s.events, Concurrency: 4,
-			ResourceLimits: map[string]int{"ffprobe": 1, "metadata": 4, "disk_io": 2, "network": 6},
+			DB: opts.DB, Logger: opts.Logger, Events: s.events, Concurrency: workerCount,
+			ResourceLimits: resourceLimits,
 		})
 		if err := s.jobsEngine.RegisterAll(s.jobDefinitions()); err != nil {
 			opts.Logger.Warn("register job definitions", "err", err)

@@ -24,25 +24,28 @@ const (
 
 // Config is the subset of server configuration needed by the Go binary.
 type Config struct {
-	Host          string
-	Port          int
-	DataDir       string
-	ConfigDir     string
-	DB            DB
-	LogLevel      string
-	StorageDir    string
-	StaticDir     string
-	CookieDomain  string
-	SecureCookies bool
-	FFmpegPath    string
-	FFprobePath   string
-	SecretKey     string
-	VPNIsolated   bool
-	VPNEmbedded   bool
-	VPNSidecarURL string
-	VPNSidecarKey string
-	VPNControlURL string
-	VPNControlKey string
+	Host            string
+	Port            int
+	DataDir         string
+	ConfigDir       string
+	DB              DB
+	LogLevel        string
+	StorageDir      string
+	StaticDir       string
+	CookieDomain    string
+	SecureCookies   bool
+	FFmpegPath      string
+	FFprobePath     string
+	MkvpropeditPath string
+	MkvmergePath    string
+	MkvextractPath  string
+	SecretKey       string
+	VPNIsolated     bool
+	VPNEmbedded     bool
+	VPNSidecarURL   string
+	VPNSidecarKey   string
+	VPNControlURL   string
+	VPNControlKey   string
 }
 
 var postgresURL = regexp.MustCompile(`^postgres(ql)?://`)
@@ -79,25 +82,28 @@ func FromValues(values map[string]string) Config {
 		port = parsed
 	}
 	return Config{
-		Host:          value(values, "WHYDAH_HOST", "0.0.0.0"),
-		Port:          port,
-		DataDir:       dataDir,
-		ConfigDir:     configDir,
-		DB:            DB{Driver: driver, URL: dbURL},
-		LogLevel:      value(values, "WHYDAH_LOG_LEVEL", "info"),
-		StorageDir:    value(values, "WHYDAH_STORAGE_DIR", "/storage"),
-		StaticDir:     values["WHYDAH_STATIC_DIR"],
-		CookieDomain:  values["WHYDAH_COOKIE_DOMAIN"],
-		SecureCookies: values["WHYDAH_SECURE_COOKIES"] == "1",
-		FFmpegPath:    firstNonEmpty(values["WHYDAH_FFMPEG_PATH"], values["FFMPEG_PATH"], "ffmpeg"),
-		FFprobePath:   firstNonEmpty(values["FFPROBE_PATH"], "ffprobe"),
-		SecretKey:     values["WHYDAH_SECRET_KEY"],
-		VPNIsolated:   values["WHYDAH_VPN_ISOLATED"] == "1" || values["WHYDAH_VPN_ISOLATED"] == "true",
-		VPNEmbedded:   values["WHYDAH_VPN_EMBEDDED"] == "1",
-		VPNSidecarURL: values["WHYDAH_VPN_SIDECAR_URL"],
-		VPNSidecarKey: values["WHYDAH_VPN_SIDECAR_KEY"],
-		VPNControlURL: values["WHYDAH_VPN_CONTROL_URL"],
-		VPNControlKey: values["WHYDAH_VPN_CONTROL_TOKEN"],
+		Host:            value(values, "WHYDAH_HOST", "0.0.0.0"),
+		Port:            port,
+		DataDir:         dataDir,
+		ConfigDir:       configDir,
+		DB:              DB{Driver: driver, URL: dbURL},
+		LogLevel:        value(values, "WHYDAH_LOG_LEVEL", "info"),
+		StorageDir:      value(values, "WHYDAH_STORAGE_DIR", "/storage"),
+		StaticDir:       values["WHYDAH_STATIC_DIR"],
+		CookieDomain:    values["WHYDAH_COOKIE_DOMAIN"],
+		SecureCookies:   values["WHYDAH_SECURE_COOKIES"] == "1",
+		FFmpegPath:      firstNonEmpty(values["WHYDAH_FFMPEG_PATH"], values["FFMPEG_PATH"], "ffmpeg"),
+		FFprobePath:     firstNonEmpty(values["FFPROBE_PATH"], "ffprobe"),
+		MkvpropeditPath: firstNonEmpty(values["WHYDAH_MKVPROPEDIT_PATH"], "mkvpropedit"),
+		MkvmergePath:    firstNonEmpty(values["WHYDAH_MKVMERGE_PATH"], "mkvmerge"),
+		MkvextractPath:  firstNonEmpty(values["WHYDAH_MKVEXTRACT_PATH"], "mkvextract"),
+		SecretKey:       values["WHYDAH_SECRET_KEY"],
+		VPNIsolated:     values["WHYDAH_VPN_ISOLATED"] == "1" || values["WHYDAH_VPN_ISOLATED"] == "true",
+		VPNEmbedded:     values["WHYDAH_VPN_EMBEDDED"] == "1",
+		VPNSidecarURL:   values["WHYDAH_VPN_SIDECAR_URL"],
+		VPNSidecarKey:   values["WHYDAH_VPN_SIDECAR_KEY"],
+		VPNControlURL:   values["WHYDAH_VPN_CONTROL_URL"],
+		VPNControlKey:   values["WHYDAH_VPN_CONTROL_TOKEN"],
 	}
 }
 

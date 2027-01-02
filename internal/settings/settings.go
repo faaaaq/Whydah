@@ -51,7 +51,30 @@ type Library struct {
 
 // Scanning holds the scanning settings section.
 type Scanning struct {
-	VideoExtensions []string
+	VideoExtensions    []string
+	DiscoveryBatchSize int
+	FollowSymlinks     bool
+}
+
+// MkvCleaner holds the MKV title cleaner settings.
+type MkvCleaner struct {
+	PurgeTitlesOnImport bool
+	PurgeTrackTitles    bool
+}
+
+// Retention holds data retention settings.
+type Retention struct {
+	ActivityDays         int
+	ReleaseDecisionsDays int
+	AnnouncementsDays    int
+	FileHistoryDays      int
+}
+
+// Jobs holds job runner settings.
+type Jobs struct {
+	WorkerCount          int
+	HistoryRetentionDays int
+	ResourceLimits       map[string]int
 }
 
 // Anime holds the anime acquisition settings section.
@@ -76,6 +99,9 @@ type Settings struct {
 	Scanning         Scanning
 	Anime            Anime
 	Downloads        Downloads
+	MkvCleaner       MkvCleaner
+	Retention        Retention
+	Jobs             Jobs
 }
 
 // Store reads and updates the settings table.
@@ -186,7 +212,17 @@ func parse(raw map[string]any) (Settings, error) {
 			MinimumAvailability: "released",
 		},
 		Scanning: Scanning{
-			VideoExtensions: []string{".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".m2ts", ".webm", ".wmv"},
+			VideoExtensions:    []string{".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".m2ts", ".webm", ".wmv"},
+			DiscoveryBatchSize: 500,
+			FollowSymlinks:     false,
+		},
+		MkvCleaner: MkvCleaner{PurgeTitlesOnImport: true, PurgeTrackTitles: false},
+		Retention: Retention{
+			ActivityDays: 90, ReleaseDecisionsDays: 180, AnnouncementsDays: 30, FileHistoryDays: 180,
+		},
+		Jobs: Jobs{
+			WorkerCount: 4, HistoryRetentionDays: 30,
+			ResourceLimits: map[string]int{"ffprobe": 1, "metadata": 4, "disk_io": 2, "network": 6},
 		},
 		Anime: Anime{
 			AudioPolicy:          "any",
@@ -350,6 +386,77 @@ func parse(raw map[string]any) (Settings, error) {
 			out.Library.MinimumAvailability = str
 		}
 	}
+	if value, ok := raw["mkvCleaner"]; ok {
+		cleaner, ok := stringAnyMap(value)
+		if !ok {
+			return Settings{}, errors.New("settings: mkvCleaner must be an object")
+		}
+		if v, ok := cleaner["purgeTitlesOnImport"]; ok {
+			b, ok := v.(bool)
+			if !ok {
+				return Settings{}, errors.New("settings: mkvCleaner.purgeTitlesOnImport must be boolean")
+			}
+			out.MkvCleaner.PurgeTitlesOnImport = b
+		}
+		if v, ok := cleaner["purgeTrackTitles"]; ok {
+			b, ok := v.(bool)
+			if !ok {
+				return Settings{}, errors.New("settings: mkvCleaner.purgeTrackTitles must be boolean")
+			}
+			out.MkvCleaner.PurgeTrackTitles = b
+		}
+	}
+	if value, ok := raw["retention"]; ok {
+		retention, ok := stringAnyMap(value)
+		if !ok {
+			return Settings{}, errors.New("settings: retention must be an object")
+		}
+		for key, target := range map[string]*int{
+			"activityDays": &out.Retention.ActivityDays, "releaseDecisionsDays": &out.Retention.ReleaseDecisionsDays,
+			"announcementsDays": &out.Retention.AnnouncementsDays, "fileHistoryDays": &out.Retention.FileHistoryDays,
+		} {
+			if v, ok := retention[key]; ok {
+				number, ok := intValue(v)
+				if !ok {
+					return Settings{}, fmt.Errorf("settings: retention.%s must be integer", key)
+				}
+				*target = number
+			}
+		}
+	}
+	if value, ok := raw["jobs"]; ok {
+		jobsRaw, ok := stringAnyMap(value)
+		if !ok {
+			return Settings{}, errors.New("settings: jobs must be an object")
+		}
+		if v, ok := jobsRaw["workerCount"]; ok {
+			number, ok := intValue(v)
+			if !ok {
+				return Settings{}, errors.New("settings: jobs.workerCount must be integer")
+			}
+			out.Jobs.WorkerCount = number
+		}
+		if v, ok := jobsRaw["historyRetentionDays"]; ok {
+			number, ok := intValue(v)
+			if !ok {
+				return Settings{}, errors.New("settings: jobs.historyRetentionDays must be integer")
+			}
+			out.Jobs.HistoryRetentionDays = number
+		}
+		if limitsRaw, ok := jobsRaw["resourceLimits"]; ok {
+			limits, ok := stringAnyMap(limitsRaw)
+			if !ok {
+				return Settings{}, errors.New("settings: jobs.resourceLimits must be an object")
+			}
+			for key, v := range limits {
+				number, ok := intValue(v)
+				if !ok {
+					return Settings{}, fmt.Errorf("settings: jobs.resourceLimits.%s must be integer", key)
+				}
+				out.Jobs.ResourceLimits[key] = number
+			}
+		}
+	}
 	if value, ok := raw["scanning"]; ok {
 		scanning, ok := stringAnyMap(value)
 		if !ok {
@@ -374,6 +481,20 @@ func parse(raw map[string]any) (Settings, error) {
 				}
 				out.Scanning.VideoExtensions = extensions
 			}
+		}
+		if v, ok := scanning["discoveryBatchSize"]; ok {
+			number, ok := intValue(v)
+			if !ok {
+				return Settings{}, errors.New("settings: scanning.discoveryBatchSize must be integer")
+			}
+			out.Scanning.DiscoveryBatchSize = number
+		}
+		if v, ok := scanning["followSymlinks"]; ok {
+			b, ok := v.(bool)
+			if !ok {
+				return Settings{}, errors.New("settings: scanning.followSymlinks must be boolean")
+			}
+			out.Scanning.FollowSymlinks = b
 		}
 	}
 	return out, nil

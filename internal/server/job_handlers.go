@@ -13,8 +13,10 @@ import (
 	"github.com/faaaaq/whydah/internal/ids"
 	"github.com/faaaaq/whydah/internal/importer"
 	"github.com/faaaaq/whydah/internal/jobs"
+	"github.com/faaaaq/whydah/internal/librarysync"
 	"github.com/faaaaq/whydah/internal/scan"
 	"github.com/faaaaq/whydah/internal/search"
+	"github.com/faaaaq/whydah/internal/storage"
 )
 
 func payloadMap(ctx *jobs.JobContext) map[string]any {
@@ -118,7 +120,7 @@ func searchFailureHint(code *string, message string) *string {
 
 func (s *Server) jobDefinitions() []jobs.JobDefinition {
 	const searchItemDedupe = "search:"
-	return []jobs.JobDefinition{
+	definitions := []jobs.JobDefinition{
 		{
 			Type: "search.item", Category: "user", TimeoutMs: 300_000,
 			DedupeKey: func(payload map[string]any) *string {
@@ -357,26 +359,54 @@ func (s *Server) jobDefinitions() []jobs.JobDefinition {
 				if s.scannerSvc == nil {
 					return nil, apierr.New("internal_error", "Library scanner is not available", 500, nil)
 				}
-				videoExtensions := []string{".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".m2ts", ".webm", ".wmv"}
-				if s.settings != nil {
-					if loaded, err := s.settings.Load(ctx.Ctx, false); err == nil && len(loaded.Scanning.VideoExtensions) > 0 {
-						videoExtensions = loaded.Scanning.VideoExtensions
-					}
+				loaded, err := s.loadSettings(ctx.Ctx)
+				if err != nil {
+					return nil, err
 				}
-				result, err := s.scannerSvc.Scan(ctx.Ctx, scanOptionsFromPayload(payload, videoExtensions, func(progress float64) {
+				batchSize := loaded.Scanning.DiscoveryBatchSize
+				if batchSize <= 0 {
+					batchSize = 500
+				}
+				scanOptions := scanOptionsFromPayload(payload, loaded.Scanning.VideoExtensions, func(progress float64) {
 					if progress > 99 {
 						progress = 99
 					}
 					_ = ctx.SetProgress(progress)
-				}))
+				})
+				scanOptions.BatchSize = batchSize
+				scanOptions.FollowSymlinks = loaded.Scanning.FollowSymlinks
+				result, err := s.scannerSvc.Scan(ctx.Ctx, scanOptions)
 				if err != nil {
 					return nil, err
 				}
-				_, _ = s.db.Exec(ctx.Ctx,
-					`INSERT INTO activity (id, at, level, category, title, message) VALUES (?, ?, 'info', 'scan', ?, ?)`,
-					ids.NewULID(), time.Now().UnixMilli(), "Library scan finished",
-					fmt.Sprintf("%d files scanned, %d added, %d changed, %d missing", result.Scanned, result.Added, result.Changed, result.Removed))
-				return result, nil
+				synced := librarysync.SyncResult{UnresolvedFolders: []string{}}
+				if s.librarySyncSvc != nil {
+					qualityProfileID := ""
+					if profiles, err := s.catalogService().QualityProfiles(ctx.Ctx); err == nil && len(profiles) > 0 {
+						qualityProfileID = profiles[0].ID
+					}
+					synced, err = s.librarySyncSvc.SyncRoot(ctx.Ctx, librarysync.SyncOptions{
+						RootFolderID: payloadString(payload, "rootFolderId"), Path: payloadString(payload, "path"),
+						Kind: payloadString(payload, "kind"), QualityProfileID: qualityProfileID, MaxLookups: 500,
+						MonitorNewItems: loaded.Library.ImportMonitoring, VideoExtensions: loaded.Scanning.VideoExtensions,
+						FollowSymlinks: loaded.Scanning.FollowSymlinks,
+						OnProgress:     func(folders, added, linked int) { _ = ctx.SetProgress(90) },
+					})
+					if err != nil {
+						return nil, err
+					}
+				}
+				message := fmt.Sprintf("%d files scanned, %d added, %d changed, %d missing · %d library items added, %d files linked",
+					result.Scanned, result.Added, result.Changed, result.Removed, synced.Added, synced.Linked)
+				if len(synced.UnresolvedFolders) > 0 {
+					message += fmt.Sprintf(", %d folders unresolved", len(synced.UnresolvedFolders))
+				}
+				s.insertActivityJob(ctx.Ctx, "info", "scan", "Library scan finished", message, nil, nil)
+				return map[string]any{
+					"scanned": result.Scanned, "added": result.Added, "changed": result.Changed,
+					"unchanged": result.Unchanged, "removed": result.Removed, "unmapped": result.Unmapped,
+					"durationMs": result.DurationMs, "matched": synced.Linked, "sync": synced,
+				}, nil
 			},
 		},
 		{
@@ -443,6 +473,37 @@ func (s *Server) jobDefinitions() []jobs.JobDefinition {
 					_, _ = s.db.Exec(ctx.Ctx,
 						`INSERT INTO activity (id, at, level, category, title, message, item_id) VALUES (?, ?, 'warn', 'import', ?, ?, ?)`,
 						ids.NewULID(), time.Now().UnixMilli(), "Manual import found no video files", path, itemID)
+				}
+				if len(result.Imported) > 0 || len(result.Skipped) > 0 {
+					level := "info"
+					if len(result.Skipped) > 0 {
+						level = "warn"
+					}
+					plural := "s"
+					if len(result.Imported) == 1 {
+						plural = ""
+					}
+					message := fmt.Sprintf("%d file%s imported", len(result.Imported), plural)
+					if len(result.Skipped) > 0 {
+						message += fmt.Sprintf(", %d skipped\n%s", len(result.Skipped), strings.Join(result.Skipped[:minInt(8, len(result.Skipped))], "\n"))
+					}
+					s.insertActivityJob(ctx.Ctx, level, "import", "Manual import finished", message, &itemID, nil)
+				}
+				loaded, err := s.loadSettings(ctx.Ctx)
+				if err == nil && loaded.MkvCleaner.PurgeTitlesOnImport && len(result.Imported) > 0 {
+					seen := map[string]bool{}
+					cleanPaths := []string{}
+					for _, imported := range result.Imported {
+						if !seen[imported.Path] && storage.IsMkvPath(imported.Path) {
+							seen[imported.Path] = true
+							cleanPaths = append(cleanPaths, imported.Path)
+						}
+					}
+					if len(cleanPaths) > 0 {
+						_, _ = s.enqueueEngineJob(ctx.Ctx, "media.clean_titles", map[string]any{
+							"itemId": itemID, "paths": cleanPaths, "source": "import",
+						}, "low", nil, nil)
+					}
 				}
 				_ = ctx.SetProgress(100)
 				return result, nil
@@ -511,7 +572,30 @@ func (s *Server) jobDefinitions() []jobs.JobDefinition {
 				if s.acquisitionSvc == nil {
 					return map[string]any{"updated": 0, "completed": []string{}}, nil
 				}
-				return s.acquisitionSvc.Refresh(ctx.Ctx)
+				result, err := s.acquisitionSvc.Refresh(ctx.Ctx)
+				if err != nil {
+					return nil, err
+				}
+				for _, downloadID := range result.Completed {
+					var profileID string
+					hasProfile := false
+					err := s.db.QueryRow(ctx.Ctx,
+						`SELECT tp.id FROM downloads d
+						 JOIN grabs g ON g.id = d.grab_id
+						 JOIN release_decisions rd ON rd.id = g.decision_id
+						 JOIN library_items li ON li.id = rd.item_id
+						 JOIN transcode_profiles tp ON tp.id = li.transcode_profile_id
+						 WHERE d.id = ?`, downloadID).Scan(&profileID)
+					if err == nil {
+						hasProfile = true
+					}
+					var resources []string
+					if hasProfile {
+						resources = []string{"transcode"}
+					}
+					_, _ = s.enqueueEngineJob(ctx.Ctx, "download.import", map[string]any{"downloadId": downloadID}, "high", nil, resources)
+				}
+				return result, nil
 			},
 		},
 		{
@@ -558,6 +642,7 @@ func (s *Server) jobDefinitions() []jobs.JobDefinition {
 			},
 		},
 	}
+	return append(definitions, s.extraJobDefinitions()...)
 }
 
 func sortStrings(values []string) {
