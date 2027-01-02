@@ -79,7 +79,7 @@ func ParseReleaseName(rawName string, ctx ParseContext) ParsedRelease {
 	}
 	tagsText := strings.Join(brackets, " ")
 	episodeInfo := ExtractEpisodes(body)
-	title, year := ExtractTitle(body, episodeInfo.Season, episodeInfo.Episodes, episodeInfo.Absolute, ctx.KnownTitles)
+	titleInfo := ExtractTitle(body, episodeInfo.Season, episodeInfo.Episodes, episodeInfo.Absolute, ctx.KnownTitles)
 	haystack := body + " " + tagsText
 	resolution := DetectResolution(haystack)
 	source := DetectSource(haystack)
@@ -121,7 +121,7 @@ func ParseReleaseName(rawName string, ctx ParseContext) ParsedRelease {
 		releaseGroup = detectSceneGroup(body)
 	}
 	result := ParsedRelease{
-		Title: original, CleanTitle: title, Year: year, MediaType: resolvedType,
+		Title: original, CleanTitle: titleInfo.Title, Year: titleInfo.Year, MediaType: resolvedType,
 		Season: episodeInfo.Season, Episodes: episodeInfo.Episodes, AbsoluteEpisodes: episodeInfo.Absolute,
 		IsSeasonPack: episodeInfo.IsSeasonPack || (episodeInfo.IsCompleteSeries && resolvedType != MediaMovie),
 		IsBatch:      isBatch && !episodeInfo.IsSeasonPack, IsCompleteSeries: episodeInfo.IsCompleteSeries,
@@ -282,8 +282,8 @@ func stripYear(t string) (string, *int) {
 	locations := yearPattern.FindAllStringIndex(t, -1)
 	type candidate struct{ start, end int }
 	valid := []candidate{}
-	delimiters := " \t\n._-(["
-	afterDelimiters := " \t\n._-)]"
+	delimiters := " \t\n\r\f\v._(["
+	afterDelimiters := " \t\n\r\f\v._)]"
 	for _, loc := range locations {
 		start, end := loc[0], loc[1]
 		beforeOK := start == 0 || strings.ContainsRune(delimiters, rune(t[start-1]))
@@ -310,7 +310,7 @@ func stripYear(t string) (string, *int) {
 }
 
 // ExtractTitle extracts the clean title and optional year.
-func ExtractTitle(body string, season *int, episodes, absolute []int, knownTitles []string) (string, *int) {
+func ExtractTitle(body string, season *int, episodes, absolute []int, knownTitles []string) TitleInfo {
 	if len(knownTitles) > 0 {
 		lower := regexp.MustCompile(`[._]`).ReplaceAllString(strings.ToLower(body), " ")
 		sorted := append([]string{}, knownTitles...)
@@ -336,7 +336,7 @@ func ExtractTitle(body string, season *int, episodes, absolute []int, knownTitle
 				parsed, _ := strconv.Atoi(yearMatch[1])
 				year = &parsed
 			}
-			return match, year
+			return TitleInfo{Title: match, Year: year}
 		}
 	}
 	t := body
@@ -374,7 +374,7 @@ func ExtractTitle(body string, season *int, episodes, absolute []int, knownTitle
 	if title == "" {
 		title = strings.TrimSpace(body)
 	}
-	return title, year
+	return TitleInfo{Title: title, Year: year}
 }
 
 // DetectResolution detects a resolution label.
@@ -614,18 +614,24 @@ func stripSubtitleText(text string) string {
 	out = regexp.MustCompile(`(?i)\b(?:eng(?:lish)?[ ._-]?)?subs?\s*[/+-]\s*(dub(?:bed|s)?)\b`).ReplaceAllString(out, "$1")
 	out = regexp.MustCompile(`(?i)\b(?:[A-Za-zÀ-ÿ]+\s*[/,+-]\s*){1,}[A-Za-zÀ-ÿ]+\s+(?:subs?|subtitles?)\b`).ReplaceAllString(out, " ")
 	out = regexp.MustCompile(`(?i)\b(?:english|spanish|french|german|italian|portuguese|russian|arabic|finnish|swedish|norwegian|danish|dutch|polish|turkish|korean|chinese|japanese|multi)\s+(?:subs?|subtitles?)\b`).ReplaceAllString(out, " ")
-	replacer := func(full string) string {
-		inner := full[1 : len(full)-1]
-		if !regexp.MustCompile(`(?i)\bsub(?:s|titles?|bed)?\b`).MatchString(inner) {
-			return full
+	bracketRe := regexp.MustCompile(`\[([^\]]*)\]`)
+	replacer := func(re *regexp.Regexp) func(string) string {
+		return func(full string) string {
+			sub := re.FindStringSubmatch(full)
+			if len(sub) < 2 {
+				return full
+			}
+			inner := sub[1]
+			if !regexp.MustCompile(`(?i)\bsub(?:s|titles?|bed)?\b`).MatchString(inner) {
+				return full
+			}
+			if regexp.MustCompile(`(?i)\b(?:dub(?:bed|s)?|funi[ ._-]?dub|e-?dub)\b`).MatchString(inner) {
+				return full
+			}
+			return " "
 		}
-		if regexp.MustCompile(`(?i)\b(?:dub(?:bed|s)?|funi[ ._-]?dub|e-?dub)\b`).MatchString(inner) {
-			return full
-		}
-		return " "
 	}
-	out = regexp.MustCompile(`\[([^\]]*)\]`).ReplaceAllStringFunc(out, replacer)
-	out = regexp.MustCompile(`\(([^)]*)\)`).ReplaceAllStringFunc(out, replacer)
+	out = bracketRe.ReplaceAllStringFunc(out, replacer(bracketRe))
 	out = regexp.MustCompile(`(?i)\bsub(?:s|titles?|bed)?\b[^.;)\]]*`).ReplaceAllString(out, " ")
 	return regexp.MustCompile(`(?i)\b(?:eng(?:lish)?[.\s-]?subs?|multi[.\s-]?subs?|subs?|subtitles?|subbed|hardsubs?|softsubs?)\b`).ReplaceAllString(out, " ")
 }

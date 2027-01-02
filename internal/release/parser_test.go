@@ -2,6 +2,8 @@ package release
 
 import (
 	"reflect"
+	"sort"
+	"strings"
 	"testing"
 )
 
@@ -11,6 +13,7 @@ func iv(p *int) int {
 	}
 	return *p
 }
+
 func sv(p *string) string {
 	if p == nil {
 		return ""
@@ -18,7 +21,39 @@ func sv(p *string) string {
 	return *p
 }
 
-func TestParseSceneRelease(t *testing.T) {
+func langList(r ParsedRelease) []string {
+	out := []string{}
+	for _, e := range r.AudioLanguages {
+		out = append(out, e.Language)
+	}
+	return out
+}
+
+func hasLang(list []string, want string) bool {
+	for _, v := range list {
+		if v == want {
+			return true
+		}
+	}
+	return false
+}
+
+func hasAll(list []string, want ...string) bool {
+	for _, w := range want {
+		if !hasLang(list, w) {
+			return false
+		}
+	}
+	return true
+}
+
+func sortedCopy(in []string) []string {
+	out := append([]string{}, in...)
+	sort.Strings(out)
+	return out
+}
+
+func TestParseSceneReleases(t *testing.T) {
 	r := ParseReleaseName("Severance.S02E03.1080p.WEB-DL.DDP5.1.H.264-NTb", ParseContext{})
 	if r.CleanTitle != "Severance" || iv(r.Season) != 2 || !reflect.DeepEqual(r.Episodes, []int{3}) ||
 		r.Resolution != 1080 || r.Source != "webdl" || r.VideoCodec != "x264" || r.AudioCodec != "eac3" ||
@@ -49,15 +84,170 @@ func TestParseSceneRelease(t *testing.T) {
 	}
 }
 
-func TestOrdinalSeasonsAndPacks(t *testing.T) {
-	r := ParseReleaseName("[Erai-raws] Sousou no Frieren 2nd Season - 08 [1080p CR WEB-DL AVC AAC][MultiSub]", ParseContext{})
-	if iv(r.Season) != 2 || !reflect.DeepEqual(r.Episodes, []int{8}) || r.IsSeasonPack {
-		t.Fatalf("ordinal = %+v", r)
+func TestParseAnimeReleases(t *testing.T) {
+	frieren := ParseReleaseName("[SubsPlease] Sousou no Frieren - 12 (1080p) [ABCD1234].mkv", ParseContext{Anime: true})
+	if frieren.CleanTitle != "Sousou no Frieren" || sv(frieren.ReleaseGroup) != "SubsPlease" ||
+		!reflect.DeepEqual(frieren.AbsoluteEpisodes, []int{12}) || frieren.MediaType != "anime" || frieren.Resolution != 1080 {
+		t.Fatalf("frieren = %+v", frieren)
 	}
-	if got := ParseReleaseName("Show Season 2 Episode 8 1080p", ParseContext{}); !reflect.DeepEqual(got.Episodes, []int{8}) {
-		t.Fatalf("season episode = %+v", got)
+	ember := ParseReleaseName("[EMBER] One Piece - 1071 [1080p] [Dual-Audio]", ParseContext{Anime: true})
+	if !ember.IsDualAudio || !hasAll(langList(ember), "en", "ja") {
+		t.Fatalf("ember = %+v", ember)
 	}
-	if got := ParseReleaseName("Show Season 2 1080p WEB-DL", ParseContext{}); !got.IsSeasonPack {
-		t.Fatalf("season pack = %+v", got)
+	for _, title := range []string{
+		"Show - 01 [Dual Audio] [Jap/Spa]",
+		"Show - 01 [Dual Audio] [Jap/Fin]",
+		"Show - 01 [Dual Audio] Japanese/Spanish",
+		"Show - 01 [Dual Audio] [JAP PT-BR]",
+		"Show - 01 [Dual Audio] German",
+	} {
+		r := ParseReleaseName(title, ParseContext{Anime: true})
+		if hasLang(langList(r), "en") {
+			t.Fatalf("%q audio = %v", title, langList(r))
+		}
+	}
+	for _, title := range []string{
+		"[Trix] Paripi Koumei (Ya Boy Kongming!) [Dual Audio] [Multi Subs] (BD 1080p AV1) - VOSTFR/Spanish/English Subs",
+		"Eureka Seven - [BD 1064p Dual Audio sub español spanish x265 10bit] 06",
+	} {
+		r := ParseReleaseName(title, ParseContext{Anime: true})
+		if !hasAll(langList(r), "en", "ja") {
+			t.Fatalf("%q audio = %v", title, langList(r))
+		}
+	}
+	extraDub := ParseReleaseName("[Obscurerips] Burn Up Excess (480p DVDrip) (Dual Audio) (also includes the Spanish dub)", ParseContext{Anime: true})
+	if hasLang(langList(extraDub), "en") {
+		t.Fatalf("extraDub audio = %v", langList(extraDub))
+	}
+	german := ParseReleaseName("[PBMC] Astro Boy - 52 (BD 1080p) Dual Audio (Japanese/German)", ParseContext{Anime: true})
+	if hasLang(langList(german), "en") {
+		t.Fatalf("german audio = %v", langList(german))
+	}
+	for _, title := range []string{
+		"Show - 01 [Dual Audio] [Eng/Jap]",
+		"Show - 01 [Dual Audio] [English/Spanish]",
+		"Show - 01 [Dual Audio]",
+	} {
+		r := ParseReleaseName(title, ParseContext{Anime: true})
+		if !hasLang(langList(r), "en") {
+			t.Fatalf("%q audio = %v", title, langList(r))
+		}
+	}
+	deDub := ParseReleaseName("Show - 01 [German Dub] [1080p]", ParseContext{Anime: true})
+	if hasLang(langList(deDub), "en") || !hasLang(langList(deDub), "de") {
+		t.Fatalf("german dub audio = %v", langList(deDub))
+	}
+	dualSub := ParseReleaseName("[Group] Show - 01 [1080p] [Dual Sub]", ParseContext{Anime: true})
+	if dualSub.IsDualAudio || hasLang(langList(dualSub), "en") {
+		t.Fatalf("dualSub = %+v", dualSub)
+	}
+}
+
+func TestParseKnownTitlesAndOrdinals(t *testing.T) {
+	unchanged := langList(ParsedRelease{})
+	if unchanged == nil {
+		t.Fatal("nil helper slice")
+	}
+	unrelated := ParseReleaseName("[Erai-raws] Meng Qi Shi Shen - Huanxi Zhui Hun - 01 ~ 12 [1080p][HEVC][BATCH][Multiple Subtitle]", ParseContext{KnownTitles: []string{"QI"}})
+	if strings.EqualFold(unrelated.CleanTitle, "qi") || !strings.Contains(unrelated.CleanTitle, "Meng Qi Shi Shen") || !unrelated.IsBatch {
+		t.Fatalf("unrelated = %+v", unrelated)
+	}
+	actual := ParseReleaseName("[Panel] QI S24E01 1080p WEB-DL", ParseContext{KnownTitles: []string{"QI"}})
+	if actual.CleanTitle != "QI" {
+		t.Fatalf("actual = %+v", actual)
+	}
+	ordinal := ParseReleaseName("[Erai-raws] Sousou no Frieren 2nd Season - 08 [1080p CR WEB-DL AVC AAC][MultiSub]", ParseContext{})
+	if iv(ordinal.Season) != 2 || !reflect.DeepEqual(ordinal.Episodes, []int{8}) || ordinal.IsSeasonPack {
+		t.Fatalf("ordinal = %+v", ordinal)
+	}
+	seasonDash := ParseReleaseName("Show Season 2 - 08 1080p", ParseContext{})
+	if !reflect.DeepEqual(seasonDash.Episodes, []int{8}) {
+		t.Fatalf("seasonDash = %+v", seasonDash)
+	}
+	seasonEp := ParseReleaseName("Show Season 2 Episode 8 1080p", ParseContext{})
+	if !reflect.DeepEqual(seasonEp.Episodes, []int{8}) {
+		t.Fatalf("seasonEp = %+v", seasonEp)
+	}
+	if !ParseReleaseName("Show Season 2 1080p WEB-DL", ParseContext{}).IsSeasonPack {
+		t.Fatal("season pack not detected")
+	}
+	if !ParseReleaseName("Show S02 1080p", ParseContext{}).IsSeasonPack {
+		t.Fatal("S02 pack not detected")
+	}
+}
+
+func TestParseDubAndSubtitleCases(t *testing.T) {
+	funi := ParseReleaseName("[Golumpa] Wise Man's Grandchild (Kenja no Mago) [FuniDub 1080p] Unofficial Batch", ParseContext{Anime: true})
+	if !hasLang(langList(funi), "en") {
+		t.Fatalf("funi audio = %v", langList(funi))
+	}
+	dubs := ParseReleaseName("(English Dubs) Show - 01 [1080p]", ParseContext{Anime: true})
+	if !hasLang(langList(dubs), "en") {
+		t.Fatalf("dubs audio = %v", langList(dubs))
+	}
+	for _, name := range []string{"Show - 01 [Dual/Audio]", "Show - 01 [Dual+Audio]"} {
+		r := ParseReleaseName(name, ParseContext{Anime: true})
+		if !r.IsDualAudio || !hasAll(langList(r), "en", "ja") {
+			t.Fatalf("%q = %+v", name, r)
+		}
+	}
+	dub := ParseReleaseName("Jujutsu Kaisen S02E01 1080p BluRay x264 Dual Audio [Eng Dub]", ParseContext{})
+	if !hasLang(langList(dub), "en") {
+		t.Fatalf("dub = %+v", dub)
+	}
+	horrible := ParseReleaseName("[HorribleSubs] Attack on Titan - 01 [1080p].mkv", ParseContext{Anime: true})
+	if !hasLang(langList(horrible), "ja") || hasLang(langList(horrible), "en") ||
+		!hasLang(horrible.SubtitleLanguages, "en") {
+		t.Fatalf("horrible = %+v", horrible)
+	}
+	if !ParseReleaseName("[Group] Title - 05 [Uncensored] [720p]", ParseContext{Anime: true}).IsUncensored {
+		t.Fatal("uncensored not detected")
+	}
+}
+
+func TestParseAudioLanguageEdgeCases(t *testing.T) {
+	redline := ParseReleaseName("[Trix] Redline (2009) [Dual Audio][Eng subs/dub - VOSTFR/VF] (BD 1080p AV1)", ParseContext{Anime: true})
+	if !redline.IsDualAudio || !hasAll(langList(redline), "en", "ja") {
+		t.Fatalf("redline = %+v", redline)
+	}
+	pair := ParseReleaseName("Frieren Beyond Journeys End S02 1080p BD Remux FLAC [JAP/ENG/SPA]-AF", ParseContext{Anime: true})
+	if !hasAll(langList(pair), "en", "ja") {
+		t.Fatalf("pair = %v", langList(pair))
+	}
+	tekken := ParseReleaseName("[TekkenQ8] Your Name. (2016) [BD 1080p] [Dub - Japanese , English , Arabic] [Sub - English , Japanese , Arabic]", ParseContext{Anime: true})
+	if !hasLang(langList(tekken), "en") {
+		t.Fatalf("tekken = %v", langList(tekken))
+	}
+	subs := ParseReleaseName("[Zhushen] The Cat Returns 2002 [BD x264 1080p DTS-HD(5.1ch,Man,Can,Jap,Eng,Fre,Ger,Kor) Sub(Cht,Jap,Eng,Fre,Ger,Kor)].mkv", ParseContext{Anime: true})
+	if !hasAll(langList(subs), "en", "ja") {
+		t.Fatalf("subs = %v", langList(subs))
+	}
+	onlySubs := ParseReleaseName("[Judas] Mushishi (Mushi-Shi) (Seasons 1-3 + Movie + Special) [BD 1080p][HEVC x265 10bit][Eng-Subs] (Batch)", ParseContext{Anime: true})
+	if hasLang(langList(onlySubs), "en") {
+		t.Fatalf("onlySubs = %v", langList(onlySubs))
+	}
+}
+
+func TestQualityLabel(t *testing.T) {
+	cases := []struct {
+		r    ParsedRelease
+		want string
+	}{
+		{ParseReleaseName("Severance.S02E03.1080p.WEB-DL.DDP5.1.H.264-NTb", ParseContext{}), "1080p WEBDL X264"},
+		{ParseReleaseName("Blade.Runner.2049.2017.2160p.BluRay.REMUX.DV.HEVC", ParseContext{}), "2160p REMUX DOLBY VISION X265"},
+		{ParsedRelease{Hdr: "sdr", Source: "unknown", VideoCodec: "unknown"}, "Unknown"},
+	}
+	for _, tc := range cases {
+		got := QualityLabel(tc.r.Resolution, tc.r.Source, tc.r.Hdr, tc.r.IsRemux, tc.r.VideoCodec)
+		if got != tc.want {
+			t.Fatalf("got %q want %q", got, tc.want)
+		}
+	}
+}
+
+func TestSortedHelperStable(t *testing.T) {
+	got := sortedCopy([]string{"b", "a"})
+	if !reflect.DeepEqual(got, []string{"a", "b"}) {
+		t.Fatal(got)
 	}
 }

@@ -77,3 +77,9 @@ type EpisodeInfo struct {
 	IsCompleteSeries bool
 	Daily            bool
 }
+
+// TitleInfo is the output of ExtractTitle.
+type TitleInfo struct {
+	Title string
+	Year  *int
+}
