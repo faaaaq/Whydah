@@ -36,7 +36,7 @@ import (
 	"github.com/faaaaq/whydah/internal/subsonic"
 )
 
-const version = "0.1.0-spike"
+const version = "1.5.0"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {

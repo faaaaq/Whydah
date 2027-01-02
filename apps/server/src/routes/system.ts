@@ -4,7 +4,7 @@ import { statfs } from "node:fs/promises";
 import { guard, parse } from "../http.js";
 export async function systemRoutes(app: FastifyInstance): Promise<void> {
   const c = (app as unknown as { container: import("../container.js").Container }).container;
-  app.get("/system/version", async () => ({ version: process.env.WHYDAH_VERSION ?? "1.4.10", node: process.version, driver: c.db.driver }));
+  app.get("/system/version", async () => ({ version: process.env.WHYDAH_VERSION ?? "1.5.0", node: process.version, driver: c.db.driver }));
   app.get("/dashboard", async (req) => {
     guard(req);
     const db = c.db; const now = Date.now();

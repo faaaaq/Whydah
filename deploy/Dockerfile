@@ -8,7 +8,7 @@
 #
 # Build the full image by default; use `--target base` for the slim profile.
 # ─────────────────────────────────────────────────────────────────────────────
-ARG WHYDAH_VERSION=1.4.10
+ARG WHYDAH_VERSION=1.5.0
 
 FROM golang:1.26-bookworm AS gobuild
 WORKDIR /src

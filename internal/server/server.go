@@ -173,7 +173,7 @@ func New(opts Options) *Server {
 		opts.StartedAt = time.Now()
 	}
 	if opts.Version == "" {
-		opts.Version = "1.4.9"
+		opts.Version = "1.5.0"
 	}
 	staticDir := opts.StaticDir
 	if staticDir == "" {
