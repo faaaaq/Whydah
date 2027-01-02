@@ -25,6 +25,7 @@ import (
 	"github.com/faaaaq/whydah/internal/db"
 	"github.com/faaaaq/whydah/internal/downloads"
 	"github.com/faaaaq/whydah/internal/events"
+	"github.com/faaaaq/whydah/internal/indexers"
 	"github.com/faaaaq/whydah/internal/metadata"
 	"github.com/faaaaq/whydah/internal/modules"
 	"github.com/faaaaq/whydah/internal/providers"
@@ -81,6 +82,7 @@ type Options struct {
 	Events         *events.Bus
 	VPN            *vpn.Service
 	VPNPortForward *vpn.PortForward
+	Indexers       *indexers.Service
 	FFmpeg         string
 	StaticDir      string
 }
@@ -119,6 +121,7 @@ type Server struct {
 	vpnPortForward  *vpn.PortForward
 	downloadSvc     *downloads.Registry
 	acquisitionSvc  *acquisition.Service
+	indexerSvc      *indexers.Service
 	ffmpegPath      string
 	staticDir       string
 }
@@ -232,6 +235,11 @@ func New(opts Options) *Server {
 			Secrets:  opts.Secrets,
 			Registry: s.vpnSvc.Registry(),
 		})
+	}
+	if opts.Indexers != nil {
+		s.indexerSvc = opts.Indexers
+	} else if opts.DB != nil {
+		s.indexerSvc = indexers.NewService(indexers.Options{DB: opts.DB, Logger: opts.Logger, Secrets: opts.Secrets, Events: s.events})
 	}
 	if opts.DB != nil {
 		s.downloadSvc = downloads.NewRegistry(opts.DB, opts.Secrets, opts.Logger)

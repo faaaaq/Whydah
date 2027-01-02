@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/faaaaq/whydah/internal/apierr"
 	"github.com/faaaaq/whydah/internal/db"
@@ -258,6 +259,59 @@ func SeedDefaults(ctx context.Context, raw *db.Raw, enabledKinds []string) error
 			priority   int
 		}{{"tmdb", "TMDB", 10}, {"tvdb", "TheTVDB", 20}} {
 			if _, err := raw.Exec(ctx, `INSERT INTO metadata_providers (id, kind, name, enabled, priority) VALUES (?, ?, ?, 1, ?)`, ids.NewULID(), entry.kind, entry.name, entry.priority); err != nil {
+				return err
+			}
+		}
+	}
+	if n, err := count("tracker_catalog"); err != nil {
+		return err
+	} else if n == 0 {
+		type trackerSeed struct {
+			slug, name, kind, website, description, authKind, invitation, baseURL string
+		}
+		seeds := []trackerSeed{
+			{"nyaa", "Nyaa.si", "public", "https://nyaa.si", "Anime tracker with native support in Whydah: HTML search (seeders and sizes included) plus the RSS feed for announcements. No account required.", "", "", "https://nyaa.si"},
+			{"iptorrents", "IPTorrents", "private", "https://iptorrents.com", "Private general tracker with native support: Whydah signs in with your account, searches the torrent list, fetches .torrent files with your session, and can poll your personal RSS feed for announcements.", "cookie", "invitation only", "https://iptorrents.com"},
+			{"yts", "YTS", "public", "https://yts.mx", "Public movie-only tracker with a Torznab feed.", "api_key", "", "https://yts.mx/api/v2/torznab"},
+			{"thepiratebay", "The Pirate Bay", "public", "https://thepiratebay.org", "Long-running public index. Use a public Torznab proxy to expose it.", "api_key", "", ""},
+			{"eztv", "EZTV", "public", "https://eztv.re", "TV-only public tracker; RSS/Torznab via a proxy.", "api_key", "", ""},
+			{"nyaa", "Nyaa.si", "public", "https://nyaa.si", "Anime-focused public tracker (subs and dubs). Best exposed through a Torznab proxy.", "api_key", "", ""},
+			{"animetosho", "AnimeTosho", "public", "https://animetosho.org", "Anime release aggregator with NZB and Torznab-style feeds.", "api_key", "", "https://animetosho.org/feed/torznab"},
+			{"private-tracker", "Private tracker (generic Torznab)", "private", "", "Template for any private tracker exposing a Torznab/Newznab API. Enter your own API key and respect the tracker's ratio rules.", "api_key", "invitation only", ""},
+			{"usenet-generic", "Usenet indexer (generic Newznab)", "private", "", "Template for Newznab-compatible Usenet indexers.", "api_key", "", ""},
+		}
+		now := time.Now().UnixMilli()
+		for _, seed := range seeds {
+			definitionKind := "torznab"
+			switch seed.slug {
+			case "nyaa":
+				definitionKind = "nyaa"
+			case "iptorrents":
+				definitionKind = "iptorrents"
+			case "usenet-generic":
+				definitionKind = "newznab"
+			}
+			definition, err := json.Marshal(map[string]any{"kind": definitionKind, "baseUrl": seed.baseURL})
+			if err != nil {
+				return err
+			}
+			authKind := any(nil)
+			if seed.authKind != "" {
+				authKind = seed.authKind
+			}
+			invitation := any(nil)
+			if seed.invitation != "" {
+				invitation = seed.invitation
+			}
+			website := any(nil)
+			if seed.website != "" {
+				website = seed.website
+			}
+			if _, err := raw.Exec(ctx,
+				`INSERT INTO tracker_catalog (id, slug, name, type, website, description, categories, auth_kind, invitation, definition, updated_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				ids.NewULID(), seed.slug, seed.name, seed.kind, website, seed.description,
+				`["movies","tv","anime"]`, authKind, invitation, string(definition), now); err != nil {
 				return err
 			}
 		}
