@@ -269,6 +269,12 @@ func runServe(args []string) error {
 				jobs.ScheduleSpec{JobType: "vpn.port_forward", Cron: "17 */6 * * *"},
 			)
 		}
+		if moduleRegistry.IsEnabled("music") {
+			schedules = append(schedules,
+				jobs.ScheduleSpec{JobType: "music.wanted", Cron: "29 * * * *"},
+				jobs.ScheduleSpec{JobType: "music.monitor", Cron: "19 * * * *"},
+			)
+		}
 		for _, spec := range schedules {
 			if err := api.JobScheduler().Ensure(spec); err != nil {
 				logger.Warn("could not ensure schedule", "jobType", spec.JobType, "err", err)

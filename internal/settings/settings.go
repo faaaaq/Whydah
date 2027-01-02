@@ -99,6 +99,28 @@ type Subtitles struct {
 	UpgradeMinScore    float64
 }
 
+// Music holds the music settings section (settingsSchema.music).
+type Music struct {
+	AllowLossless         bool     `json:"allowLossless"`
+	MinBitrate            int      `json:"minBitrate"`
+	PreferredFormats      []string `json:"preferredFormats"`
+	DownloadProfile       string   `json:"downloadProfile"`
+	StreamingQuality      string   `json:"streamingQuality"`
+	OriginalRetention     string   `json:"originalRetention"`
+	FallbackPolicy        string   `json:"fallbackPolicy"`
+	TranscodingEnabled    bool     `json:"transcodingEnabled"`
+	CacheLimitMb          int      `json:"cacheLimitMb"`
+	MaxConversions        int      `json:"maxConversions"`
+	DownloadSource        string   `json:"downloadSource"`
+	TidalQuality          string   `json:"tidalQuality"`
+	DefaultRoot           string   `json:"defaultRoot"`
+	ScheduleEnabled       bool     `json:"scheduleEnabled"`
+	ScheduleIntervalHours int      `json:"scheduleIntervalHours"`
+	ScheduleMode          string   `json:"scheduleMode"`
+	MonitorEnabled        bool     `json:"monitorEnabled"`
+	MonitorIntervalHours  int      `json:"monitorIntervalHours"`
+}
+
 // Settings is the parsed subset of settings needed by the Go server.
 type Settings struct {
 	FirstRunComplete bool
@@ -114,6 +136,7 @@ type Settings struct {
 	Retention        Retention
 	Jobs             Jobs
 	Subtitles        Subtitles
+	Music            Music
 }
 
 // Store reads and updates the settings table.
@@ -249,6 +272,26 @@ func parse(raw map[string]any) (Settings, error) {
 			DailyDownloadLimit: 5,
 			SearchCacheMinutes: 15,
 			UpgradeMinScore:    70,
+		},
+		Music: Music{
+			AllowLossless:         true,
+			MinBitrate:            0,
+			PreferredFormats:      []string{"FLAC", "ALAC", "MP3"},
+			DownloadProfile:       "original",
+			StreamingQuality:      "balanced",
+			OriginalRetention:     "keep",
+			FallbackPolicy:        "best",
+			TranscodingEnabled:    true,
+			CacheLimitMb:          512,
+			MaxConversions:        2,
+			DownloadSource:        "automatic",
+			TidalQuality:          "HI_RES_LOSSLESS",
+			DefaultRoot:           "Music",
+			ScheduleEnabled:       false,
+			ScheduleIntervalHours: 24,
+			ScheduleMode:          "search",
+			MonitorEnabled:        false,
+			MonitorIntervalHours:  24,
 		},
 	}
 	if value, ok := raw["firstRunComplete"]; ok {
@@ -440,6 +483,137 @@ func parse(raw map[string]any) (Settings, error) {
 				return Settings{}, errors.New("settings: subtitles.upgradeMinScore must be number")
 			}
 			out.Subtitles.UpgradeMinScore = number
+		}
+	}
+	if value, ok := raw["music"]; ok {
+		music, ok := stringAnyMap(value)
+		if !ok {
+			return Settings{}, errors.New("settings: music must be an object")
+		}
+		for key, v := range music {
+			switch key {
+			case "allowLossless":
+				b, ok := v.(bool)
+				if !ok {
+					return Settings{}, errors.New("settings: music.allowLossless must be boolean")
+				}
+				out.Music.AllowLossless = b
+			case "minBitrate":
+				number, ok := intValue(v)
+				if !ok {
+					return Settings{}, errors.New("settings: music.minBitrate must be integer")
+				}
+				out.Music.MinBitrate = number
+			case "preferredFormats":
+				list, ok := v.([]any)
+				if !ok {
+					if typed, okList := v.([]string); okList {
+						out.Music.PreferredFormats = append([]string{}, typed...)
+					} else {
+						return Settings{}, errors.New("settings: music.preferredFormats must be an array")
+					}
+				} else {
+					formats := make([]string, 0, len(list))
+					for _, item := range list {
+						str, ok := item.(string)
+						if !ok {
+							return Settings{}, errors.New("settings: music.preferredFormats must contain strings")
+						}
+						formats = append(formats, str)
+					}
+					out.Music.PreferredFormats = formats
+				}
+			case "downloadProfile":
+				str, ok := v.(string)
+				if !ok {
+					return Settings{}, errors.New("settings: music.downloadProfile must be string")
+				}
+				out.Music.DownloadProfile = str
+			case "streamingQuality":
+				str, ok := v.(string)
+				if !ok {
+					return Settings{}, errors.New("settings: music.streamingQuality must be string")
+				}
+				out.Music.StreamingQuality = str
+			case "originalRetention":
+				str, ok := v.(string)
+				if !ok {
+					return Settings{}, errors.New("settings: music.originalRetention must be string")
+				}
+				out.Music.OriginalRetention = str
+			case "fallbackPolicy":
+				str, ok := v.(string)
+				if !ok {
+					return Settings{}, errors.New("settings: music.fallbackPolicy must be string")
+				}
+				out.Music.FallbackPolicy = str
+			case "transcodingEnabled":
+				b, ok := v.(bool)
+				if !ok {
+					return Settings{}, errors.New("settings: music.transcodingEnabled must be boolean")
+				}
+				out.Music.TranscodingEnabled = b
+			case "cacheLimitMb":
+				number, ok := intValue(v)
+				if !ok {
+					return Settings{}, errors.New("settings: music.cacheLimitMb must be integer")
+				}
+				out.Music.CacheLimitMb = number
+			case "maxConversions":
+				number, ok := intValue(v)
+				if !ok {
+					return Settings{}, errors.New("settings: music.maxConversions must be integer")
+				}
+				out.Music.MaxConversions = number
+			case "downloadSource":
+				str, ok := v.(string)
+				if !ok {
+					return Settings{}, errors.New("settings: music.downloadSource must be string")
+				}
+				out.Music.DownloadSource = str
+			case "tidalQuality":
+				str, ok := v.(string)
+				if !ok {
+					return Settings{}, errors.New("settings: music.tidalQuality must be string")
+				}
+				out.Music.TidalQuality = str
+			case "defaultRoot":
+				str, ok := v.(string)
+				if !ok {
+					return Settings{}, errors.New("settings: music.defaultRoot must be string")
+				}
+				out.Music.DefaultRoot = str
+			case "scheduleEnabled":
+				b, ok := v.(bool)
+				if !ok {
+					return Settings{}, errors.New("settings: music.scheduleEnabled must be boolean")
+				}
+				out.Music.ScheduleEnabled = b
+			case "scheduleIntervalHours":
+				number, ok := intValue(v)
+				if !ok {
+					return Settings{}, errors.New("settings: music.scheduleIntervalHours must be integer")
+				}
+				out.Music.ScheduleIntervalHours = number
+			case "scheduleMode":
+				str, ok := v.(string)
+				if !ok {
+					return Settings{}, errors.New("settings: music.scheduleMode must be string")
+				}
+				out.Music.ScheduleMode = str
+			case "monitorEnabled":
+				b, ok := v.(bool)
+				if !ok {
+					return Settings{}, errors.New("settings: music.monitorEnabled must be boolean")
+				}
+				out.Music.MonitorEnabled = b
+			case "monitorIntervalHours":
+				number, ok := intValue(v)
+				if !ok {
+					return Settings{}, errors.New("settings: music.monitorIntervalHours must be integer")
+				}
+				out.Music.MonitorIntervalHours = number
+			}
 		}
 	}
 	if value, ok := raw["library"]; ok {

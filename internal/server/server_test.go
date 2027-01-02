@@ -29,6 +29,7 @@ import (
 type testHarness struct {
 	t           *testing.T
 	handler     http.Handler
+	srv         *server.Server
 	auth        *auth.Service
 	raw         *db.Raw
 	secrets     *secretbox.Box
@@ -101,7 +102,7 @@ func newHarnessWithEnv(t *testing.T, overrides map[string]bool, env map[string]s
 		Artwork:  artwork.NewService(raw, configDir, logger),
 		Metadata: metadataSvc,
 	})
-	return &testHarness{t: t, handler: srv.Handler(), auth: authSvc, raw: raw, secrets: secrets, subsonicSvc: subsonicSvc, metadataSvc: metadataSvc, configDir: configDir}
+	return &testHarness{t: t, handler: srv.Handler(), srv: srv, auth: authSvc, raw: raw, secrets: secrets, subsonicSvc: subsonicSvc, metadataSvc: metadataSvc, configDir: configDir}
 }
 
 type response struct {

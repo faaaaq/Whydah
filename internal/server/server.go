@@ -36,6 +36,7 @@ import (
 	"github.com/faaaaq/whydah/internal/mediaserver"
 	"github.com/faaaaq/whydah/internal/metadata"
 	"github.com/faaaaq/whydah/internal/modules"
+	"github.com/faaaaq/whydah/internal/music"
 	"github.com/faaaaq/whydah/internal/notifications"
 	"github.com/faaaaq/whydah/internal/providers"
 	"github.com/faaaaq/whydah/internal/requests"
@@ -97,6 +98,7 @@ type Options struct {
 	VPN            *vpn.Service
 	VPNPortForward *vpn.PortForward
 	Indexers       *indexers.Service
+	Music          *music.Service
 	FFmpeg         string
 	StaticDir      string
 
@@ -154,6 +156,7 @@ type Server struct {
 	mkvCleaner        *storage.MkvTitleCleaner
 	subtitleSvc       *subtitles.Service
 	subtitleInventory *subtitles.InventoryService
+	musicSvc          *music.Service
 	ffmpegPath        string
 	ffprobePath       string
 	staticDir         string
@@ -209,6 +212,17 @@ func New(opts Options) *Server {
 		ffmpegPath:      ffmpegPath,
 		ffprobePath:     ffprobePath,
 		staticDir:       staticDir,
+		musicSvc:        opts.Music,
+	}
+	if s.musicSvc == nil && opts.DB != nil {
+		s.musicSvc = music.NewService(music.Deps{
+			DB: opts.DB, Logger: opts.Logger, Secrets: opts.Secrets, Settings: opts.Settings,
+			ConfigDir: opts.Config.ConfigDir, StorageDir: opts.Config.StorageDir,
+			FFmpegPath: s.ffmpegPath, FFprobePath: s.ffprobePath,
+		})
+		if err := s.musicSvc.Init(context.Background()); err != nil {
+			opts.Logger.Warn("initialize music service", "err", err)
+		}
 	}
 	if s.catalogSvc == nil && opts.DB != nil {
 		s.catalogSvc = catalog.NewService(opts.DB)
@@ -511,6 +525,9 @@ func (s *Server) Jobs() *jobs.Engine { return s.jobsEngine }
 // JobScheduler returns the job scheduler.
 func (s *Server) JobScheduler() *jobs.Scheduler { return s.jobsScheduler }
 
+// Music returns the music service.
+func (s *Server) Music() *music.Service { return s.musicSvc }
+
 func (s *Server) metadataService() *metadata.Service { return s.metadataSvc }
 
 // Handler returns the fully wrapped HTTP handler.
@@ -587,6 +604,12 @@ func (s *Server) withAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sessionToken := sessionTokenFrom(r)
+	if sessionToken == "" && r.Method == http.MethodGet && isMusicMediaPath(path) {
+		queryToken := r.URL.Query().Get("stream_token")
+		if parsed := readMusicStreamToken(s.secrets, queryToken, time.Now().UnixMilli()); parsed != nil {
+			sessionToken = parsed.Session
+		}
+	}
 	apiKey := ""
 	if strings.HasPrefix(path, "/api/v1/proxy/") {
 		apiKey = r.URL.Query().Get("apikey")

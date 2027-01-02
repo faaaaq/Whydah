@@ -835,6 +835,9 @@ func (s *Server) jobDefinitions() []jobs.JobDefinition {
 		},
 	}
 	definitions = append(definitions, s.extraJobDefinitions()...)
+	if s.musicSvc != nil && (s.modules == nil || s.modules.IsEnabled("music")) {
+		definitions = append(definitions, s.musicJobDefinitions()...)
+	}
 	if s.modules != nil && !s.modules.IsEnabled("subtitles") {
 		filtered := make([]jobs.JobDefinition, 0, len(definitions))
 		for _, definition := range definitions {
@@ -845,6 +848,177 @@ func (s *Server) jobDefinitions() []jobs.JobDefinition {
 		definitions = filtered
 	}
 	return definitions
+}
+
+func (s *Server) musicJobDefinitions() []jobs.JobDefinition {
+	dedupe := func(prefix, field string) func(map[string]any) *string {
+		return func(payload map[string]any) *string {
+			key := prefix + payloadString(payload, field)
+			return &key
+		}
+	}
+	const (
+		hourMs = 60 * 60_000
+	)
+	return []jobs.JobDefinition{
+		{
+			Type: "music.scan", Category: "user", TimeoutMs: hourMs,
+			DedupeKey: dedupe("music-scan:", "scanId"),
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.musicSvc == nil {
+					return nil, apierr.New("internal_error", "Music service is not available", 500, nil)
+				}
+				payload := payloadMap(ctx)
+				scanID := payloadString(payload, "scanId")
+				if err := s.musicSvc.RunScanWalk(ctx.Ctx, scanID); err != nil {
+					return nil, err
+				}
+				return map[string]any{"scanId": scanID}, nil
+			},
+		},
+		{
+			Type: "music.match", Category: "user", TimeoutMs: hourMs,
+			DedupeKey: dedupe("music-match:", "scanId"),
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.musicSvc == nil {
+					return nil, apierr.New("internal_error", "Music service is not available", 500, nil)
+				}
+				payload := payloadMap(ctx)
+				return s.musicSvc.RunMatchAll(ctx.Ctx, payloadString(payload, "scanId"))
+			},
+		},
+		{
+			Type: "music.finalize", Category: "user", TimeoutMs: hourMs,
+			DedupeKey: dedupe("music-finalize:", "scanId"),
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.musicSvc == nil {
+					return nil, apierr.New("internal_error", "Music service is not available", 500, nil)
+				}
+				payload := payloadMap(ctx)
+				return s.musicSvc.RunFinalize(ctx.Ctx, payloadString(payload, "scanId"))
+			},
+		},
+		{
+			Type: "music.match_artists", Category: "user", TimeoutMs: hourMs,
+			DedupeKey: func(map[string]any) *string {
+				key := "music-match-artists"
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.musicSvc == nil {
+					return nil, apierr.New("internal_error", "Music service is not available", 500, nil)
+				}
+				return s.musicSvc.MatchLocalArtists(ctx.Ctx, func(done int) { _ = ctx.SetProgress(float64(done)) })
+			},
+		},
+		{
+			Type: "music.discover", Category: "user", TimeoutMs: 30 * 60_000,
+			DedupeKey: dedupe("music-discover:", "scanId"),
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.musicSvc == nil {
+					return nil, apierr.New("internal_error", "Music service is not available", 500, nil)
+				}
+				payload := payloadMap(ctx)
+				fileIDs := []string{}
+				if list, ok := payload["fileIds"].([]any); ok {
+					for _, entry := range list {
+						if text, ok := entry.(string); ok {
+							fileIDs = append(fileIDs, text)
+						}
+					}
+				}
+				return s.musicSvc.DiscoverFiles(ctx.Ctx, payloadString(payload, "scanId"), fileIDs, payloadBool(payload, "all"))
+			},
+		},
+		{
+			Type: "music.edit", Category: "user", TimeoutMs: hourMs,
+			DedupeKey: dedupe("music-edit:", "jobId"),
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.musicSvc == nil {
+					return nil, apierr.New("internal_error", "Music service is not available", 500, nil)
+				}
+				payload := payloadMap(ctx)
+				return s.musicSvc.RunEditJob(ctx.Ctx, payloadString(payload, "jobId"), func(done int) {
+					percent := float64(done)
+					if percent > 99 {
+						percent = 99
+					}
+					_ = ctx.SetProgress(percent)
+				})
+			},
+		},
+		{
+			Type: "music.convert", Category: "normal", TimeoutMs: hourMs,
+			DedupeKey: func(map[string]any) *string {
+				key := "music-convert-queue"
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.musicSvc == nil {
+					return nil, apierr.New("internal_error", "Music service is not available", 500, nil)
+				}
+				result, err := s.musicSvc.Conversions.ProcessQueue(ctx.Ctx, 25)
+				_ = ctx.SetProgress(100)
+				return result, err
+			},
+		},
+		{
+			Type: "music.acquire", Category: "user", TimeoutMs: hourMs,
+			DedupeKey: func(map[string]any) *string {
+				key := "music-acquire-queue"
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.musicSvc == nil {
+					return nil, apierr.New("internal_error", "Music service is not available", 500, nil)
+				}
+				result, err := s.musicSvc.Acquisition.RunQueue(ctx.Ctx, 45*60_000, 0)
+				_ = ctx.SetProgress(100)
+				return result, err
+			},
+		},
+		{
+			Type: "music.monitor", Category: "normal", TimeoutMs: 20 * 60_000,
+			DedupeKey: func(map[string]any) *string {
+				key := "music-monitor"
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.musicSvc == nil {
+					return nil, apierr.New("internal_error", "Music service is not available", 500, nil)
+				}
+				result, err := s.musicSvc.Acquisition.RunMonitor(ctx.Ctx, false)
+				if err != nil {
+					return nil, err
+				}
+				if queued, _ := result["queued"].(int); queued > 0 {
+					_, _ = jobs.Enqueue(ctx.Ctx, s.db, jobs.EnqueueInput{Type: "music.acquire", Payload: map[string]any{}, Category: "user"})
+				}
+				return result, nil
+			},
+		},
+		{
+			Type: "music.wanted", Category: "normal", TimeoutMs: 30 * 60_000,
+			DedupeKey: func(map[string]any) *string {
+				key := "music-wanted"
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				if s.musicSvc == nil {
+					return nil, apierr.New("internal_error", "Music service is not available", 500, nil)
+				}
+				payload := payloadMap(ctx)
+				result, err := s.musicSvc.Acquisition.RunWanted(ctx.Ctx, payloadBool(payload, "manual"))
+				if err != nil {
+					return nil, err
+				}
+				if queued, _ := result["queued"].(int); queued > 0 {
+					_, _ = jobs.Enqueue(ctx.Ctx, s.db, jobs.EnqueueInput{Type: "music.acquire", Payload: map[string]any{}, Category: "user"})
+				}
+				return result, nil
+			},
+		},
+	}
 }
 
 func sortStrings(values []string) {

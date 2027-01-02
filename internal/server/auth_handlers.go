@@ -337,6 +337,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("PUT /api/v1/library/{id}/artwork/{kind}", s.handle(s.handleArtworkUpload))
 	s.mux.HandleFunc("DELETE /api/v1/library/{id}/artwork/{kind}", s.handle(s.handleArtworkDelete))
 
+	s.registerMusicRoutes()
+
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			s.writeAPIError(w, apierr.New("not_found", "No route for "+r.URL.RequestURI(), http.StatusNotFound, nil))
