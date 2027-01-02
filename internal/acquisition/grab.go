@@ -286,7 +286,7 @@ func (s *Service) GrabStandalone(ctx context.Context, rel release.ParsedRelease,
 	kind := releaseKind(rel)
 	var client clientRow
 	var err error
-	if opts.ClientID != nil {
+	if opts.ClientID != nil && *opts.ClientID != "" {
 		client, err = s.clientByID(ctx, *opts.ClientID, kind)
 	} else {
 		client, err = s.route(ctx, rel, kind)

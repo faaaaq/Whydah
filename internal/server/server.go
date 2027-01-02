@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/faaaaq/whydah/internal/acquisition"
+	"github.com/faaaaq/whydah/internal/announce"
 	"github.com/faaaaq/whydah/internal/apierr"
 	"github.com/faaaaq/whydah/internal/artwork"
 	"github.com/faaaaq/whydah/internal/auth"
@@ -134,6 +135,7 @@ type Server struct {
 	storageSvc      *storage.Service
 	importListSvc   *importlists.Service
 	searchSvc       *search.Service
+	announceSvc     *announce.Service
 	ffmpegPath      string
 	staticDir       string
 }
@@ -298,6 +300,27 @@ func New(opts Options) *Server {
 			DB: opts.DB, Logger: opts.Logger, Catalog: s.catalogService(), Indexers: s.indexerSvc,
 			Metadata: metadataProvider, Settings: settingsLoader,
 		})
+		var announceSecrets announce.SecretBox
+		if opts.Secrets != nil {
+			announceSecrets = opts.Secrets
+		}
+		var announceIndexers announce.IndexerProvider
+		if s.indexerSvc != nil {
+			announceIndexers = s.indexerSvc
+		}
+		var announceAcquisition announce.AcquisitionClient
+		if s.acquisitionSvc != nil {
+			announceAcquisition = s.acquisitionSvc
+		}
+		var announceSearch announce.SearchEvaluator
+		if s.searchSvc != nil {
+			announceSearch = s.searchSvc
+		}
+		s.announceSvc = announce.NewService(announce.Options{
+			DB: opts.DB, Logger: opts.Logger, Secrets: announceSecrets, Events: s.events,
+			Indexers: announceIndexers, Acquisition: announceAcquisition, Search: announceSearch,
+			RequestSearch: s.announcementRequestSearch, Notify: s.announcementNotify,
+		})
 		s.storageSvc = storage.NewService(storage.ServiceOptions{
 			DB: opts.DB, Events: s.events,
 			Roots: func(ctx context.Context) ([]storage.Root, error) {
@@ -382,6 +405,9 @@ func (c downloadPortForwardClient) SetListenPort(ctx context.Context, port int) 
 
 // VPN exposes the VPN service so the process entry point can start polling.
 func (s *Server) VPN() *vpn.Service { return s.vpnSvc }
+
+// Announcements returns the announcement service.
+func (s *Server) Announcements() *announce.Service { return s.announceSvc }
 
 func (s *Server) metadataService() *metadata.Service { return s.metadataSvc }
 

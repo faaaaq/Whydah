@@ -17,6 +17,7 @@ type Node struct {
 	Field    string `json:"field,omitempty"`
 	Operator string `json:"operator,omitempty"`
 	Value    any    `json:"value,omitempty"`
+	Label    string `json:"label,omitempty"`
 	Logic    string `json:"logic,omitempty"`
 	Children []Node `json:"children,omitempty"`
 	Negate   bool   `json:"negate,omitempty"`

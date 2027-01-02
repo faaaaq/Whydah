@@ -211,6 +211,10 @@ func runServe(args []string) error {
 		api.VPN().Start()
 		defer api.VPN().Stop()
 	}
+	if api.Announcements() != nil {
+		api.Announcements().Start(context.Background())
+		defer api.Announcements().Stop()
+	}
 	httpServer := &http.Server{
 		Addr:              netAddr(cfg),
 		Handler:           api.Handler(),
