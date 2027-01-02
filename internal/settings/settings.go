@@ -54,6 +54,12 @@ type Scanning struct {
 	VideoExtensions []string
 }
 
+// Anime holds the anime acquisition settings section.
+type Anime struct {
+	AudioPolicy          string
+	AllowUnverifiedAudio bool
+}
+
 // Settings is the parsed subset of settings needed by the Go server.
 type Settings struct {
 	FirstRunComplete bool
@@ -63,6 +69,7 @@ type Settings struct {
 	RequestLists     RequestLists
 	Library          Library
 	Scanning         Scanning
+	Anime            Anime
 }
 
 // Store reads and updates the settings table.
@@ -175,6 +182,10 @@ func parse(raw map[string]any) (Settings, error) {
 		Scanning: Scanning{
 			VideoExtensions: []string{".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".m2ts", ".webm", ".wmv"},
 		},
+		Anime: Anime{
+			AudioPolicy:          "any",
+			AllowUnverifiedAudio: false,
+		},
 	}
 	if value, ok := raw["firstRunComplete"]; ok {
 		b, ok := value.(bool)
@@ -277,6 +288,26 @@ func parse(raw map[string]any) (Settings, error) {
 				return Settings{}, errors.New("settings: requestLists.traktClientId must be string")
 			}
 			out.RequestLists.TraktClientID = str
+		}
+	}
+	if value, ok := raw["anime"]; ok {
+		anime, ok := stringAnyMap(value)
+		if !ok {
+			return Settings{}, errors.New("settings: anime must be an object")
+		}
+		if v, ok := anime["audioPolicy"]; ok {
+			str, ok := v.(string)
+			if !ok {
+				return Settings{}, errors.New("settings: anime.audioPolicy must be string")
+			}
+			out.Anime.AudioPolicy = str
+		}
+		if v, ok := anime["allowUnverifiedAudio"]; ok {
+			b, ok := v.(bool)
+			if !ok {
+				return Settings{}, errors.New("settings: anime.allowUnverifiedAudio must be boolean")
+			}
+			out.Anime.AllowUnverifiedAudio = b
 		}
 	}
 	if value, ok := raw["library"]; ok {

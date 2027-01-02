@@ -18,6 +18,7 @@ import (
 	"github.com/faaaaq/whydah/internal/ids"
 	"github.com/faaaaq/whydah/internal/jobs"
 	"github.com/faaaaq/whydah/internal/metadata"
+	"github.com/faaaaq/whydah/internal/search"
 )
 
 func parseStringArray(body map[string]any, field string, minItems, maxItems int) (*[]string, error) {
@@ -1148,6 +1149,56 @@ func (s *Server) handleBackfillJob(w http.ResponseWriter, r *http.Request, jobTy
 		value = jobID
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"jobId": value})
+	return nil
+}
+
+func (s *Server) handleGetLibrarySearch(w http.ResponseWriter, r *http.Request) error {
+	if _, err := s.auth.RequireRole(authFrom(r), auth.RoleUser); err != nil {
+		return err
+	}
+	parseQueryInt := func(name string) (*int, error) {
+		raw := strings.TrimSpace(r.URL.Query().Get(name))
+		if raw == "" {
+			return nil, nil
+		}
+		value, err := strconv.Atoi(raw)
+		if err != nil {
+			return nil, apierr.BadRequest(name+" must be a number", nil)
+		}
+		return &value, nil
+	}
+	season, err := parseQueryInt("season")
+	if err != nil {
+		return err
+	}
+	episode, err := parseQueryInt("episode")
+	if err != nil {
+		return err
+	}
+	scope := strings.TrimSpace(r.URL.Query().Get("scope"))
+	if scope != "" {
+		if _, err := optionalEnum(map[string]any{"scope": scope}, "scope", []string{"auto", "series", "season", "episode"}); err != nil {
+			return err
+		}
+	}
+	if scope == "season" && season == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"error": "Season scope needs a season number"})
+		return nil
+	}
+	if scope == "episode" && (season == nil || episode == nil) {
+		writeJSON(w, http.StatusOK, map[string]any{"error": "Episode scope needs a season and episode number"})
+		return nil
+	}
+	if s.searchSvc == nil {
+		return apierr.New("internal_error", "Search service is not available", http.StatusInternalServerError, nil)
+	}
+	response, err := s.searchSvc.SearchForItem(r.Context(), r.PathValue("id"), search.SearchOptions{
+		Manual: true, Season: season, Episode: episode, Scope: scope,
+	})
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, response)
 	return nil
 }
 

@@ -123,6 +123,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("PATCH /api/v1/library/{id}/episodes", s.handle(s.handleSetLibraryEpisodeMonitoring))
 	s.mux.HandleFunc("PATCH /api/v1/library/{id}/episodes/{episodeId}/mapping", s.handle(s.handleOverrideEpisodeMapping))
 	s.mux.HandleFunc("GET /api/v1/wanted/missing", s.handle(s.handleWantedMissing))
+	s.mux.HandleFunc("GET /api/v1/library/{id}/search", s.handle(s.handleGetLibrarySearch))
 	s.mux.HandleFunc("POST /api/v1/library/{id}/search", s.handle(s.handleSearchLibraryItem))
 	s.mux.HandleFunc("POST /api/v1/library/{id}/purge-titles", s.handle(s.handlePurgeLibraryTitles))
 	s.mux.HandleFunc("POST /api/v1/requests/lists", s.handle(s.handleCreateRequestList))

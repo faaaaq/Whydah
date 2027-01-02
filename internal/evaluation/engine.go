@@ -61,8 +61,8 @@ type ReleaseProfileInput struct {
 
 // EvaluationOptions are optional flags.
 type EvaluationOptions struct {
-	AllowUnverifiedAudio bool `json:"allowUnverifiedAudio,omitempty"`
-	Simulate             bool `json:"simulate,omitempty"`
+	AllowUnverifiedAudio *bool `json:"allowUnverifiedAudio,omitempty"`
+	Simulate             bool  `json:"simulate,omitempty"`
 }
 
 // EvaluationInput is the input to EvaluateRelease.
@@ -229,8 +229,8 @@ func EvaluateRelease(input EvaluationInput) EvaluationResult {
 	}
 	if !policy.IsAny() {
 		allowUnverified := false
-		if input.Options != nil {
-			allowUnverified = input.Options.AllowUnverifiedAudio
+		if input.Options != nil && input.Options.AllowUnverifiedAudio != nil {
+			allowUnverified = *input.Options.AllowUnverifiedAudio
 		} else if rp != nil {
 			allowUnverified = rp.AllowUnverifiedAudio
 		}

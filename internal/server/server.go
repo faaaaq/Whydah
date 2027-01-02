@@ -35,6 +35,7 @@ import (
 	"github.com/faaaaq/whydah/internal/notifications"
 	"github.com/faaaaq/whydah/internal/providers"
 	"github.com/faaaaq/whydah/internal/requests"
+	"github.com/faaaaq/whydah/internal/search"
 	"github.com/faaaaq/whydah/internal/security/secretbox"
 	"github.com/faaaaq/whydah/internal/settings"
 	"github.com/faaaaq/whydah/internal/storage"
@@ -132,6 +133,7 @@ type Server struct {
 	notificationSvc *notifications.Service
 	storageSvc      *storage.Service
 	importListSvc   *importlists.Service
+	searchSvc       *search.Service
 	ffmpegPath      string
 	staticDir       string
 }
@@ -274,6 +276,18 @@ func New(opts Options) *Server {
 		})
 		s.importListSvc = importlists.NewService(importlists.Options{
 			DB: opts.DB, Logger: opts.Logger, Metadata: s.metadataSvc, Catalog: s.catalogService(),
+		})
+		var metadataProvider search.MetadataProvider
+		if s.metadataSvc != nil {
+			metadataProvider = s.metadataSvc
+		}
+		var settingsLoader search.SettingsLoader
+		if s.settings != nil {
+			settingsLoader = s.settings
+		}
+		s.searchSvc = search.NewService(search.Options{
+			DB: opts.DB, Logger: opts.Logger, Catalog: s.catalogService(), Indexers: s.indexerSvc,
+			Metadata: metadataProvider, Settings: settingsLoader,
 		})
 		s.storageSvc = storage.NewService(storage.ServiceOptions{
 			DB: opts.DB, Events: s.events,
