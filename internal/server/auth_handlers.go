@@ -97,6 +97,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("PATCH /api/v1/library/bulk", s.handle(s.handleBulkUpdateLibrary))
 	s.mux.HandleFunc("POST /api/v1/library/search-monitored", s.handle(s.handleSearchMonitored))
 	s.mux.HandleFunc("POST /api/v1/library/apply-monitoring-policy", s.handle(s.handleApplyMonitoringPolicy))
+	s.mux.HandleFunc("POST /api/v1/library/rename/preview", s.handle(s.handleRenamePreview))
+	s.mux.HandleFunc("POST /api/v1/library/rename/apply", s.handle(s.handleRenameApply))
+	s.mux.HandleFunc("POST /api/v1/library/transcode", s.handle(s.handleBulkTranscode))
 	s.mux.HandleFunc("POST /api/v1/library/backfill-release-dates", s.handle(func(w http.ResponseWriter, r *http.Request) error {
 		return s.handleBackfillJob(w, r, "metadata.movie_release_dates")
 	}))
@@ -128,6 +131,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/library/{id}/manual-torrent", s.handle(s.handleManualTorrent))
 	s.mux.HandleFunc("POST /api/v1/library/{id}/grab", s.handle(s.handleGrabRelease))
 	s.mux.HandleFunc("POST /api/v1/library/{id}/manual-import", s.handle(s.handleManualImport))
+	s.mux.HandleFunc("POST /api/v1/library/{id}/transcode", s.handle(s.handleItemTranscode))
 
 	s.mux.HandleFunc("POST /api/v1/import/file", s.handle(s.handleImportFile))
 	s.mux.HandleFunc("POST /api/v1/import/directory", s.handle(s.handleImportDirectory))
@@ -251,6 +255,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /api/v1/config/media-servers/{id}", s.handle(s.handleDeleteMediaServer))
 	s.mux.HandleFunc("POST /api/v1/config/media-servers/{id}/sync", s.handle(s.handleMediaServerSync))
 	s.mux.HandleFunc("GET /api/v1/config/media-servers/{id}/users", s.handle(s.handleMediaServerUsers))
+	s.mux.HandleFunc("GET /api/v1/config/media-servers/{id}/accounts", s.handle(s.handleMediaServerAccounts))
+	s.mux.HandleFunc("POST /api/v1/config/media-servers/{id}/import-users", s.handle(s.handleImportMediaServerUsers))
 	s.mux.HandleFunc("PATCH /api/v1/config/media-servers/{id}/user-map", s.handle(s.handlePatchMediaServerUserMap))
 	s.mux.HandleFunc("GET /api/v1/config/media-identities", s.handle(s.handleListMediaIdentities))
 	s.mux.HandleFunc("POST /api/v1/users/{id}/media-identities", s.handle(s.handleLinkMediaIdentity))

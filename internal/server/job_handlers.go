@@ -1,8 +1,10 @@
 package server
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -17,6 +19,7 @@ import (
 	"github.com/faaaaq/whydah/internal/scan"
 	"github.com/faaaaq/whydah/internal/search"
 	"github.com/faaaaq/whydah/internal/storage"
+	"github.com/faaaaq/whydah/internal/transcode"
 )
 
 func payloadMap(ctx *jobs.JobContext) map[string]any {
@@ -346,6 +349,130 @@ func (s *Server) jobDefinitions() []jobs.JobDefinition {
 					s.events.Emit(ctx.Ctx, "media.analysis.completed", map[string]any{"path": path})
 				}
 				return map[string]any{"audioLanguages": result.AudioLanguages, "resolution": result.Resolution, "hdr": result.Hdr}, nil
+			},
+		},
+		{
+			Type: "transcode.item", Category: "normal", MaxAttempts: 1, TimeoutMs: 7 * 24 * 3_600_000, Resources: []string{"transcode"},
+			DedupeKey: func(payload map[string]any) *string {
+				key := "transcode:item:" + payloadString(payload, "itemId")
+				return &key
+			},
+			Run: func(ctx *jobs.JobContext) (any, error) {
+				payload := payloadMap(ctx)
+				itemID := payloadString(payload, "itemId")
+				item, err := s.catalogService().GetItem(ctx.Ctx, itemID)
+				if err != nil {
+					return nil, err
+				}
+				if s.transcodeSvc == nil {
+					return nil, apierr.New("internal_error", "Transcode service is not available", http.StatusInternalServerError, nil)
+				}
+				profile, err := s.transcodeSvc.ProfileForItem(ctx.Ctx, itemID)
+				if err != nil {
+					return nil, err
+				}
+				if profile == nil {
+					return nil, fmt.Errorf(`Item "%s" has no transcode profile`, item.Title)
+				}
+				videoExtensions, err := s.videoExtensionsFor(ctx.Ctx)
+				if err != nil {
+					return nil, err
+				}
+				fileIDs, hasFileIDs := payloadStringSlice(payload, "fileIds")
+				emptyResult := map[string]any{"files": 0, "transcoded": 0, "skipped": 0, "failed": 0}
+				if hasFileIDs && len(fileIDs) == 0 {
+					return emptyResult, nil
+				}
+				query := `SELECT id, path, parsed_release FROM media_files WHERE item_id = ? AND status != 'missing'`
+				args := []any{itemID}
+				if hasFileIDs {
+					query += ` AND id IN (` + questionPlaceholders(len(fileIDs)) + `)`
+					args = append(args, stringArgs(fileIDs)...)
+				}
+				query += ` ORDER BY path`
+				rows, err := s.db.Query(ctx.Ctx, query, args...)
+				if err != nil {
+					return nil, err
+				}
+				files := []transcode.ExistingTranscodeFile{}
+				for rows.Next() {
+					var id, path string
+					var parsedRelease sql.NullString
+					if err := rows.Scan(&id, &path, &parsedRelease); err != nil {
+						rows.Close()
+						return nil, err
+					}
+					if !matchesVideoExtension(path, videoExtensions) {
+						continue
+					}
+					entry := transcode.ExistingTranscodeFile{ID: id, Path: path}
+					if parsedRelease.Valid {
+						value := parsedRelease.String
+						entry.ParsedRelease = &value
+					}
+					files = append(files, entry)
+				}
+				if err := rows.Err(); err != nil {
+					rows.Close()
+					return nil, err
+				}
+				rows.Close()
+				if len(files) == 0 {
+					return emptyResult, nil
+				}
+				result, err := s.transcodeSvc.TranscodeExistingFiles(transcode.ExistingFilesOptions{
+					Files: files, Profile: *profile, Signal: ctx.Ctx, JobID: ctx.JobID,
+					OnProgress: func(percent float64) {
+						if percent > 99 {
+							percent = 99
+						}
+						_ = ctx.SetProgress(percent)
+					},
+				})
+				if err != nil {
+					return nil, err
+				}
+				_ = ctx.SetProgress(100)
+				parts := []string{fmt.Sprintf("%d transcoded", result.Transcoded)}
+				if result.Skipped > 0 {
+					parts = append(parts, fmt.Sprintf("%d already compliant", result.Skipped))
+				}
+				if result.Failed > 0 {
+					parts = append(parts, fmt.Sprintf("%d kept original", result.Failed))
+				}
+				scopeSuffix := ""
+				if label := payloadString(payload, "scopeLabel"); label != "" && label != "all files" {
+					scopeSuffix = " — " + label
+				}
+				title := fmt.Sprintf(`Transcode existing files for "%s"%s`, item.Title, scopeSuffix)
+				message := profile.Name + ": " + strings.Join(parts, " · ")
+				if len(result.Warnings) > 0 {
+					sample := result.Warnings
+					if len(sample) > 3 {
+						sample = sample[:3]
+					}
+					message += " · " + strings.Join(sample, "; ")
+				}
+				level := "info"
+				if result.Failed > 0 {
+					level = "warn"
+				}
+				if _, err := s.db.Exec(ctx.Ctx,
+					`INSERT INTO activity (id, at, level, category, title, message, item_id, job_id) VALUES (?, ?, ?, 'library', ?, ?, ?, ?)`,
+					ids.NewULID(), time.Now().UnixMilli(), level, title, message, itemID, ctx.JobID); err != nil {
+					return nil, err
+				}
+				warnings := result.Warnings
+				if warnings == nil {
+					warnings = []string{}
+				}
+				if len(warnings) > 20 {
+					warnings = warnings[:20]
+				}
+				return map[string]any{
+					"files": len(result.Files), "transcoded": result.Transcoded, "skipped": result.Skipped,
+					"failed": result.Failed, "warnings": warnings,
+				}, nil
 			},
 		},
 		{

@@ -45,6 +45,7 @@ import (
 	"github.com/faaaaq/whydah/internal/settings"
 	"github.com/faaaaq/whydah/internal/storage"
 	"github.com/faaaaq/whydah/internal/subsonic"
+	"github.com/faaaaq/whydah/internal/transcode"
 	"github.com/faaaaq/whydah/internal/vpn"
 )
 
@@ -142,6 +143,7 @@ type Server struct {
 	announceSvc     *announce.Service
 	importerSvc     *importer.Service
 	analyzerSvc     *scan.MediaAnalyzer
+	transcodeSvc    *transcode.Service
 	scannerSvc      *scan.LibraryScanner
 	librarySyncSvc  *librarysync.Service
 	mediaServerSvc  *mediaserver.Service
@@ -342,6 +344,9 @@ func New(opts Options) *Server {
 		s.analyzerSvc = scan.NewMediaAnalyzer(scan.AnalyzerOptions{
 			DB: opts.DB, Logger: opts.Logger, FFprobePath: s.ffprobePath,
 		})
+		s.transcodeSvc = transcode.NewService(transcode.Options{
+			DB: opts.DB, Logger: opts.Logger, Analyzer: s.analyzerSvc, FFmpegPath: s.ffmpegPath,
+		})
 		s.scannerSvc = scan.NewLibraryScanner(opts.DB, opts.Logger)
 		s.importerSvc = importer.NewService(importer.Options{
 			DB: opts.DB, Logger: opts.Logger, Events: s.events, Catalog: s.catalogService(),
@@ -379,6 +384,7 @@ func New(opts Options) *Server {
 				}
 			}
 		}
+		resourceLimits["transcode"] = 1
 		s.jobsEngine = jobs.NewEngine(jobs.EngineOptions{
 			DB: opts.DB, Logger: opts.Logger, Events: s.events, Concurrency: workerCount,
 			ResourceLimits: resourceLimits,

@@ -154,6 +154,13 @@ var definitions = map[string]Definition{
 	"import_list.sync": {
 		Category: "user", TimeoutMs: 1_800_000,
 	},
+	"transcode.item": {
+		Category: "normal", MaxAttempts: 1, TimeoutMs: 7 * 24 * 3_600_000, Resources: []string{"transcode"},
+		DedupeKey: func(payload map[string]any) *string {
+			key := "transcode:item:" + valueString(payload["itemId"])
+			return &key
+		},
+	},
 }
 
 func payloadObject(payload any) map[string]any {
