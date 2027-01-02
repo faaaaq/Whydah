@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -26,6 +27,7 @@ import (
 	"github.com/faaaaq/whydah/internal/seeding"
 	"github.com/faaaaq/whydah/internal/settings"
 	"github.com/faaaaq/whydah/internal/storage"
+	"github.com/faaaaq/whydah/internal/transcode"
 )
 
 func WatchSyncResultZero() map[string]any {
@@ -189,13 +191,53 @@ func (s *Server) runDownloadImport(ctx *jobs.JobContext) (any, error) {
 	if s.importerSvc == nil {
 		return nil, apierr.New("internal_error", "Import service is not available", 500, nil)
 	}
+	var transcodeSummary *transcode.TranscodeSummary
+	var transcodeProfileName string
+	var transcodeCleanup func() error
+	if s.transcodeSvc != nil {
+		if profile, profileErr := s.transcodeSvc.ProfileForItem(ctx.Ctx, itemID.String); profileErr == nil && profile != nil {
+			transcodeProfileName = profile.Name
+			prepared, prepareErr := s.transcodeSvc.PrepareForImport(transcode.PrepareOptions{
+				RootPath: importPath, Profile: *profile, VideoExtensions: loaded.Scanning.VideoExtensions,
+				Signal: ctx.Ctx, JobID: ctx.JobID, Logger: ctx.Logger,
+				OnProgress: func(percent float64) { _ = ctx.SetProgress(math.Min(89, percent*0.9)) },
+			})
+			if prepareErr != nil {
+				if ctx.Ctx.Err() != nil {
+					return nil, prepareErr
+				}
+				transcodeSummary = &transcode.TranscodeSummary{
+					Failed: 1, Warnings: []string{"Transcode failed: " + prepareErr.Error()},
+				}
+				if s.logger != nil {
+					s.logger.Warn("transcode failed; importing originals", "err", prepareErr, "profile", profile.Name)
+				}
+			} else {
+				summary := prepared.Summary
+				transcodeSummary = &summary
+				transcodeCleanup = prepared.Cleanup
+				if prepared.OutputPath != nil {
+					importPath = *prepared.OutputPath
+				}
+				if summary.Transcoded > 0 {
+					_ = ctx.SetProgress(90)
+				}
+			}
+		}
+	}
 	enforceAnime := !sourceRaw.Valid || sourceRaw.String != "manual"
-	result, err := s.importerSvc.ImportDirectory(ctx.Ctx, importer.ImportDirectoryInput{
+	result, importErr := s.importerSvc.ImportDirectory(ctx.Ctx, importer.ImportDirectoryInput{
 		ContentPath: importPath, ItemID: itemID.String, EpisodeIDs: episodeIDs, Mode: "hardlink",
 		VideoExtensions: loaded.Scanning.VideoExtensions, EnforceAnimeAudio: enforceAnime,
 	})
-	if err != nil {
-		return nil, err
+	if transcodeCleanup != nil {
+		cleanupErr := transcodeCleanup()
+		if importErr == nil && cleanupErr != nil {
+			return nil, cleanupErr
+		}
+	}
+	if importErr != nil {
+		return nil, importErr
 	}
 	_ = ctx.SetProgress(100)
 	status := "failed"
@@ -204,6 +246,31 @@ func (s *Server) runDownloadImport(ctx *jobs.JobContext) (any, error) {
 	}
 	if _, err := s.db.Exec(ctx.Ctx, `UPDATE downloads SET status = ? WHERE id = ?`, status, downloadID); err != nil {
 		return nil, err
+	}
+	if transcodeSummary != nil && (transcodeSummary.Transcoded > 0 || transcodeSummary.Failed > 0 || transcodeSummary.Skipped > 0) {
+		level := "info"
+		if transcodeSummary.Failed > 0 {
+			level = "warn"
+		}
+		parts := []string{}
+		if transcodeSummary.Transcoded > 0 {
+			parts = append(parts, fmt.Sprintf("%d transcoded", transcodeSummary.Transcoded))
+		}
+		if transcodeSummary.Skipped > 0 {
+			parts = append(parts, fmt.Sprintf("%d already compliant", transcodeSummary.Skipped))
+		}
+		if transcodeSummary.Failed > 0 {
+			parts = append(parts, fmt.Sprintf("%d kept original", transcodeSummary.Failed))
+		}
+		message := transcodeProfileName + ": " + strings.Join(parts, " · ")
+		if len(transcodeSummary.Warnings) > 0 {
+			warnings := transcodeSummary.Warnings
+			if len(warnings) > 3 {
+				warnings = warnings[:3]
+			}
+			message += " · " + strings.Join(warnings, "; ")
+		}
+		s.insertActivityJob(ctx.Ctx, level, "import", fmt.Sprintf(`Transcode for "%s"`, title.String), message, nil, nil)
 	}
 	if len(result.Imported) == 0 {
 		message := strings.Join(result.Skipped, "; ")
@@ -226,7 +293,13 @@ func (s *Server) runDownloadImport(ctx *jobs.JobContext) (any, error) {
 			}, "low", nil, nil)
 		}
 	}
-	return result, nil
+	response := map[string]any{"imported": result.Imported, "skipped": result.Skipped}
+	if transcodeSummary != nil {
+		response["transcoded"] = transcodeSummary.Transcoded
+		response["transcodeSkipped"] = transcodeSummary.Skipped
+		response["transcodeFailed"] = transcodeSummary.Failed
+	}
+	return response, nil
 }
 
 func hostFromURL(raw string) string {
