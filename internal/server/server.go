@@ -16,12 +16,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/faaaaq/whydah/internal/acquisition"
 	"github.com/faaaaq/whydah/internal/apierr"
 	"github.com/faaaaq/whydah/internal/artwork"
 	"github.com/faaaaq/whydah/internal/auth"
 	"github.com/faaaaq/whydah/internal/catalog"
 	"github.com/faaaaq/whydah/internal/config"
 	"github.com/faaaaq/whydah/internal/db"
+	"github.com/faaaaq/whydah/internal/downloads"
 	"github.com/faaaaq/whydah/internal/events"
 	"github.com/faaaaq/whydah/internal/metadata"
 	"github.com/faaaaq/whydah/internal/modules"
@@ -115,6 +117,8 @@ type Server struct {
 	events          *events.Bus
 	vpnSvc          *vpn.Service
 	vpnPortForward  *vpn.PortForward
+	downloadSvc     *downloads.Registry
+	acquisitionSvc  *acquisition.Service
 	ffmpegPath      string
 	staticDir       string
 }
@@ -229,8 +233,36 @@ func New(opts Options) *Server {
 			Registry: s.vpnSvc.Registry(),
 		})
 	}
+	if opts.DB != nil {
+		s.downloadSvc = downloads.NewRegistry(opts.DB, opts.Secrets, opts.Logger)
+		if err := s.downloadSvc.Configure(context.Background()); err != nil {
+			opts.Logger.Warn("configure download clients", "err", err)
+		}
+		s.acquisitionSvc = acquisition.NewService(acquisition.Options{
+			DB: opts.DB, Logger: opts.Logger, Events: s.events, Clients: s.downloadSvc,
+		})
+		if s.vpnPortForward != nil {
+			s.vpnPortForward.SetClients(func() []vpn.PortForwardClient {
+				adapters := s.downloadSvc.List()
+				out := make([]vpn.PortForwardClient, 0, len(adapters))
+				for _, adapter := range adapters {
+					out = append(out, downloadPortForwardClient{adapter: adapter})
+				}
+				return out
+			})
+		}
+	}
 	s.registerRoutes()
 	return s
+}
+
+type downloadPortForwardClient struct{ adapter downloads.Adapter }
+
+func (c downloadPortForwardClient) ID() string   { return c.adapter.ID() }
+func (c downloadPortForwardClient) Kind() string { return c.adapter.Kind() }
+func (c downloadPortForwardClient) SetListenPort(ctx context.Context, port int) error {
+	value := float64(port)
+	return c.adapter.SetLimits(ctx, &downloads.Limits{ListenPort: &value})
 }
 
 // VPN exposes the VPN service so the process entry point can start polling.
